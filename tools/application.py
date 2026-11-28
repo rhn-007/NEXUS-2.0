@@ -89,10 +89,14 @@ class ApplicationTool(BaseTool):
         }
 
         for key, names in aliases.items():
-            for name in names:
-                normalized = normalize_name(name)
-                if normalized in discovered:
-                    discovered[normalized]["aliases"].add(name)
+            candidates = [
+                info for normalized, info in discovered.items()
+                if normalized == key
+                or normalized == "microsoft " + key
+                or normalized.endswith(" " + key)
+            ]
+            for info in candidates:
+                info["aliases"].update(names)
             # Do not create a fake app entry if the app is not installed.
 
         self.applications = discovered
