@@ -218,12 +218,8 @@ class DesktopControlTool(BaseTool):
             from pywinauto.keyboard import send_keys
             send_keys(keys)
             time.sleep(0.15)
-            current, current_error = self._active_window()
-            if current_error or self._window_title(current) != title:
-                return ToolResponse.failure(
-                    f"I sent {action_name}, but the active window changed. "
-                    "Please check the result."
-                )
+            # Some valid shortcuts (for example Ctrl+O and Save As) are
+            # expected to open a dialog and change the active window.
             return ToolResponse.success(
                 f"I sent {action_name} to {title}.",
                 {"window_title": title, "shortcut": action_name, "verified": False},
