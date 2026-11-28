@@ -272,7 +272,7 @@ class ApplicationTool(BaseTool):
 
     def _discover_path_executables(self, discovered):
         """Index executable names already exposed through PATH."""
-        extensions = {".exe", ".com", ".bat", ".cmd"}
+        extensions = {".exe", ".com"}
         for directory in os.environ.get("PATH", "").split(os.pathsep):
             if not directory:
                 continue
