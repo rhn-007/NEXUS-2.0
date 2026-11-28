@@ -71,6 +71,7 @@ class DesktopCommandTests(unittest.TestCase):
         desktop = MagicMock()
         desktop.get_active.return_value = window
         pywinauto = types.ModuleType("pywinauto")
+        pywinauto.__path__ = []
         pywinauto.Desktop = MagicMock(return_value=desktop)
         keyboard = types.ModuleType("pywinauto.keyboard")
         keyboard.send_keys = MagicMock()
