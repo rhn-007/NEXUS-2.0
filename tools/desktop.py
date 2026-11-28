@@ -1,0 +1,343 @@
+"""
+NEXUS desktop interaction.
+
+Uses Windows UI Automation through pywinauto, with its Win32 backend as a
+fallback. Actions are deliberately constrained to explicit, understandable
+commands; arbitrary shell commands and raw coordinates are never accepted.
+"""
+
+import logging
+import re
+import sys
+import time
+
+from tools.base import BaseTool
+from tools.response import ToolResponse
+
+
+logger = logging.getLogger(__name__)
+
+
+class DesktopControlTool(BaseTool):
+    name = "desktop"
+    description = "Inspects the active window and performs safe desktop interactions."
+
+    ACTIVE_QUERIES = {
+        "what is the active window",
+        "what's the active window",
+        "which window is active",
+        "what app is active",
+        "which app is active",
+        "identify the active window",
+        "show the active window",
+        "what is currently open",
+    }
+
+    SHORTCUTS = {
+        "select all": "^a",
+        "copy": "^c",
+        "copy selected text": "^c",
+        "paste": "^v",
+        "paste text": "^v",
+        "cut": "^x",
+        "undo": "^z",
+        "redo": "^y",
+        "save document": "^s",
+        "save this document": "^s",
+        "save": "^s",
+        "save as": "^+s",
+        "open document": "^o",
+        "open a document": "^o",
+        "press enter": "{ENTER}",
+        "press tab": "{TAB}",
+        "press escape": "{ESC}",
+        "press esc": "{ESC}",
+        "press backspace": "{BACKSPACE}",
+        "press delete": "{DELETE}",
+    }
+
+    CLICKABLE_TYPES = {
+        "Button", "MenuItem", "TabItem", "Hyperlink",
+        "CheckBox", "RadioButton", "SplitButton",
+    }
+
+    SENSITIVE_LABELS = {
+        "send", "send message", "delete", "delete all", "remove",
+        "submit", "publish", "post", "share", "confirm", "purchase",
+        "buy", "pay", "place order", "transfer", "sign out",
+        "log out", "uninstall",
+    }
+
+    def __init__(self):
+        self._pending_confirmation = None
+
+    def can_handle(self, query):
+        if sys.platform != "win32" or not query:
+            return False
+
+        text = self._clean(query)
+        if text in self.ACTIVE_QUERIES or text in self.SHORTCUTS:
+            return True
+        if text == "confirm" and self._pending_confirmation:
+            return True
+        if re.match(r"^(?:type|enter text)\s+.+$", text, re.DOTALL):
+            return True
+        if re.match(r"^(?:click|press button)\s+.+$", text):
+            return True
+        return False
+
+    @staticmethod
+    def _clean(query):
+        return re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+
+    def execute(self, query):
+        text = self._clean(query)
+        try:
+            if text in self.ACTIVE_QUERIES:
+                return self.describe_active_window()
+
+            if text == "confirm":
+                return self.confirm_pending_click()
+
+            if text in self.SHORTCUTS:
+                return self.send_shortcut(self.SHORTCUTS[text], text)
+
+            match = re.match(r"^(?:type|enter text)\s+(.+)$", text, re.DOTALL)
+            if match:
+                # Preserve the original casing and punctuation of the payload.
+                raw = str(query).strip()
+                payload = re.sub(
+                    r"^(?:type|enter text)\s+",
+                    "",
+                    raw,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+                return self.type_text(payload)
+
+            match = re.match(r"^(?:click|press button)\s+(.+)$", text)
+            if match:
+                return self.click_control(match.group(1))
+
+            return ToolResponse.failure("I couldn't identify that desktop action.")
+        except Exception as error:
+            logger.exception("Desktop interaction failed")
+            return ToolResponse.failure(f"I couldn't complete the desktop action: {error}")
+
+    def _desktop(self, backend):
+        from pywinauto import Desktop
+        return Desktop(backend=backend)
+
+    def _active_window(self):
+        if sys.platform != "win32":
+            return None, "Desktop interaction is available only on Windows."
+
+        errors = []
+        for backend in ("uia", "win32"):
+            try:
+                window = self._desktop(backend).get_active()
+                if window and window.exists(timeout=0.5):
+                    return window, None
+            except Exception as error:
+                errors.append(f"{backend}: {error}")
+
+        detail = "; ".join(errors) if errors else "Windows returned no active window."
+        return None, f"I couldn't identify the active window. {detail}"
+
+    @staticmethod
+    def _window_title(window):
+        try:
+            return str(window.window_text() or "").strip()
+        except Exception:
+            return ""
+
+    def describe_active_window(self):
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "Untitled window"
+        try:
+            process_id = window.process_id()
+        except Exception:
+            process_id = None
+
+        data = {"window_title": title}
+        if process_id is not None:
+            data["process_id"] = process_id
+
+        message = f"The active window is {title}."
+        if process_id is not None:
+            message += f" Its process ID is {process_id}."
+        return ToolResponse.success(message, data)
+
+    def type_text(self, text):
+        if not text:
+            return ToolResponse.failure("There is no text to type.")
+        if len(text) > 5000:
+            return ToolResponse.failure(
+                "That text is too long for one typing action. Please split it into smaller sections."
+            )
+
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        try:
+            from pywinauto.keyboard import send_keys
+
+            # Escape pywinauto's brace-based key notation so user text is
+            # entered literally rather than interpreted as keyboard commands.
+            literal_text = text.replace("{", "{{").replace("}", "}}")
+            send_keys(literal_text, with_spaces=True, vk_packet=True)
+            time.sleep(0.15)
+
+            current, current_error = self._active_window()
+            if current_error or self._window_title(current) != title:
+                return ToolResponse.failure(
+                    "Text was sent, but the active window changed during the action. "
+                    "Please check the result before continuing."
+                )
+
+            return ToolResponse.success(
+                f"I sent the text to {title}. Please check the field to confirm it appeared correctly.",
+                {"window_title": title, "characters_sent": len(text), "verified": False},
+            )
+        except Exception as error:
+            logger.exception("Could not type into active window")
+            return ToolResponse.failure(f"I couldn't type into {title}: {error}")
+
+    def send_shortcut(self, keys, action_name):
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        try:
+            from pywinauto.keyboard import send_keys
+            send_keys(keys)
+            time.sleep(0.15)
+            current, current_error = self._active_window()
+            if current_error or self._window_title(current) != title:
+                return ToolResponse.failure(
+                    f"I sent {action_name}, but the active window changed. "
+                    "Please check the result."
+                )
+            return ToolResponse.success(
+                f"I sent {action_name} to {title}.",
+                {"window_title": title, "shortcut": action_name, "verified": False},
+            )
+        except Exception as error:
+            logger.exception("Could not send keyboard shortcut")
+            return ToolResponse.failure(f"I couldn't perform {action_name}: {error}")
+
+    def click_control(self, requested_name):
+        requested_name = re.sub(
+            r"^(?:the\s+)?|(?:\s+button|\s+menu item)$",
+            "",
+            requested_name.strip(),
+            flags=re.IGNORECASE,
+        ).strip()
+        if not requested_name:
+            return ToolResponse.failure("Tell me which visible control to click.")
+
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        try:
+            matches = []
+            for control in window.descendants():
+                try:
+                    control_name = str(control.window_text() or "").strip()
+                    control_type = str(control.element_info.control_type or "")
+                    if (
+                        control_name.casefold() == requested_name.casefold()
+                        and control_type in self.CLICKABLE_TYPES
+                        and control.is_visible()
+                        and control.is_enabled()
+                    ):
+                        matches.append(control)
+                except Exception:
+                    continue
+
+            if not matches:
+                return ToolResponse.failure(
+                    f"I couldn't find an enabled button or menu item named "
+                    f"'{requested_name}' in {title}."
+                )
+            if len(matches) > 1:
+                return ToolResponse.failure(
+                    f"I found {len(matches)} controls named '{requested_name}' in {title}. "
+                    "Please make the target more specific."
+                )
+
+            label = requested_name.casefold()
+            if label in self.SENSITIVE_LABELS:
+                self._pending_confirmation = (requested_name, title)
+                return ToolResponse.failure(
+                    f"Clicking '{requested_name}' may have an external or destructive effect. "
+                    "Please review the active window, then say 'confirm' if you want me to click it."
+                )
+
+            matches[0].click_input()
+            time.sleep(0.15)
+            return ToolResponse.success(
+                f"I clicked '{requested_name}' in {title}. "
+                "Please check the application to confirm the expected result.",
+                {"window_title": title, "control": requested_name, "verified": False},
+            )
+        except Exception as error:
+            logger.exception("Could not click desktop control")
+            return ToolResponse.failure(f"I couldn't click '{requested_name}': {error}")
+
+    def confirm_pending_click(self):
+        pending = self._pending_confirmation
+        if not pending:
+            return ToolResponse.failure("There is no desktop action waiting for confirmation.")
+
+        requested_name, original_title = pending
+        self._pending_confirmation = None
+
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        if self._window_title(window) != original_title:
+            return ToolResponse.failure(
+                "The active window changed, so I cancelled the pending click. "
+                "Please issue the request again in the correct window."
+            )
+
+        try:
+            matches = []
+            for control in window.descendants():
+                try:
+                    if (
+                        str(control.window_text() or "").strip().casefold()
+                        == requested_name.casefold()
+                        and str(control.element_info.control_type or "") in self.CLICKABLE_TYPES
+                        and control.is_visible()
+                        and control.is_enabled()
+                    ):
+                        matches.append(control)
+                except Exception:
+                    continue
+
+            if len(matches) != 1:
+                return ToolResponse.failure(
+                    "I couldn't safely identify the same unique control, so I cancelled the click."
+                )
+
+            matches[0].click_input()
+            time.sleep(0.15)
+            return ToolResponse.success(
+                f"Confirmed: I clicked '{requested_name}' in {original_title}. "
+                "Please check the application to confirm the result.",
+                {"window_title": original_title, "control": requested_name, "confirmed": True, "verified": False},
+            )
+        except Exception as error:
+            logger.exception("Confirmed desktop click failed")
+            return ToolResponse.failure(f"I couldn't complete the confirmed click: {error}")
