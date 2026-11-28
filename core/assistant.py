@@ -30,6 +30,7 @@ from tools.registry import ToolRegistry
 from tools.router import ToolRouter
 from tools.browser import BrowserTool
 from tools.application import ApplicationTool
+from tools.desktop import DesktopControlTool
 from tools.meet import MeetTool
 from tools.media import MediaTool
 from tools.system_info import SystemInfoTool
@@ -235,6 +236,10 @@ class NexusAssistant:
 
         self.tool_registry.register(
             ApplicationTool()
+        )
+
+        self.tool_registry.register(
+            DesktopControlTool()
         )
 
         self.tool_registry.register(
