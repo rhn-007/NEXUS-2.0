@@ -52,7 +52,7 @@ class ApplicationNameTests(unittest.TestCase):
              ), \
              patch.object(tool, "_discover_start_menu_shortcuts"), \
              patch.object(tool, "_discover_app_paths"), \
-             patch.object(tool, "_discover_uninstall_registry"), \\
+             patch.object(tool, "_discover_uninstall_registry"), \
              patch.object(tool, "_discover_path_executables"):
             tool.refresh_applications()
         self.assertIs(
