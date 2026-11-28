@@ -63,6 +63,25 @@ class DesktopCommandTests(unittest.TestCase):
             "Hello {{world}}", with_spaces=True, vk_packet=True
         )
 
+    def test_document_shortcut_can_open_a_new_dialog(self):
+        window = MagicMock()
+        window.exists.return_value = True
+        window.window_text.return_value = "Notepad"
+        desktop = MagicMock()
+        desktop.get_active.return_value = window
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.Desktop = MagicMock(return_value=desktop)
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+
+        with patch.dict(sys.modules, {
+            "pywinauto": pywinauto,
+            "pywinauto.keyboard": keyboard,
+        }), patch("tools.desktop.sys.platform", "win32"):
+            result = self.tool.send_shortcut("^o", "open document")
+        self.assertTrue(result.success)
+        keyboard.send_keys.assert_called_once_with("^o")
+
     def test_sensitive_click_requires_confirmation(self):
         window = MagicMock()
         window.exists.return_value = True
