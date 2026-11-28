@@ -136,7 +136,7 @@ class DesktopControlTool(BaseTool):
         for backend in ("uia", "win32"):
             try:
                 window = self._desktop(backend).get_active()
-                if window and window.exists(timeout=0.5):
+                if window and window.is_visible():
                     return window, None
             except Exception as error:
                 errors.append(f"{backend}: {error}")
