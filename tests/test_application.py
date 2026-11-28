@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from core.intent import IntentFastPath, app_targets_from
 from tools.application import ApplicationTool, normalize_name
 
 
@@ -42,14 +43,37 @@ class ApplicationNameTests(unittest.TestCase):
 
     def test_common_alias_maps_to_discovered_office_app(self):
         tool = ApplicationTool()
+        with patch("tools.application.sys.platform", "win32"), \
+             patch.object(
+                 tool, "_discover_start_apps",
+                 side_effect=lambda apps: tool._add_application(
+                     apps, "Microsoft Word", r"C:\Apps\WINWORD.EXE", "executable"
+                 )
+             ), \
+             patch.object(tool, "_discover_start_menu_shortcuts"), \
+             patch.object(tool, "_discover_app_paths"), \
+             patch.object(tool, "_discover_path_executables"):
+            tool.refresh_applications()
+        self.assertIs(
+            tool._find_application("word"),
+            tool.applications["microsoft word"]
+        )
+
+    def test_discovered_apps_feed_multi_application_intent_parser(self):
+        tool = ApplicationTool()
         tool.applications = {}
         tool._add_application(
-            tool.applications, "Microsoft Word", r"C:\Apps\WINWORD.EXE", "executable"
+            tool.applications, "Visual Studio Code", r"C:\Apps\Code.exe", "executable"
         )
-        tool.refresh_applications = lambda: None
-        info = tool.applications["microsoft word"]
-        info["aliases"].update(("word", "microsoft word"))
-        self.assertIs(tool._find_application("word"), info)
+        tool._add_application(
+            tool.applications, "Example Designer", r"C:\Apps\Design.exe", "executable"
+        )
+        parser = IntentFastPath(app_targets=app_targets_from(tool))
+        steps = parser.fast_steps("open visual studio code and example designer")
+        self.assertEqual(
+            [step.command for step in steps],
+            ["open visual studio code", "open example designer"]
+        )
 
     def test_launch_uses_discovered_executable_without_shell(self):
         tool = ApplicationTool()
