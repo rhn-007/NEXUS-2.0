@@ -233,11 +233,12 @@ class DesktopControlTool(BaseTool):
             return ToolResponse.failure(f"I couldn't perform {action_name}: {error}")
 
     def click_control(self, requested_name):
+        requested_name = requested_name.strip()
         requested_name = re.sub(
-            r"^(?:the\s+)?|(?:\s+button|\s+menu item)$",
-            "",
-            requested_name.strip(),
-            flags=re.IGNORECASE,
+            r"^the\s+", "", requested_name, flags=re.IGNORECASE
+        )
+        requested_name = re.sub(
+            r"\s+(?:button|menu item)$", "", requested_name, flags=re.IGNORECASE
         ).strip()
         if not requested_name:
             return ToolResponse.failure("Tell me which visible control to click.")
@@ -275,7 +276,14 @@ class DesktopControlTool(BaseTool):
                 )
 
             label = requested_name.casefold()
-            if label in self.SENSITIVE_LABELS:
+            requires_confirmation = (
+                label in self.SENSITIVE_LABELS
+                or any(
+                    label.startswith(sensitive + " ")
+                    for sensitive in self.SENSITIVE_LABELS
+                )
+            )
+            if requires_confirmation:
                 self._pending_confirmation = (requested_name, title)
                 return ToolResponse.failure(
                     f"Clicking '{requested_name}' may have an external or destructive effect. "
