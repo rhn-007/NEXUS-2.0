@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -223,7 +222,7 @@ class ApplicationTool(BaseTool):
         except ImportError:
             return
 
-        registry_path = r"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+        registry_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
         views = (
             getattr(winreg, "KEY_WOW64_64KEY", 0),
             getattr(winreg, "KEY_WOW64_32KEY", 0),
@@ -253,7 +252,7 @@ class ApplicationTool(BaseTool):
                                     subkey, "DisplayIcon"
                                 )
                             raw_icon = os.path.expandvars(str(display_icon))
-                            quoted = re.match(r'^\\s*"([^"]+)"', raw_icon)
+                            quoted = re.match(r'^\s*"([^"]+)"', raw_icon)
                             executable_text = (
                                 quoted.group(1) if quoted
                                 else raw_icon.split(",", 1)[0].strip()
