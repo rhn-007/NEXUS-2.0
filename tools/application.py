@@ -71,6 +71,7 @@ class ApplicationTool(BaseTool):
             self._discover_start_apps(discovered)
             self._discover_start_menu_shortcuts(discovered)
             self._discover_app_paths(discovered)
+            self._discover_uninstall_registry(discovered)
             self._discover_path_executables(discovered)
 
         # Retain common names as matching aliases only. Actual launch targets
@@ -212,6 +213,63 @@ class ApplicationTool(BaseTool):
                             continue
             except OSError:
                 continue
+
+    def _discover_uninstall_registry(self, discovered):
+        """Discover traditional desktop apps from Windows uninstall records."""
+        if sys.platform != "win32":
+            return
+        try:
+            import winreg
+        except ImportError:
+            return
+
+        registry_path = r"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+        views = (
+            getattr(winreg, "KEY_WOW64_64KEY", 0),
+            getattr(winreg, "KEY_WOW64_32KEY", 0),
+        )
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for view in views:
+                try:
+                    root = winreg.OpenKey(
+                        hive, registry_path, 0, winreg.KEY_READ | view
+                    )
+                except OSError:
+                    continue
+                with root:
+                    index = 0
+                    while True:
+                        try:
+                            subkey_name = winreg.EnumKey(root, index)
+                            index += 1
+                        except OSError:
+                            break
+                        try:
+                            with winreg.OpenKey(root, subkey_name) as subkey:
+                                display_name, _ = winreg.QueryValueEx(
+                                    subkey, "DisplayName"
+                                )
+                                display_icon, _ = winreg.QueryValueEx(
+                                    subkey, "DisplayIcon"
+                                )
+                            raw_icon = os.path.expandvars(str(display_icon))
+                            quoted = re.match(r'^\\s*"([^"]+)"', raw_icon)
+                            executable_text = (
+                                quoted.group(1) if quoted
+                                else raw_icon.split(",", 1)[0].strip()
+                            )
+                            executable = Path(executable_text.strip('"'))
+                            if (
+                                display_name
+                                and executable.suffix.lower() == ".exe"
+                                and executable.is_file()
+                            ):
+                                self._add_application(
+                                    discovered, display_name, executable,
+                                    "executable"
+                                )
+                        except (OSError, ValueError, TypeError):
+                            continue
 
     def _discover_path_executables(self, discovered):
         """Index executable names already exposed through PATH."""
