@@ -240,7 +240,13 @@ class DesktopCommandTests(unittest.TestCase):
             "Select all of the text": "^a",
             "Highlight all text": "^a",
             "Copy the selected text": "^c",
+            "Copy selected text": "^c",
+            "Copy all text": "^c",
+            "Copy all of the text": "^c",
+            "Copy everything": "^c",
             "Copy text": "^c",
+            "Cut all text": "^x",
+            "Cut everything": "^x",
             "Paste the text": "^v",
         }
         for command, expected in cases.items():
