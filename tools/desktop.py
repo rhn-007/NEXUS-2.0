@@ -638,7 +638,7 @@ class DesktopControlTool(BaseTool):
 
             if not user32.EmptyClipboard():
                 raise RuntimeError("I couldn't prepare the clipboard.")
-            payload = (text + "\\0").encode("utf-16-le")
+            payload = (text + "\0").encode("utf-16-le")
             memory = kernel32.GlobalAlloc(0x0002 | 0x0040, len(payload))
             if not memory:
                 raise RuntimeError("Windows couldn't allocate clipboard memory.")
@@ -683,7 +683,7 @@ class DesktopControlTool(BaseTool):
         try:
             if not user32.EmptyClipboard():
                 return
-            payload = (text + "\\0").encode("utf-16-le")
+            payload = (text + "\0").encode("utf-16-le")
             memory = kernel32.GlobalAlloc(0x0002 | 0x0040, len(payload))
             if not memory:
                 return
