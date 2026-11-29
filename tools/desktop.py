@@ -9,6 +9,7 @@ commands; arbitrary shell commands and raw coordinates are never accepted.
 import logging
 import re
 import sys
+import threading
 import time
 
 from tools.base import BaseTool
@@ -91,6 +92,50 @@ class DesktopControlTool(BaseTool):
         return re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
 
     def execute(self, query):
+        """Run every Windows UI operation on a fresh STA COM thread.
+
+        A fresh thread avoids inheriting an incompatible COM apartment from
+        the assistant's worker pool. The whole action stays on that thread.
+        """
+        if sys.platform != "win32":
+            return self._execute_action(query)
+
+        result = []
+        failure = []
+
+        def worker():
+            import ctypes
+            ole32 = ctypes.windll.ole32
+            # COINIT_APARTMENTTHREADED = 0x2
+            hr = ole32.CoInitializeEx(None, 0x2)
+            # S_OK and S_FALSE both mean COM is initialized for this thread.
+            if hr not in (0, 1):
+                failure.append(
+                    f"Windows COM could not initialize an STA thread (HRESULT {hr})."
+                )
+                return
+            try:
+                result.append(self._execute_action(query))
+            except Exception as error:
+                logger.exception("Desktop action failed on STA thread")
+                failure.append(str(error))
+            finally:
+                ole32.CoUninitialize()
+
+        thread = threading.Thread(
+            target=worker,
+            name="NEXUS-Desktop-STA",
+            daemon=True,
+        )
+        thread.start()
+        thread.join()
+        if failure:
+            return ToolResponse.failure(f"I couldn't initialize desktop interaction: {failure[0]}")
+        if not result:
+            return ToolResponse.failure("The desktop interaction thread ended without a result.")
+        return result[0]
+
+    def _execute_action(self, query):
         text = self._clean(query)
         try:
             if text in self.ACTIVE_QUERIES:
@@ -132,8 +177,23 @@ class DesktopControlTool(BaseTool):
     def _foreground_window_handle():
         """Return the HWND Windows currently considers the foreground window."""
         import ctypes
-
         return int(ctypes.windll.user32.GetForegroundWindow())
+
+    @staticmethod
+    def _native_foreground_details(handle):
+        """Read the title and owning PID from the HWND using Win32 directly."""
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        length = int(user32.GetWindowTextLengthW(handle))
+        buffer = ctypes.create_unicode_buffer(max(length + 1, 2))
+        user32.GetWindowTextW(handle, buffer, len(buffer))
+
+        process_id = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(handle, ctypes.byref(process_id))
+        title = buffer.value.strip()
+        pid = int(process_id.value) or None
+        return title, pid
 
     def _active_window(self):
         if sys.platform != "win32":
@@ -147,6 +207,14 @@ class DesktopControlTool(BaseTool):
         if not handle:
             return None, "Windows did not report an active foreground window."
 
+        try:
+            native_title, native_pid = self._native_foreground_details(handle)
+        except Exception as error:
+            return None, f"I couldn't read the foreground window details: {error}"
+
+        if not native_title:
+            native_title = ""
+
         errors = []
         for backend in ("uia", "win32"):
             try:
@@ -155,6 +223,13 @@ class DesktopControlTool(BaseTool):
                 specification = self._desktop(backend).window(handle=handle)
                 window = specification.wrapper_object()
                 if window and window.is_visible():
+                    # Keep the native title/PID: wrapper.window_text() can
+                    # return backend-specific identifiers instead of a title.
+                    self._last_window_info = {
+                        "handle": handle,
+                        "title": native_title,
+                        "process_id": native_pid,
+                    }
                     return window, None
             except Exception as error:
                 errors.append(f"{backend}: {error}")
@@ -174,11 +249,13 @@ class DesktopControlTool(BaseTool):
         if error:
             return ToolResponse.failure(error)
 
-        title = self._window_title(window) or "Untitled window"
-        try:
-            process_id = window.process_id()
-        except Exception:
-            process_id = None
+        details = getattr(self, "_last_window_info", {})
+        title = details.get("title") or self._window_title(window)
+        process_id = details.get("process_id")
+        if not title:
+            return ToolResponse.failure(
+                "I found the foreground window, but Windows did not provide a readable title."
+            )
 
         data = {"window_title": title}
         if process_id is not None:
