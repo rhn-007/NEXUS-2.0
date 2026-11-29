@@ -247,7 +247,7 @@ class DesktopControlTool(BaseTool):
         if (
             text in self.ACTIVE_QUERIES
             or text in self.FOREGROUND_QUERIES
-            or text in self.SHORTCUTS
+            or self._shortcut_for(text) is not None
         ):
             return True
         if text == "confirm" and self._pending_confirmation:
@@ -261,6 +261,24 @@ class DesktopControlTool(BaseTool):
     @staticmethod
     def _clean(query):
         return re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+
+    @classmethod
+    def _shortcut_for(cls, query):
+        """Resolve natural variations of common editing actions to shortcuts."""
+        text = cls._clean(query)
+        if text in cls.SHORTCUTS:
+            return cls.SHORTCUTS[text]
+
+        patterns = (
+            (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
+            (r"^copy(?:\s+the)?(?:\s+selected)?(?:\s+(?:text|content|selection))?$", "^c"),
+            (r"^cut(?:\s+the)?(?:\s+selected)?(?:\s+(?:text|content|selection))?$", "^x"),
+            (r"^paste(?:\s+the)?(?:\s+(?:text|content))?$", "^v"),
+        )
+        for pattern, shortcut in patterns:
+            if re.fullmatch(pattern, text):
+                return shortcut
+        return None
 
     def execute(self, query):
         """Run every Windows UI operation on a fresh STA COM thread.
@@ -320,8 +338,9 @@ class DesktopControlTool(BaseTool):
             if text == "confirm":
                 return self.confirm_pending_click()
 
-            if text in self.SHORTCUTS:
-                return self.send_shortcut(self.SHORTCUTS[text], text)
+            shortcut = self._shortcut_for(text)
+            if shortcut:
+                return self.send_shortcut(shortcut, text)
 
             match = re.match(r"^(?:type|enter text)\s+(.+)$", text, re.DOTALL)
             if match:
@@ -744,6 +763,9 @@ class DesktopControlTool(BaseTool):
             return ToolResponse.failure(error)
 
         title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
         try:
             from pywinauto.keyboard import send_keys
             send_keys(keys)
