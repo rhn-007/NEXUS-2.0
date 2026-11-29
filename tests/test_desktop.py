@@ -15,6 +15,12 @@ class DesktopCommandTests(unittest.TestCase):
         )
         foreground_patcher.start()
         self.addCleanup(foreground_patcher.stop)
+        details_patcher = patch.object(
+            DesktopControlTool, "_native_foreground_details",
+            return_value=("", None)
+        )
+        details_patcher.start()
+        self.addCleanup(details_patcher.stop)
 
     def test_active_window_queries_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
