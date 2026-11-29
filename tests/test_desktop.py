@@ -9,6 +9,11 @@ from tools.desktop import DesktopControlTool
 class DesktopCommandTests(unittest.TestCase):
     def setUp(self):
         self.tool = DesktopControlTool()
+        foreground_patcher = patch.object(
+            DesktopControlTool, "_foreground_window_handle", return_value=123
+        )
+        foreground_patcher.start()
+        self.addCleanup(foreground_patcher.stop)
 
     def test_active_window_queries_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
@@ -45,7 +50,7 @@ class DesktopCommandTests(unittest.TestCase):
         window.exists.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
-        desktop.get_active.return_value = window
+        desktop.window.return_value.wrapper_object.return_value = window
 
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.__path__ = []
@@ -69,7 +74,7 @@ class DesktopCommandTests(unittest.TestCase):
         window.exists.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
-        desktop.get_active.return_value = window
+        desktop.window.return_value.wrapper_object.return_value = window
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.__path__ = []
         pywinauto.Desktop = MagicMock(return_value=desktop)
@@ -95,7 +100,7 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         window.descendants.return_value = [control]
         desktop = MagicMock()
-        desktop.get_active.return_value = window
+        desktop.window.return_value.wrapper_object.return_value = window
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.Desktop = MagicMock(return_value=desktop)
 
@@ -113,7 +118,7 @@ class DesktopCommandTests(unittest.TestCase):
         window.exists.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
-        desktop.get_active.return_value = window
+        desktop.window.return_value.wrapper_object.return_value = window
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.Desktop = MagicMock(return_value=desktop)
 
@@ -138,7 +143,7 @@ class DesktopCommandTests(unittest.TestCase):
             controls.append(control)
         window.descendants.return_value = controls
         desktop = MagicMock()
-        desktop.get_active.return_value = window
+        desktop.window.return_value.wrapper_object.return_value = window
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.Desktop = MagicMock(return_value=desktop)
 
