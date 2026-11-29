@@ -234,6 +234,21 @@ class DesktopCommandTests(unittest.TestCase):
         keyboard.send_keys.assert_called_once_with("^v")
         restore.assert_called_once_with("previous clipboard")
 
+    def test_natural_editing_phrases_resolve_to_shortcuts(self):
+        cases = {
+            "Select all text.": "^a",
+            "Select all of the text": "^a",
+            "Highlight all text": "^a",
+            "Copy the selected text": "^c",
+            "Copy text": "^c",
+            "Paste the text": "^v",
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(self.tool._shortcut_for(command), expected)
+                with patch("tools.desktop.sys.platform", "win32"):
+                    self.assertTrue(self.tool.can_handle(command))
+
     def test_document_shortcut_can_open_a_new_dialog(self):
         window = MagicMock()
         window.is_visible.return_value = True
@@ -249,7 +264,9 @@ class DesktopCommandTests(unittest.TestCase):
         with patch.dict(sys.modules, {
             "pywinauto": pywinauto,
             "pywinauto.keyboard": keyboard,
-        }), patch("tools.desktop.sys.platform", "win32"):
+        }), patch("tools.desktop.sys.platform", "win32"), patch.object(
+            self.tool, "_focus_target_window", return_value=(True, None)
+        ):
             result = self.tool.send_shortcut("^o", "open document")
         self.assertTrue(result.success)
         keyboard.send_keys.assert_called_once_with("^o")
