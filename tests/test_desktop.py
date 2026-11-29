@@ -61,8 +61,8 @@ class DesktopCommandTests(unittest.TestCase):
         pywinauto = types.ModuleType("pywinauto")
         pywinauto.Desktop = MagicMock(return_value=desktop)
 
-        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \\
-             patch("tools.desktop.sys.platform", "win32"), \\
+        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \
+             patch("tools.desktop.sys.platform", "win32"), \
              patch.object(
                  self.tool, "_native_foreground_details",
                  return_value=("Untitled - Notepad", 26312)
@@ -88,8 +88,8 @@ class DesktopCommandTests(unittest.TestCase):
             observed.append(threading.current_thread().name)
             return "sta-result"
 
-        with patch("tools.desktop.sys.platform", "win32"), \\
-             patch.object(ctypes, "windll", fake_windll, create=True), \\
+        with patch("tools.desktop.sys.platform", "win32"), \
+             patch.object(ctypes, "windll", fake_windll, create=True), \
              patch.object(self.tool, "_execute_action", side_effect=action):
             result = self.tool.execute("test")
 
