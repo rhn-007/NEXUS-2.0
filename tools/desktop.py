@@ -325,20 +325,43 @@ class DesktopControlTool(BaseTool):
             return None, "Desktop interaction is available only on Windows."
 
         try:
-            handle = self._foreground_window_handle()
-        except Exception as error:
-            return None, f"I couldn't read the foreground window handle: {error}"
-
-        if not handle:
-            return None, "Windows did not report an active foreground window."
-
-        try:
-            native_title, native_pid = self._native_foreground_details(handle)
+            foreground_handle = self._foreground_window_handle()
+            foreground_title, foreground_pid = (
+                self._native_foreground_details(foreground_handle)
+                if foreground_handle else ("", None)
+            )
         except Exception as error:
             return None, f"I couldn't read the foreground window details: {error}"
 
-        if not native_title:
-            native_title = ""
+        # Commands are submitted through NEXUS itself. When NEXUS owns focus,
+        # use the last external application captured by the WinEvent monitor.
+        if (
+            foreground_handle
+            and foreground_pid != os.getpid()
+            and foreground_title
+        ):
+            handle = foreground_handle
+            native_title, native_pid = foreground_title, foreground_pid
+            with self._window_lock:
+                self._last_external_window = {
+                    "handle": handle,
+                    "title": native_title,
+                    "process_id": native_pid,
+                }
+        else:
+            with self._window_lock:
+                remembered = dict(self._last_external_window or {})
+            if not remembered:
+                return None, (
+                    "I couldn't identify an external application yet. "
+                    "Open the application you want to control, then return to NEXUS."
+                )
+            handle = remembered["handle"]
+            native_title = remembered["title"]
+            native_pid = remembered.get("process_id")
+
+        if not handle:
+            return None, "Windows did not report a usable application window."
 
         errors = []
         for backend in ("uia", "win32"):
