@@ -273,7 +273,8 @@ class DesktopControlTool(BaseTool):
             (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
             (r"^copy\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^c"),
             (r"^copy(?:\s+(?:(?:the\s+)?selected))?(?:\s+(?:text|content|selection))?$", "^c"),
-            (r"^cut(?:\s+(?:(?:the\s+)?(?:selected|all(?:\s+of)?(?:\s+the)?)|everything))?(?:\s+(?:text|content|selection))?$", "^x"),
+            (r"^cut\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^x"),
+            (r"^cut(?:\s+(?:(?:the\s+)?selected))?(?:\s+(?:text|content|selection))?$", "^x"),
             (r"^paste(?:\s+the)?(?:\s+(?:text|content))?$", "^v"),
         )
         for pattern, shortcut in patterns:
@@ -857,6 +858,30 @@ class DesktopControlTool(BaseTool):
                         "shortcut": action_name,
                         "verified": True,
                         "copied_characters": len(copied_text),
+                    },
+                )
+
+            if keys in ("^x", "^a^x"):
+                # Cut-all must select the document before issuing Ctrl+X.
+                if keys == "^a^x":
+                    send_keys("^a")
+                    time.sleep(0.05)
+                previous_sequence = self._clipboard_sequence_number()
+                send_keys("^x")
+                cut_text = self._verify_copy_to_clipboard(previous_sequence)
+                if cut_text is None:
+                    return ToolResponse.failure(
+                        f"I sent the cut shortcut to {title}, but couldn't verify "
+                        "that the selected text reached the clipboard. Make sure "
+                        "the target contains selectable text and try again."
+                    )
+                return ToolResponse.success(
+                    f"I cut {len(cut_text)} characters from {title} to the clipboard.",
+                    {
+                        "window_title": title,
+                        "shortcut": action_name,
+                        "verified": True,
+                        "cut_characters": len(cut_text),
                     },
                 )
 
