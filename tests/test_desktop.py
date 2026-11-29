@@ -55,15 +55,15 @@ class DesktopCommandTests(unittest.TestCase):
         fake_windll = MagicMock()
         fake_windll.kernel32 = kernel32
 
-        with patch.object(ctypes, "windll", fake_windll, create=True), \\
-             patch.object(
-                 DesktopControlTool,
-                 "_native_foreground_details",
-                 return_value=("NEXUS Launcher", 1668),
-             ):
-            self.assertTrue(
-                DesktopControlTool._is_nexus_window(456, 1668)
-            )
+        with patch.object(ctypes, "windll", fake_windll, create=True):
+            with patch.object(
+                DesktopControlTool,
+                "_native_foreground_details",
+                return_value=("NEXUS Launcher", 1668),
+            ):
+                self.assertTrue(
+                    DesktopControlTool._is_nexus_window(456, 1668)
+                )
 
     def test_typing_and_shortcuts_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
