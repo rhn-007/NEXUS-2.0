@@ -245,8 +245,10 @@ class DesktopCommandTests(unittest.TestCase):
             "Copy all of the text": "^a^c",
             "Copy everything": "^a^c",
             "Copy text": "^c",
-            "Cut all text": "^x",
-            "Cut everything": "^x",
+            "Cut all text": "^a^x",
+            "Cut all of the text": "^a^x",
+            "Cut everything": "^a^x",
+            "Cut selected text": "^x",
             "Paste the text": "^v",
         }
         for command, expected in cases.items():
@@ -254,6 +256,50 @@ class DesktopCommandTests(unittest.TestCase):
                 self.assertEqual(self.tool._shortcut_for(command), expected)
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
+
+    def test_cut_all_selects_document_and_verifies_clipboard(self):
+        window = MagicMock()
+        self.tool._last_window_info = {"handle": 123, "title": "Notepad"}
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_clipboard_sequence_number", return_value=10), \
+             patch.object(self.tool, "_verify_copy_to_clipboard", return_value="sample text") as verify, \
+             patch.dict(sys.modules, {
+                 "pywinauto": types.ModuleType("pywinauto"),
+                 "pywinauto.keyboard": keyboard,
+             }), patch("tools.desktop.time.sleep"):
+            result = self.tool.send_shortcut("^a^x", "cut all text")
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        self.assertEqual(result.data["cut_characters"], len("sample text"))
+        self.assertEqual(
+            [call.args[0] for call in keyboard.send_keys.call_args_list],
+            ["^a", "^x"],
+        )
+        verify.assert_called_once_with(10)
+
+    def test_cut_does_not_claim_success_without_clipboard_update(self):
+        window = MagicMock()
+        self.tool._last_window_info = {"handle": 123, "title": "Notepad"}
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_clipboard_sequence_number", return_value=10), \
+             patch.object(self.tool, "_verify_copy_to_clipboard", return_value=None), \
+             patch.dict(sys.modules, {
+                 "pywinauto": types.ModuleType("pywinauto"),
+                 "pywinauto.keyboard": keyboard,
+             }):
+            result = self.tool.send_shortcut("^a^x", "cut all text")
+
+        self.assertFalse(result.success)
+        self.assertIn("couldn't verify", result.message.lower())
 
     def test_copy_shortcut_reports_success_only_after_clipboard_changes(self):
         window = MagicMock()
