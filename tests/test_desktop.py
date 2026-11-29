@@ -75,6 +75,32 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result.data["window_title"], "Untitled - Notepad")
         self.assertEqual(result.data["process_id"], 26312)
 
+    def test_nexus_foreground_uses_last_external_application(self):
+        window = MagicMock()
+        window.is_visible.return_value = True
+        desktop = MagicMock()
+        desktop.window.return_value.wrapper_object.return_value = window
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.Desktop = MagicMock(return_value=desktop)
+        self.tool._last_external_window = {
+            "handle": 456,
+            "title": "Untitled - Notepad",
+            "process_id": 9876,
+        }
+
+        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \\
+             patch("tools.desktop.sys.platform", "win32"), \\
+             patch.object(self.tool, "_foreground_window_handle", return_value=123), \\
+             patch.object(
+                 self.tool, "_native_foreground_details",
+                 return_value=("NEXUS Launcher", __import__("os").getpid())
+             ):
+            result = self.tool.describe_active_window()
+
+        self.assertTrue(result.success)
+        self.assertIn("Untitled - Notepad", result.message)
+        desktop.window.assert_called_once_with(handle=456)
+
     def test_desktop_execute_initializes_and_uninitializes_sta_com(self):
         import ctypes
 
