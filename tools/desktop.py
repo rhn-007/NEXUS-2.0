@@ -177,20 +177,38 @@ class DesktopControlTool(BaseTool):
     def _foreground_window_handle():
         """Return the HWND Windows currently considers the foreground window."""
         import ctypes
-        return int(ctypes.windll.user32.GetForegroundWindow())
+        from ctypes import wintypes
+
+        get_foreground = ctypes.windll.user32.GetForegroundWindow
+        get_foreground.restype = wintypes.HWND
+        return int(get_foreground() or 0)
 
     @staticmethod
     def _native_foreground_details(handle):
         """Read the title and owning PID from the HWND using Win32 directly."""
         import ctypes
 
-        user32 = ctypes.windll.user32
-        length = int(user32.GetWindowTextLengthW(handle))
-        buffer = ctypes.create_unicode_buffer(max(length + 1, 2))
-        user32.GetWindowTextW(handle, buffer, len(buffer))
+        from ctypes import wintypes
 
-        process_id = ctypes.c_ulong()
-        user32.GetWindowThreadProcessId(handle, ctypes.byref(process_id))
+        user32 = ctypes.windll.user32
+        hwnd = wintypes.HWND(handle)
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [
+            wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
+        ]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        length = int(user32.GetWindowTextLengthW(hwnd))
+        buffer = ctypes.create_unicode_buffer(max(length + 1, 2))
+        user32.GetWindowTextW(hwnd, buffer, len(buffer))
+
+        process_id = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
         title = buffer.value.strip()
         pid = int(process_id.value) or None
         return title, pid
@@ -237,8 +255,13 @@ class DesktopControlTool(BaseTool):
         detail = "; ".join(errors) if errors else "The foreground window could not be inspected."
         return None, f"I couldn't identify the active window. {detail}"
 
-    @staticmethod
-    def _window_title(window):
+    def _window_title(self, window):
+        # Prefer the title read directly from the foreground HWND. pywinauto
+        # wrappers can expose backend-specific identifiers as window_text().
+        details = getattr(self, "_last_window_info", {})
+        native_title = str(details.get("title") or "").strip()
+        if native_title:
+            return native_title
         try:
             return str(window.window_text() or "").strip()
         except Exception:
