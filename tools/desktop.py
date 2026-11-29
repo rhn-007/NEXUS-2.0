@@ -74,6 +74,8 @@ class DesktopControlTool(BaseTool):
         "CheckBox", "RadioButton", "SplitButton",
     }
 
+    TRANSIENT_WINDOW_TITLES = {"task switching", "task view", "program manager"}
+
     SENSITIVE_LABELS = {
         "send", "send message", "delete", "delete all", "remove",
         "submit", "publish", "post", "share", "confirm", "purchase",
@@ -150,7 +152,11 @@ class DesktopControlTool(BaseTool):
                 if not handle:
                     return
                 title, process_id = self._native_foreground_details(handle)
-                if not title or self._is_nexus_window(handle, process_id):
+                if (
+                    not title
+                    or self._is_nexus_window(handle, process_id)
+                    or self._is_transient_window(title)
+                ):
                     return
                 with self._window_lock:
                     previous = self._last_external_window
@@ -383,6 +389,11 @@ class DesktopControlTool(BaseTool):
         pid = int(process_id.value) or None
         return title, pid
 
+    @classmethod
+    def _is_transient_window(cls, title):
+        normalized = re.sub(r"\\s+", " ", str(title or "").strip()).casefold()
+        return normalized in cls.TRANSIENT_WINDOW_TITLES
+
     @staticmethod
     def _is_nexus_window(handle, process_id):
         """Recognize NEXUS and terminal-host windows displaying its console title."""
@@ -435,6 +446,7 @@ class DesktopControlTool(BaseTool):
         if (
             foreground_handle
             and not self._is_nexus_window(foreground_handle, foreground_pid)
+            and not self._is_transient_window(foreground_title)
             and (foreground_title or foreground_pid is None)
         ):
             handle = foreground_handle
@@ -577,6 +589,117 @@ class DesktopControlTool(BaseTool):
             logger.exception("Could not focus target desktop window")
             return False, f"I couldn't focus {title}: {error}"
 
+    @staticmethod
+    def _paste_text_via_clipboard(text):
+        """Temporarily set Unicode clipboard text and return previous plain text."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        cf_unicode = 13
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.GetClipboardData.argtypes = [wintypes.UINT]
+        user32.GetClipboardData.restype = wintypes.HANDLE
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.SetClipboardData.restype = wintypes.HANDLE
+        user32.CloseClipboard.restype = wintypes.BOOL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+
+        opened = False
+        for _ in range(10):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.03)
+        if not opened:
+            raise RuntimeError("Windows clipboard is busy; I couldn't prepare the text.")
+
+        previous = None
+        try:
+            try:
+                handle = user32.GetClipboardData(cf_unicode)
+                if handle:
+                    pointer = kernel32.GlobalLock(handle)
+                    if pointer:
+                        try:
+                            previous = ctypes.wstring_at(pointer)
+                        finally:
+                            kernel32.GlobalUnlock(handle)
+            except Exception:
+                previous = None
+
+            if not user32.EmptyClipboard():
+                raise RuntimeError("I couldn't prepare the clipboard.")
+            payload = (text + "\\0").encode("utf-16-le")
+            memory = kernel32.GlobalAlloc(0x0002 | 0x0040, len(payload))
+            if not memory:
+                raise RuntimeError("Windows couldn't allocate clipboard memory.")
+            pointer = kernel32.GlobalLock(memory)
+            if not pointer:
+                kernel32.GlobalFree(memory)
+                raise RuntimeError("Windows couldn't lock clipboard memory.")
+            try:
+                ctypes.memmove(pointer, payload, len(payload))
+            finally:
+                kernel32.GlobalUnlock(memory)
+            if not user32.SetClipboardData(cf_unicode, memory):
+                kernel32.GlobalFree(memory)
+                raise RuntimeError("Windows rejected the clipboard text.")
+        finally:
+            user32.CloseClipboard()
+        return previous
+
+    @staticmethod
+    def _set_clipboard_text(text):
+        """Restore previous plain-text clipboard content after the paste."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.SetClipboardData.restype = wintypes.HANDLE
+        user32.CloseClipboard.restype = wintypes.BOOL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+        if not user32.OpenClipboard(None):
+            logger.warning("Could not restore the previous text clipboard.")
+            return
+        try:
+            if not user32.EmptyClipboard():
+                return
+            payload = (text + "\\0").encode("utf-16-le")
+            memory = kernel32.GlobalAlloc(0x0002 | 0x0040, len(payload))
+            if not memory:
+                return
+            pointer = kernel32.GlobalLock(memory)
+            if not pointer:
+                kernel32.GlobalFree(memory)
+                return
+            try:
+                ctypes.memmove(pointer, payload, len(payload))
+            finally:
+                kernel32.GlobalUnlock(memory)
+            if not user32.SetClipboardData(13, memory):
+                kernel32.GlobalFree(memory)
+        finally:
+            user32.CloseClipboard()
+
     def type_text(self, text):
         if not text:
             return ToolResponse.failure("There is no text to type.")
@@ -593,17 +716,15 @@ class DesktopControlTool(BaseTool):
         focused, focus_error = self._focus_target_window(window, title)
         if not focused:
             return ToolResponse.failure(focus_error)
-        focused, focus_error = self._focus_target_window(window, title)
-        if not focused:
-            return ToolResponse.failure(focus_error)
         try:
             from pywinauto.keyboard import send_keys
 
-            # Escape pywinauto's brace-based key notation so user text is
-            # entered literally rather than interpreted as keyboard commands.
-            literal_text = text.replace("{", "{{").replace("}", "}}")
-            send_keys(literal_text, with_spaces=True, vk_packet=True)
-            time.sleep(0.15)
+            # Clipboard paste avoids dropped/reordered synthetic key events.
+            previous_clipboard_text = self._paste_text_via_clipboard(text)
+            send_keys("^v")
+            time.sleep(0.2)
+            if previous_clipboard_text is not None:
+                self._set_clipboard_text(previous_clipboard_text)
 
             # The target HWND was verified as foreground immediately before
             # sending. Re-querying the remembered active window here can
