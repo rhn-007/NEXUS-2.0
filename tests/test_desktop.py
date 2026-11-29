@@ -76,6 +76,19 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result.data["window_title"], "Untitled - Notepad")
         self.assertEqual(result.data["process_id"], 26312)
 
+    def test_current_foreground_query_reports_nexus_window(self):
+        with patch("tools.desktop.sys.platform", "win32"), \\
+             patch.object(self.tool, "_foreground_window_handle", return_value=321), \\
+             patch.object(
+                 self.tool, "_native_foreground_details",
+                 return_value=("NEXUS Launcher", os.getpid())
+             ):
+            result = self.tool.describe_foreground_window()
+
+        self.assertTrue(result.success)
+        self.assertIn("NEXUS Launcher", result.message)
+        self.assertEqual(result.data["process_id"], os.getpid())
+
     def test_nexus_foreground_uses_last_external_application(self):
         window = MagicMock()
         window.is_visible.return_value = True
