@@ -171,6 +171,34 @@ class DesktopCommandTests(unittest.TestCase):
         ole32.CoInitializeEx.assert_called_once_with(None, 0x2)
         ole32.CoUninitialize.assert_called_once()
 
+    def test_focus_target_window_verifies_foreground_activation(self):
+        window = MagicMock()
+        window.is_minimized.return_value = False
+        self.tool._last_window_info = {"handle": 456, "title": "Notepad"}
+        with patch.object(
+            self.tool, "_foreground_window_handle", side_effect=[999, 456]
+        ), patch("tools.desktop.time.sleep"):
+            focused, error = self.tool._focus_target_window(window, "Notepad")
+        self.assertTrue(focused)
+        self.assertIsNone(error)
+        window.set_focus.assert_called_once()
+
+    def test_focus_target_window_rejects_wrong_foreground_window(self):
+        window = MagicMock()
+        window.is_minimized.return_value = False
+        self.tool._last_window_info = {"handle": 456, "title": "Notepad"}
+        with patch.object(
+            self.tool, "_foreground_window_handle", return_value=999
+        ), patch.object(
+            self.tool, "_native_foreground_details",
+            return_value=("NEXUS Launcher", 1234)
+        ), patch("tools.desktop.time.monotonic", side_effect=[0, 2]), patch(
+            "tools.desktop.time.sleep"
+        ):
+            focused, error = self.tool._focus_target_window(window, "Notepad")
+        self.assertFalse(focused)
+        self.assertIn("did not send any keystrokes", error)
+
     def test_type_text_sends_literal_braces(self):
         window = MagicMock()
         window.is_visible.return_value = True
