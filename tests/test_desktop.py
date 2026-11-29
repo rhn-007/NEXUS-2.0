@@ -1,4 +1,5 @@
 import sys
+import threading
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -44,6 +45,52 @@ class DesktopCommandTests(unittest.TestCase):
         with patch("tools.desktop.sys.platform", "linux"):
             self.assertFalse(self.tool.can_handle("type hello"))
             self.assertFalse(self.tool.can_handle("what app is active"))
+
+
+    def test_active_window_uses_native_title_and_process_id(self):
+        window = MagicMock()
+        window.is_visible.return_value = True
+        desktop = MagicMock()
+        desktop.window.return_value.wrapper_object.return_value = window
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.Desktop = MagicMock(return_value=desktop)
+
+        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \\
+             patch("tools.desktop.sys.platform", "win32"), \\
+             patch.object(
+                 self.tool, "_native_foreground_details",
+                 return_value=("Untitled - Notepad", 26312)
+             ):
+            result = self.tool.describe_active_window()
+
+        self.assertTrue(result.success)
+        self.assertIn("Untitled - Notepad", result.message)
+        self.assertIn("26312", result.message)
+        self.assertEqual(result.data["window_title"], "Untitled - Notepad")
+        self.assertEqual(result.data["process_id"], 26312)
+
+    def test_desktop_execute_initializes_and_uninitializes_sta_com(self):
+        import ctypes
+
+        ole32 = MagicMock()
+        ole32.CoInitializeEx.return_value = 0
+        fake_windll = MagicMock()
+        fake_windll.ole32 = ole32
+        observed = []
+
+        def action(_query):
+            observed.append(threading.current_thread().name)
+            return "sta-result"
+
+        with patch("tools.desktop.sys.platform", "win32"), \\
+             patch.object(ctypes, "windll", fake_windll, create=True), \\
+             patch.object(self.tool, "_execute_action", side_effect=action):
+            result = self.tool.execute("test")
+
+        self.assertEqual(result, "sta-result")
+        self.assertEqual(observed, ["NEXUS-Desktop-STA"])
+        ole32.CoInitializeEx.assert_called_once_with(None, 0x2)
+        ole32.CoUninitialize.assert_called_once()
 
     def test_type_text_sends_literal_braces(self):
         window = MagicMock()
