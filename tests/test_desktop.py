@@ -32,6 +32,39 @@ class DesktopCommandTests(unittest.TestCase):
             ):
                 self.assertTrue(self.tool.can_handle(command), command)
 
+    def test_active_foreground_window_phrasing_is_recognized(self):
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in (
+                "what is the active foreground window",
+                "which foreground window is active",
+                "what is the active application",
+            ):
+                self.assertTrue(self.tool.can_handle(command), command)
+
+    def test_terminal_host_with_nexus_console_title_is_ignored(self):
+        import ctypes
+
+        kernel32 = MagicMock()
+        kernel32.GetConsoleWindow.return_value = 0
+
+        def get_console_title(buffer, _size):
+            buffer.value = "NEXUS Launcher"
+            return len(buffer.value)
+
+        kernel32.GetConsoleTitleW.side_effect = get_console_title
+        fake_windll = MagicMock()
+        fake_windll.kernel32 = kernel32
+
+        with patch.object(ctypes, "windll", fake_windll, create=True), \\
+             patch.object(
+                 DesktopControlTool,
+                 "_native_foreground_details",
+                 return_value=("NEXUS Launcher", 1668),
+             ):
+            self.assertTrue(
+                DesktopControlTool._is_nexus_window(456, 1668)
+            )
+
     def test_typing_and_shortcuts_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
             self.assertTrue(self.tool.can_handle("type Hello, world!"))
