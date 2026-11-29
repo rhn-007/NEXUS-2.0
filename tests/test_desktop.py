@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 import types
@@ -93,7 +94,7 @@ class DesktopCommandTests(unittest.TestCase):
              patch.object(self.tool, "_foreground_window_handle", return_value=123), \\
              patch.object(
                  self.tool, "_native_foreground_details",
-                 return_value=("NEXUS Launcher", __import__("os").getpid())
+                 return_value=("NEXUS Launcher", os.getpid())
              ):
             result = self.tool.describe_active_window()
 
