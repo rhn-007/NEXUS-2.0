@@ -72,6 +72,110 @@ class DesktopControlTool(BaseTool):
 
     def __init__(self):
         self._pending_confirmation = None
+        self._window_lock = threading.Lock()
+        self._last_external_window = None
+        self._monitor_thread = None
+        self._monitor_ready = threading.Event()
+        self._monitor_stop = threading.Event()
+        self._win_event_hook = None
+        self._win_event_callback = None
+
+    def start_monitoring(self):
+        """Track foreground changes outside the NEXUS process."""
+        if sys.platform != "win32" or (
+            self._monitor_thread and self._monitor_thread.is_alive()
+        ):
+            return
+        self._monitor_stop.clear()
+        self._monitor_ready.clear()
+        self._monitor_thread = threading.Thread(
+            target=self._foreground_monitor,
+            name="NEXUS-Foreground-Monitor",
+            daemon=True,
+        )
+        self._monitor_thread.start()
+        if not self._monitor_ready.wait(timeout=3):
+            logger.warning("Desktop foreground monitor did not initialize in time.")
+
+    def stop_monitoring(self):
+        """Stop the foreground event hook."""
+        self._monitor_stop.set()
+        thread = self._monitor_thread
+        if thread and thread.is_alive():
+            thread.join(timeout=2)
+        self._monitor_thread = None
+
+    def _foreground_monitor(self):
+        """Receive Windows foreground-change events without polling."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        callback_type = ctypes.WINFUNCTYPE(
+            None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+            wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD
+        )
+
+        def on_foreground(_hook, _event, hwnd, _object, _child, _thread, _time):
+            try:
+                handle = int(hwnd or 0)
+                if not handle:
+                    return
+                title, process_id = self._native_foreground_details(handle)
+                if not title or process_id == os.getpid():
+                    return
+                with self._window_lock:
+                    self._last_external_window = {
+                        "handle": handle,
+                        "title": title,
+                        "process_id": process_id,
+                    }
+            except Exception:
+                logger.debug("Could not record foreground-window change.", exc_info=True)
+
+        callback = callback_type(on_foreground)
+        self._win_event_callback = callback
+        user32.SetWinEventHook.argtypes = [
+            wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE,
+            callback_type, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD
+        ]
+        user32.SetWinEventHook.restype = wintypes.HANDLE
+        hook = user32.SetWinEventHook(0x0003, 0x0003, None, callback, 0, 0, 0)
+        if not hook:
+            self._monitor_ready.set()
+            logger.warning("Windows could not install the foreground-window hook.")
+            return
+
+        self._win_event_hook = hook
+        self._monitor_ready.set()
+
+        try:
+            handle = self._foreground_window_handle()
+            title, process_id = self._native_foreground_details(handle)
+            if title and process_id != os.getpid():
+                with self._window_lock:
+                    self._last_external_window = {
+                        "handle": handle,
+                        "title": title,
+                        "process_id": process_id,
+                    }
+        except Exception:
+            logger.debug("Initial foreground-window capture failed.", exc_info=True)
+
+        message = wintypes.MSG()
+        while not self._monitor_stop.is_set():
+            result = user32.PeekMessageW(
+                ctypes.byref(message), None, 0, 0, 1
+            )
+            if result:
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+            else:
+                self._monitor_stop.wait(0.05)
+
+        user32.UnhookWinEvent(hook)
+        self._win_event_hook = None
+        self._win_event_callback = None
 
     def can_handle(self, query):
         if sys.platform != "win32" or not query:
