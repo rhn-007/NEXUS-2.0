@@ -272,7 +272,7 @@ class DesktopControlTool(BaseTool):
         patterns = (
             # Save As is checked before ordinary Save to preserve the longer intent.
             (r"^(?:please\s+)?save\s+(?:(?:the|this|current)\s+)?(?:document|file|copy)\s+as$", "^+s"),
-            (r"^(?:please\s+)?save\s+as(?:\s+(?:(?:the|this|current)\s+)?(?:document|file|copy))?$", "^+s"),
+            (r"^(?:please\s+)?save\s+as(?:\s+(?:(?:the|this|current|a)\s+)?(?:document|file|copy))?$", "^+s"),
             (r"^(?:please\s+)?save(?:\s+(?:(?:the|this|current|open|my)\s+)?(?:document|file|work|changes))?$", "^s"),
             (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
             (r"^copy\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^c"),
