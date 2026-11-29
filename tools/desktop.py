@@ -259,9 +259,8 @@ class DesktopControlTool(BaseTool):
         # Prefer the title read directly from the foreground HWND. pywinauto
         # wrappers can expose backend-specific identifiers as window_text().
         details = getattr(self, "_last_window_info", {})
-        native_title = str(details.get("title") or "").strip()
-        if native_title:
-            return native_title
+        if "title" in details:
+            return str(details.get("title") or "").strip()
         try:
             return str(window.window_text() or "").strip()
         except Exception:
@@ -273,7 +272,7 @@ class DesktopControlTool(BaseTool):
             return ToolResponse.failure(error)
 
         details = getattr(self, "_last_window_info", {})
-        title = details.get("title") or self._window_title(window)
+        title = str(details.get("title") or "").strip()
         process_id = details.get("process_id")
         if not title:
             return ToolResponse.failure(
