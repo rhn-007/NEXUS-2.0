@@ -33,6 +33,10 @@ class DesktopControlTool(BaseTool):
         "identify the active window",
         "show the active window",
         "what is currently open",
+        "what is the active foreground window",
+        "which foreground window is active",
+        "what is the active application",
+        "which application is active right now",
     }
 
     FOREGROUND_QUERIES = {
@@ -381,18 +385,36 @@ class DesktopControlTool(BaseTool):
 
     @staticmethod
     def _is_nexus_window(handle, process_id):
-        """Recognize NEXUS's process window and its attached console window."""
+        """Recognize NEXUS and terminal-host windows displaying its console title."""
         if process_id == os.getpid():
             return True
         try:
             import ctypes
             from ctypes import wintypes
 
-            get_console_window = ctypes.windll.kernel32.GetConsoleWindow
+            kernel32 = ctypes.windll.kernel32
+            get_console_window = kernel32.GetConsoleWindow
             get_console_window.restype = wintypes.HWND
             console_handle = int(get_console_window() or 0)
-            return bool(console_handle and int(handle or 0) == console_handle)
+            if console_handle and int(handle or 0) == console_handle:
+                return True
+
+            # Windows Terminal may own the visible top-level window while
+            # conhost owns the actual console HWND. In that case the terminal
+            # window shares the console title, even though its PID differs.
+            get_console_title = kernel32.GetConsoleTitleW
+            get_console_title.argtypes = [wintypes.LPWSTR, wintypes.DWORD]
+            get_console_title.restype = wintypes.DWORD
+            title_buffer = ctypes.create_unicode_buffer(512)
+            title_length = int(get_console_title(title_buffer, len(title_buffer)))
+            if not title_length:
+                return False
+            foreground_title, _ = DesktopControlTool._native_foreground_details(
+                handle
+            )
+            return foreground_title.casefold() == title_buffer.value.strip().casefold()
         except Exception:
+            logger.debug("Could not compare foreground title with NEXUS console title.", exc_info=True)
             return False
 
     def _active_window(self):
