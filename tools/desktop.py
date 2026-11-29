@@ -271,7 +271,8 @@ class DesktopControlTool(BaseTool):
 
         patterns = (
             (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
-            (r"^copy(?:\s+(?:(?:the\s+)?(?:selected|all(?:\s+of)?(?:\s+the)?)|everything))?(?:\s+(?:text|content|selection))?$", "^c"),
+            (r"^copy\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^c"),
+            (r"^copy(?:\s+(?:(?:the\s+)?selected))?(?:\s+(?:text|content|selection))?$", "^c"),
             (r"^cut(?:\s+(?:(?:the\s+)?(?:selected|all(?:\s+of)?(?:\s+the)?)|everything))?(?:\s+(?:text|content|selection))?$", "^x"),
             (r"^paste(?:\s+the)?(?:\s+(?:text|content))?$", "^v"),
         )
@@ -832,12 +833,16 @@ class DesktopControlTool(BaseTool):
         try:
             from pywinauto.keyboard import send_keys
 
-            if keys == "^c":
+            if keys in ("^c", "^a^c"):
+                # Copy-all selects the document before issuing Ctrl+C.
+                if keys == "^a^c":
+                    send_keys("^a")
+                    time.sleep(0.05)
                 # A successful send_keys call only proves that the shortcut
                 # was emitted. Verify that Windows actually received copied
                 # text before reporting success to the user.
                 previous_sequence = self._clipboard_sequence_number()
-                send_keys(keys)
+                send_keys("^c")
                 copied_text = self._verify_copy_to_clipboard(previous_sequence)
                 if copied_text is None:
                     return ToolResponse.failure(
