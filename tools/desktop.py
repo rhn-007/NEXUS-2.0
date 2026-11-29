@@ -35,6 +35,13 @@ class DesktopControlTool(BaseTool):
         "what is currently open",
     }
 
+    FOREGROUND_QUERIES = {
+        "what is the current foreground window",
+        "which window currently has focus",
+        "what window has focus right now",
+        "what is focused right now",
+    }
+
     SHORTCUTS = {
         "select all": "^a",
         "copy": "^c",
@@ -182,7 +189,11 @@ class DesktopControlTool(BaseTool):
             return False
 
         text = self._clean(query)
-        if text in self.ACTIVE_QUERIES or text in self.SHORTCUTS:
+        if (
+            text in self.ACTIVE_QUERIES
+            or text in self.FOREGROUND_QUERIES
+            or text in self.SHORTCUTS
+        ):
             return True
         if text == "confirm" and self._pending_confirmation:
             return True
@@ -247,6 +258,9 @@ class DesktopControlTool(BaseTool):
         try:
             if text in self.ACTIVE_QUERIES:
                 return self.describe_active_window()
+
+            if text in self.FOREGROUND_QUERIES:
+                return self.describe_foreground_window()
 
             if text == "confirm":
                 return self.confirm_pending_click()
@@ -412,6 +426,35 @@ class DesktopControlTool(BaseTool):
             return str(window.window_text() or "").strip()
         except Exception:
             return ""
+
+    def describe_foreground_window(self):
+        """Describe the actual Windows foreground window, including NEXUS."""
+        if sys.platform != "win32":
+            return ToolResponse.failure(
+                "Foreground-window inspection is available only on Windows."
+            )
+        try:
+            handle = self._foreground_window_handle()
+            if not handle:
+                return ToolResponse.failure(
+                    "Windows did not report a foreground window."
+                )
+            title, process_id = self._native_foreground_details(handle)
+            if not title:
+                return ToolResponse.failure(
+                    "The foreground window has no readable title."
+                )
+            data = {"window_title": title, "process_id": process_id}
+            return ToolResponse.success(
+                f"The current foreground window is {title}."
+                + (f" Its process ID is {process_id}." if process_id else ""),
+                data,
+            )
+        except Exception as error:
+            logger.exception("Could not inspect current foreground window")
+            return ToolResponse.failure(
+                f"I couldn't inspect the current foreground window: {error}"
+            )
 
     def describe_active_window(self):
         window, error = self._active_window()
