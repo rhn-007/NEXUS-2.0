@@ -70,7 +70,7 @@ class DesktopControlTool(BaseTool):
     }
 
     CLICKABLE_TYPES = {
-        "Button", "MenuItem", "TabItem", "Hyperlink",
+        "Button", "Menu", "MenuItem", "TabItem", "Hyperlink",
         "CheckBox", "RadioButton", "SplitButton",
     }
 
@@ -758,15 +758,42 @@ class DesktopControlTool(BaseTool):
             logger.exception("Could not send keyboard shortcut")
             return ToolResponse.failure(f"I couldn't perform {action_name}: {error}")
 
+    @staticmethod
+    def _normalize_control_name(value):
+        """Normalize a spoken control label without changing its meaning."""
+        value = re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+        value = re.sub(r"^the\s+", "", value)
+        value = re.sub(
+            r"\s+(?:button|menu item|menu|tab|checkbox|check box|radio button)$",
+            "",
+            value,
+        )
+        # UI Automation names may expose access-key markers or trailing
+        # ellipses that are not normally spoken by the user.
+        value = value.replace("&", "").replace("...", "").replace("…", "")
+        return value.strip()
+
+    @staticmethod
+    def _read_control_name(control):
+        """Read the accessible label exposed by the UI Automation provider."""
+        candidates = []
+        try:
+            candidates.append(control.window_text())
+        except Exception:
+            pass
+        try:
+            candidates.append(control.element_info.name)
+        except Exception:
+            pass
+        for candidate in candidates:
+            if str(candidate or "").strip():
+                return str(candidate).strip()
+        return ""
+
     def click_control(self, requested_name):
         requested_name = requested_name.strip()
-        requested_name = re.sub(
-            r"^the\s+", "", requested_name, flags=re.IGNORECASE
-        )
-        requested_name = re.sub(
-            r"\s+(?:button|menu item)$", "", requested_name, flags=re.IGNORECASE
-        ).strip()
-        if not requested_name:
+        normalized_request = self._normalize_control_name(requested_name)
+        if not normalized_request:
             return ToolResponse.failure("Tell me which visible control to click.")
 
         window, error = self._active_window()
@@ -778,10 +805,10 @@ class DesktopControlTool(BaseTool):
             matches = []
             for control in window.descendants():
                 try:
-                    control_name = str(control.window_text() or "").strip()
+                    control_name = self._read_control_name(control)
                     control_type = str(control.element_info.control_type or "")
                     if (
-                        control_name.casefold() == requested_name.casefold()
+                        self._normalize_control_name(control_name) == normalized_request
                         and control_type in self.CLICKABLE_TYPES
                         and control.is_visible()
                         and control.is_enabled()
@@ -792,16 +819,16 @@ class DesktopControlTool(BaseTool):
 
             if not matches:
                 return ToolResponse.failure(
-                    f"I couldn't find an enabled button or menu item named "
-                    f"'{requested_name}' in {title}."
+                    f"I couldn't find an enabled visible control named "
+                    f"'{normalized_request}' in {title}."
                 )
             if len(matches) > 1:
                 return ToolResponse.failure(
-                    f"I found {len(matches)} controls named '{requested_name}' in {title}. "
+                    f"I found {len(matches)} controls named '{normalized_request}' in {title}. "
                     "Please make the target more specific."
                 )
 
-            label = requested_name.casefold()
+            label = normalized_request
             requires_confirmation = (
                 label in self.SENSITIVE_LABELS
                 or any(
@@ -810,28 +837,25 @@ class DesktopControlTool(BaseTool):
                 )
             )
             if requires_confirmation:
-                self._pending_confirmation = (requested_name, title)
+                self._pending_confirmation = (normalized_request, title)
                 return ToolResponse.failure(
-                    f"Clicking '{requested_name}' may have an external or destructive effect. "
+                    f"Clicking '{normalized_request}' may have an external or destructive effect. "
                     "Please review the active window, then say 'confirm' if you want me to click it."
                 )
 
             focused, focus_error = self._focus_target_window(window, title)
             if not focused:
                 return ToolResponse.failure(focus_error)
-            focused, focus_error = self._focus_target_window(window, original_title)
-            if not focused:
-                return ToolResponse.failure(focus_error)
             matches[0].click_input()
             time.sleep(0.15)
             return ToolResponse.success(
-                f"I clicked '{requested_name}' in {title}. "
+                f"I clicked '{normalized_request}' in {title}. "
                 "Please check the application to confirm the expected result.",
-                {"window_title": title, "control": requested_name, "verified": False},
+                {"window_title": title, "control": normalized_request, "verified": False},
             )
         except Exception as error:
             logger.exception("Could not click desktop control")
-            return ToolResponse.failure(f"I couldn't click '{requested_name}': {error}")
+            return ToolResponse.failure(f"I couldn't click '{normalized_request}': {error}")
 
     def confirm_pending_click(self):
         pending = self._pending_confirmation
