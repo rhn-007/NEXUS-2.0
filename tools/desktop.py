@@ -122,7 +122,7 @@ class DesktopControlTool(BaseTool):
                 if not handle:
                     return
                 title, process_id = self._native_foreground_details(handle)
-                if not title or process_id == os.getpid():
+                if not title or self._is_nexus_window(handle, process_id):
                     return
                 with self._window_lock:
                     self._last_external_window = {
@@ -152,7 +152,7 @@ class DesktopControlTool(BaseTool):
         try:
             handle = self._foreground_window_handle()
             title, process_id = self._native_foreground_details(handle)
-            if title and process_id != os.getpid():
+            if title and not self._is_nexus_window(handle, process_id):
                 with self._window_lock:
                     self._last_external_window = {
                         "handle": handle,
@@ -320,6 +320,22 @@ class DesktopControlTool(BaseTool):
         pid = int(process_id.value) or None
         return title, pid
 
+    @staticmethod
+    def _is_nexus_window(handle, process_id):
+        """Recognize NEXUS's process window and its attached console window."""
+        if process_id == os.getpid():
+            return True
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            get_console_window = ctypes.windll.kernel32.GetConsoleWindow
+            get_console_window.restype = wintypes.HWND
+            console_handle = int(get_console_window() or 0)
+            return bool(console_handle and int(handle or 0) == console_handle)
+        except Exception:
+            return False
+
     def _active_window(self):
         if sys.platform != "win32":
             return None, "Desktop interaction is available only on Windows."
@@ -337,7 +353,7 @@ class DesktopControlTool(BaseTool):
         # use the last external application captured by the WinEvent monitor.
         if (
             foreground_handle
-            and foreground_pid != os.getpid()
+            and not self._is_nexus_window(foreground_handle, foreground_pid)
             and (foreground_title or foreground_pid is None)
         ):
             handle = foreground_handle
