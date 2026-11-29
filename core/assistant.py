@@ -114,6 +114,10 @@ class NexusAssistant:
 
         self.register_tools()
 
+        desktop_tool = self.tool_registry.get("desktop")
+        if desktop_tool:
+            desktop_tool.start_monitoring()
+
         self.tool_router = ToolRouter(
             self.tool_registry
         )
@@ -202,6 +206,9 @@ class NexusAssistant:
         self._closed = True
 
         closers = [
+            ("desktop foreground monitor", lambda: self.tool_registry.get(
+                "desktop"
+            ).stop_monitoring()),
             ("Ollama model", lambda: self.llm.unload_model()),
             ("conversation", lambda: self.conversation.close()),
             ("memory", lambda: self.memory.db.close()),
