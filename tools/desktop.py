@@ -338,7 +338,7 @@ class DesktopControlTool(BaseTool):
         if (
             foreground_handle
             and foreground_pid != os.getpid()
-            and foreground_title
+            and (foreground_title or foreground_pid is None)
         ):
             handle = foreground_handle
             native_title, native_pid = foreground_title, foreground_pid
