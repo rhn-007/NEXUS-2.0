@@ -86,6 +86,7 @@ class DesktopControlTool(BaseTool):
         self._monitor_stop = threading.Event()
         self._win_event_hook = None
         self._win_event_callback = None
+        self._monitor_thread_id = None
 
     def start_monitoring(self):
         """Track foreground changes outside the NEXUS process."""
@@ -105,19 +106,35 @@ class DesktopControlTool(BaseTool):
             logger.warning("Desktop foreground monitor did not initialize in time.")
 
     def stop_monitoring(self):
-        """Stop the foreground event hook."""
+        """Stop the foreground event hook and wake its Windows message loop."""
         self._monitor_stop.set()
+        thread_id = self._monitor_thread_id
+        if sys.platform == "win32" and thread_id:
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                post_thread_message = ctypes.windll.user32.PostThreadMessageW
+                post_thread_message.argtypes = [
+                    wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+                ]
+                post_thread_message.restype = wintypes.BOOL
+                post_thread_message(thread_id, 0x0012, 0, 0)  # WM_QUIT
+            except Exception:
+                logger.debug("Could not wake the foreground monitor.", exc_info=True)
+
         thread = self._monitor_thread
         if thread and thread.is_alive():
             thread.join(timeout=2)
         self._monitor_thread = None
 
     def _foreground_monitor(self):
-        """Receive Windows foreground-change events without polling."""
+        """Receive foreground-change events on a thread with a real Win32 message loop."""
         import ctypes
         from ctypes import wintypes
 
         user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
         callback_type = ctypes.WINFUNCTYPE(
             None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
             wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD
@@ -137,11 +154,23 @@ class DesktopControlTool(BaseTool):
                         "title": title,
                         "process_id": process_id,
                     }
+                logger.info(
+                    "Recorded external foreground window: %s (PID %s, HWND %s)",
+                    title, process_id, handle
+                )
             except Exception:
-                logger.debug("Could not record foreground-window change.", exc_info=True)
+                logger.exception("Could not record Windows foreground-change event.")
 
         callback = callback_type(on_foreground)
         self._win_event_callback = callback
+
+        # Force creation of this thread's message queue before installing the
+        # out-of-context WinEvent hook. Windows delivers those callbacks through
+        # the message queue belonging to the thread that installed the hook.
+        message = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)
+        self._monitor_thread_id = int(kernel32.GetCurrentThreadId())
+
         user32.SetWinEventHook.argtypes = [
             wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE,
             callback_type, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD
@@ -150,11 +179,13 @@ class DesktopControlTool(BaseTool):
         hook = user32.SetWinEventHook(0x0003, 0x0003, None, callback, 0, 0, 0)
         if not hook:
             self._monitor_ready.set()
-            logger.warning("Windows could not install the foreground-window hook.")
+            self._monitor_thread_id = None
+            logger.error("Windows could not install the foreground-window hook.")
             return
 
         self._win_event_hook = hook
         self._monitor_ready.set()
+        logger.info("Windows foreground-window monitoring is active.")
 
         try:
             handle = self._foreground_window_handle()
@@ -166,23 +197,38 @@ class DesktopControlTool(BaseTool):
                         "title": title,
                         "process_id": process_id,
                     }
+                logger.info(
+                    "Initial external foreground window: %s (PID %s, HWND %s)",
+                    title, process_id, handle
+                )
         except Exception:
-            logger.debug("Initial foreground-window capture failed.", exc_info=True)
+            logger.exception("Initial foreground-window capture failed.")
 
-        message = wintypes.MSG()
-        while not self._monitor_stop.is_set():
-            result = user32.PeekMessageW(
-                ctypes.byref(message), None, 0, 0, 1
-            )
-            if result:
+        user32.GetMessageW.argtypes = [
+            ctypes.POINTER(wintypes.MSG), wintypes.HWND,
+            wintypes.UINT, wintypes.UINT
+        ]
+        user32.GetMessageW.restype = ctypes.c_int
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.TranslateMessage.restype = wintypes.BOOL
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.DispatchMessageW.restype = wintypes.LPARAM
+
+        try:
+            while not self._monitor_stop.is_set():
+                result = user32.GetMessageW(ctypes.byref(message), None, 0, 0)
+                if result <= 0:  # WM_QUIT or a message retrieval error
+                    break
                 user32.TranslateMessage(ctypes.byref(message))
                 user32.DispatchMessageW(ctypes.byref(message))
-            else:
-                self._monitor_stop.wait(0.05)
-
-        user32.UnhookWinEvent(hook)
-        self._win_event_hook = None
-        self._win_event_callback = None
+        except Exception:
+            logger.exception("Foreground-window message loop failed.")
+        finally:
+            user32.UnhookWinEvent(hook)
+            self._win_event_hook = None
+            self._win_event_callback = None
+            self._monitor_thread_id = None
+            logger.info("Windows foreground-window monitoring stopped.")
 
     def can_handle(self, query):
         if sys.platform != "win32" or not query:
