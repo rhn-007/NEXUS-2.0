@@ -605,13 +605,10 @@ class DesktopControlTool(BaseTool):
             send_keys(literal_text, with_spaces=True, vk_packet=True)
             time.sleep(0.15)
 
-            current, current_error = self._active_window()
-            if current_error or self._window_title(current) != title:
-                return ToolResponse.failure(
-                    "Text was sent, but the active window changed during the action. "
-                    "Please check the result before continuing."
-                )
-
+            # The target HWND was verified as foreground immediately before
+            # sending. Re-querying the remembered active window here can
+            # produce a false failure if Windows changes focus during normal
+            # input processing, even when the text was delivered correctly.
             return ToolResponse.success(
                 f"I sent the text to {title}. Please check the field to confirm it appeared correctly.",
                 {"window_title": title, "characters_sent": len(text), "verified": False},
