@@ -321,5 +321,57 @@ class DesktopCommandTests(unittest.TestCase):
             control.click_input.assert_not_called()
 
 
+    def test_control_name_normalization_handles_menu_and_button_suffixes(self):
+        cases = {
+            "the File menu": "file",
+            "File": "file",
+            "Save button": "save",
+            "the Edit menu item": "edit",
+            "View...": "view",
+        }
+        for supplied, expected in cases.items():
+            with self.subTest(supplied=supplied):
+                self.assertEqual(
+                    self.tool._normalize_control_name(supplied), expected
+                )
+
+    def test_click_file_menu_matches_visible_file_control(self):
+        window = MagicMock()
+        window.is_visible.return_value = True
+        window.window_text.return_value = "Untitled - Notepad"
+        control = MagicMock()
+        control.window_text.return_value = "File"
+        control.element_info.control_type = "MenuItem"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.click_control("the File menu")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["control"], "file")
+        control.click_input.assert_called_once()
+
+    def test_click_control_can_use_accessible_name_when_window_text_is_empty(self):
+        window = MagicMock()
+        window.window_text.return_value = "Editor"
+        control = MagicMock()
+        control.window_text.return_value = ""
+        control.element_info.name = "Save"
+        control.element_info.control_type = "Button"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.click_control("Save button")
+
+        self.assertTrue(result.success)
+        control.click_input.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
