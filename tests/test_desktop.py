@@ -236,6 +236,17 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_natural_editing_phrases_resolve_to_shortcuts(self):
         cases = {
+            "Save the document": "^s",
+            "Save this document": "^s",
+            "Save the current document": "^s",
+            "Save the file": "^s",
+            "Save my work": "^s",
+            "Save changes": "^s",
+            "Please save the document": "^s",
+            "Save as": "^+s",
+            "Save the document as": "^+s",
+            "Save this file as": "^+s",
+            "Save as a copy": "^+s",
             "Select all text.": "^a",
             "Select all of the text": "^a",
             "Highlight all text": "^a",
@@ -256,6 +267,19 @@ class DesktopCommandTests(unittest.TestCase):
                 self.assertEqual(self.tool._shortcut_for(command), expected)
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
+
+    def test_save_document_phrasing_is_routed_to_desktop(self):
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in (
+                "Save the document",
+                "Save this document",
+                "Save the file",
+                "Save my work",
+                "Please save the document",
+            ):
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+                    self.assertEqual(self.tool._shortcut_for(command), "^s")
 
     def test_cut_all_selects_document_and_verifies_clipboard(self):
         window = MagicMock()
