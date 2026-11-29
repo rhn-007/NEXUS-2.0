@@ -140,7 +140,7 @@ class DesktopControlTool(BaseTool):
             wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD
         )
 
-        def on_foreground(_hook, _event, hwnd, _object, _child, _thread, _time):
+        def record_external_window(hwnd):
             try:
                 handle = int(hwnd or 0)
                 if not handle:
@@ -149,17 +149,23 @@ class DesktopControlTool(BaseTool):
                 if not title or self._is_nexus_window(handle, process_id):
                     return
                 with self._window_lock:
+                    previous = self._last_external_window
+                    changed = not previous or previous.get("handle") != handle
                     self._last_external_window = {
                         "handle": handle,
                         "title": title,
                         "process_id": process_id,
                     }
-                logger.info(
-                    "Recorded external foreground window: %s (PID %s, HWND %s)",
-                    title, process_id, handle
-                )
+                if changed:
+                    logger.info(
+                        "Recorded external foreground window: %s (PID %s, HWND %s)",
+                        title, process_id, handle
+                    )
             except Exception:
-                logger.exception("Could not record Windows foreground-change event.")
+                logger.exception("Could not record external foreground window.")
+
+        def on_foreground(_hook, _event, hwnd, _object, _child, _thread, _time):
+            record_external_window(hwnd)
 
         callback = callback_type(on_foreground)
         self._win_event_callback = callback
@@ -187,42 +193,35 @@ class DesktopControlTool(BaseTool):
         self._monitor_ready.set()
         logger.info("Windows foreground-window monitoring is active.")
 
-        try:
-            handle = self._foreground_window_handle()
-            title, process_id = self._native_foreground_details(handle)
-            if title and not self._is_nexus_window(handle, process_id):
-                with self._window_lock:
-                    self._last_external_window = {
-                        "handle": handle,
-                        "title": title,
-                        "process_id": process_id,
-                    }
-                logger.info(
-                    "Initial external foreground window: %s (PID %s, HWND %s)",
-                    title, process_id, handle
-                )
-        except Exception:
-            logger.exception("Initial foreground-window capture failed.")
-
-        user32.GetMessageW.argtypes = [
+        user32.PeekMessageW.argtypes = [
             ctypes.POINTER(wintypes.MSG), wintypes.HWND,
-            wintypes.UINT, wintypes.UINT
+            wintypes.UINT, wintypes.UINT, wintypes.UINT
         ]
-        user32.GetMessageW.restype = ctypes.c_int
+        user32.PeekMessageW.restype = wintypes.BOOL
         user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
         user32.TranslateMessage.restype = wintypes.BOOL
         user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
         user32.DispatchMessageW.restype = wintypes.LPARAM
 
         try:
+            # Capture the current external window immediately, then keep a
+            # lightweight foreground poll as a fallback to WinEvent callbacks.
+            # This avoids depending on callback delivery alone.
             while not self._monitor_stop.is_set():
-                result = user32.GetMessageW(ctypes.byref(message), None, 0, 0)
-                if result <= 0:  # WM_QUIT or a message retrieval error
-                    break
-                user32.TranslateMessage(ctypes.byref(message))
-                user32.DispatchMessageW(ctypes.byref(message))
+                record_external_window(self._foreground_window_handle())
+
+                while user32.PeekMessageW(
+                    ctypes.byref(message), None, 0, 0, 0x0001
+                ):
+                    if message.message == 0x0012:  # WM_QUIT
+                        self._monitor_stop.set()
+                        break
+                    user32.TranslateMessage(ctypes.byref(message))
+                    user32.DispatchMessageW(ctypes.byref(message))
+
+                self._monitor_stop.wait(0.1)
         except Exception:
-            logger.exception("Foreground-window message loop failed.")
+            logger.exception("Foreground-window monitor loop failed.")
         finally:
             user32.UnhookWinEvent(hook)
             self._win_event_hook = None
