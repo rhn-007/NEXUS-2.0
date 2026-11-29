@@ -757,6 +757,69 @@ class DesktopControlTool(BaseTool):
             logger.exception("Could not type into active window")
             return ToolResponse.failure(f"I couldn't type into {title}: {error}")
 
+    @staticmethod
+    def _clipboard_sequence_number():
+        """Return Windows' clipboard change counter."""
+        import ctypes
+
+        get_sequence = ctypes.windll.user32.GetClipboardSequenceNumber
+        get_sequence.restype = ctypes.c_uint
+        return int(get_sequence())
+
+    @staticmethod
+    def _read_clipboard_text():
+        """Read Unicode text currently available on the Windows clipboard."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.GetClipboardData.argtypes = [wintypes.UINT]
+        user32.GetClipboardData.restype = wintypes.HANDLE
+        user32.CloseClipboard.restype = wintypes.BOOL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+
+        opened = False
+        for _ in range(10):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.03)
+        if not opened:
+            return None
+        try:
+            handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+            if not handle:
+                return None
+            pointer = kernel32.GlobalLock(handle)
+            if not pointer:
+                return None
+            try:
+                return ctypes.wstring_at(pointer)
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+
+    def _verify_copy_to_clipboard(self, previous_sequence):
+        """Wait for Ctrl+C to update the clipboard with readable text."""
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            try:
+                current_sequence = self._clipboard_sequence_number()
+                if current_sequence != previous_sequence:
+                    copied_text = self._read_clipboard_text()
+                    if copied_text:
+                        return copied_text
+            except Exception:
+                logger.debug("Clipboard copy verification attempt failed.", exc_info=True)
+            time.sleep(0.05)
+        return None
+
     def send_shortcut(self, keys, action_name):
         window, error = self._active_window()
         if error:
@@ -768,6 +831,30 @@ class DesktopControlTool(BaseTool):
             return ToolResponse.failure(focus_error)
         try:
             from pywinauto.keyboard import send_keys
+
+            if keys == "^c":
+                # A successful send_keys call only proves that the shortcut
+                # was emitted. Verify that Windows actually received copied
+                # text before reporting success to the user.
+                previous_sequence = self._clipboard_sequence_number()
+                send_keys(keys)
+                copied_text = self._verify_copy_to_clipboard(previous_sequence)
+                if copied_text is None:
+                    return ToolResponse.failure(
+                        f"I sent the copy shortcut to {title}, but I couldn't verify "
+                        "that any text reached the clipboard. Make sure text is "
+                        "selected in the target application and try again."
+                    )
+                return ToolResponse.success(
+                    f"I copied {len(copied_text)} characters from {title} to the clipboard.",
+                    {
+                        "window_title": title,
+                        "shortcut": action_name,
+                        "verified": True,
+                        "copied_characters": len(copied_text),
+                    },
+                )
+
             send_keys(keys)
             time.sleep(0.15)
             # Some valid shortcuts (for example Ctrl+O and Save As) are
