@@ -255,6 +255,42 @@ class DesktopCommandTests(unittest.TestCase):
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
 
+    def test_copy_shortcut_reports_success_only_after_clipboard_changes(self):
+        window = MagicMock()
+        self.tool._last_window_info = {"handle": 123, "title": "Notepad"}
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_clipboard_sequence_number", return_value=10), \
+             patch.object(self.tool, "_verify_copy_to_clipboard", return_value="copied sample text") as verify, \
+             patch.dict(sys.modules, {
+                 "pywinauto": types.ModuleType("pywinauto"),
+                 "pywinauto.keyboard": types.ModuleType("pywinauto.keyboard"),
+             }):
+            sys.modules["pywinauto.keyboard"].send_keys = MagicMock()
+            result = self.tool.send_shortcut("^c", "copy all text")
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        self.assertEqual(result.data["copied_characters"], len("copied sample text"))
+        verify.assert_called_once_with(10)
+
+    def test_copy_shortcut_does_not_claim_success_without_clipboard_update(self):
+        window = MagicMock()
+        self.tool._last_window_info = {"handle": 123, "title": "Notepad"}
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_clipboard_sequence_number", return_value=10), \
+             patch.object(self.tool, "_verify_copy_to_clipboard", return_value=None), \
+             patch.dict(sys.modules, {
+                 "pywinauto": types.ModuleType("pywinauto"),
+                 "pywinauto.keyboard": types.ModuleType("pywinauto.keyboard"),
+             }):
+            sys.modules["pywinauto.keyboard"].send_keys = MagicMock()
+            result = self.tool.send_shortcut("^c", "copy all text")
+
+        self.assertFalse(result.success)
+        self.assertIn("couldn't verify", result.message.lower())
+
     def test_document_shortcut_can_open_a_new_dialog(self):
         window = MagicMock()
         window.is_visible.return_value = True
