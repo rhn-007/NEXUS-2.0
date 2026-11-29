@@ -241,9 +241,9 @@ class DesktopCommandTests(unittest.TestCase):
             "Highlight all text": "^a",
             "Copy the selected text": "^c",
             "Copy selected text": "^c",
-            "Copy all text": "^c",
-            "Copy all of the text": "^c",
-            "Copy everything": "^c",
+            "Copy all text": "^a^c",
+            "Copy all of the text": "^a^c",
+            "Copy everything": "^a^c",
             "Copy text": "^c",
             "Cut all text": "^x",
             "Cut everything": "^x",
@@ -267,7 +267,7 @@ class DesktopCommandTests(unittest.TestCase):
                  "pywinauto.keyboard": types.ModuleType("pywinauto.keyboard"),
              }):
             sys.modules["pywinauto.keyboard"].send_keys = MagicMock()
-            result = self.tool.send_shortcut("^c", "copy all text")
+            result = self.tool.send_shortcut("^a^c", "copy all text")
 
         self.assertTrue(result.success)
         self.assertTrue(result.data["verified"])
