@@ -105,6 +105,9 @@ class DesktopControlTool(BaseTool):
 
         def worker():
             import ctypes
+            # pywinauto checks this process setting when it is first imported.
+            # Declare the intended apartment before importing any UIA modules.
+            sys.coinit_flags = 2
             ole32 = ctypes.windll.ole32
             # COINIT_APARTMENTTHREADED = 0x2
             hr = ole32.CoInitializeEx(None, 0x2)
