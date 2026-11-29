@@ -128,20 +128,38 @@ class DesktopControlTool(BaseTool):
         from pywinauto import Desktop
         return Desktop(backend=backend)
 
+    @staticmethod
+    def _foreground_window_handle():
+        """Return the HWND Windows currently considers the foreground window."""
+        import ctypes
+
+        return int(ctypes.windll.user32.GetForegroundWindow())
+
     def _active_window(self):
         if sys.platform != "win32":
             return None, "Desktop interaction is available only on Windows."
 
+        try:
+            handle = self._foreground_window_handle()
+        except Exception as error:
+            return None, f"I couldn't read the foreground window handle: {error}"
+
+        if not handle:
+            return None, "Windows did not report an active foreground window."
+
         errors = []
         for backend in ("uia", "win32"):
             try:
-                window = self._desktop(backend).get_active()
+                # Desktop has no get_active() method. Resolve the HWND supplied
+                # by Windows into a pywinauto wrapper using the selected backend.
+                specification = self._desktop(backend).window(handle=handle)
+                window = specification.wrapper_object()
                 if window and window.is_visible():
                     return window, None
             except Exception as error:
                 errors.append(f"{backend}: {error}")
 
-        detail = "; ".join(errors) if errors else "Windows returned no active window."
+        detail = "; ".join(errors) if errors else "The foreground window could not be inspected."
         return None, f"I couldn't identify the active window. {detail}"
 
     @staticmethod
