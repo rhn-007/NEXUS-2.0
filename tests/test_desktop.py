@@ -100,7 +100,7 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_type_text_sends_literal_braces(self):
         window = MagicMock()
-        window.exists.return_value = True
+        window.is_visible.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
         desktop.window.return_value.wrapper_object.return_value = window
@@ -124,7 +124,7 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_document_shortcut_can_open_a_new_dialog(self):
         window = MagicMock()
-        window.exists.return_value = True
+        window.is_visible.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
         desktop.window.return_value.wrapper_object.return_value = window
@@ -144,7 +144,7 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_sensitive_click_requires_confirmation(self):
         window = MagicMock()
-        window.exists.return_value = True
+        window.is_visible.return_value = True
         window.window_text.return_value = "Mail"
         control = MagicMock()
         control.window_text.return_value = "Send"
@@ -168,7 +168,7 @@ class DesktopCommandTests(unittest.TestCase):
     def test_confirmation_is_bound_to_original_window(self):
         self.tool._pending_confirmation = ("Send", "Mail")
         window = MagicMock()
-        window.exists.return_value = True
+        window.is_visible.return_value = True
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
         desktop.window.return_value.wrapper_object.return_value = window
@@ -184,7 +184,7 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_ambiguous_click_is_rejected(self):
         window = MagicMock()
-        window.exists.return_value = True
+        window.is_visible.return_value = True
         window.window_text.return_value = "Editor"
         controls = []
         for _ in range(2):
