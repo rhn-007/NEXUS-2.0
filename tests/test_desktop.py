@@ -65,6 +65,11 @@ class DesktopCommandTests(unittest.TestCase):
                     DesktopControlTool._is_nexus_window(456, 1668)
                 )
 
+    def test_transient_task_switching_window_is_rejected(self):
+        self.assertTrue(self.tool._is_transient_window("Task Switching"))
+        self.assertTrue(self.tool._is_transient_window("  Task View  "))
+        self.assertFalse(self.tool._is_transient_window("Untitled - Notepad"))
+
     def test_typing_and_shortcuts_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
             self.assertTrue(self.tool.can_handle("type Hello, world!"))
@@ -199,9 +204,10 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertFalse(focused)
         self.assertIn("did not send any keystrokes", error)
 
-    def test_type_text_sends_literal_braces(self):
+    def test_type_text_uses_unicode_clipboard_paste(self):
         window = MagicMock()
         window.is_visible.return_value = True
+        window.is_minimized.return_value = False
         window.window_text.return_value = "Notepad"
         desktop = MagicMock()
         desktop.window.return_value.wrapper_object.return_value = window
@@ -216,12 +222,17 @@ class DesktopCommandTests(unittest.TestCase):
         with patch.dict(sys.modules, {
             "pywinauto": pywinauto,
             "pywinauto.keyboard": keyboard,
-        }), patch("tools.desktop.sys.platform", "win32"):
+        }), patch("tools.desktop.sys.platform", "win32"), patch.object(
+            self.tool, "_paste_text_via_clipboard", return_value="previous clipboard"
+        ) as paste, patch.object(
+            self.tool, "_set_clipboard_text"
+        ) as restore, patch("tools.desktop.time.sleep"):
             result = self.tool.type_text("Hello {world}")
+
         self.assertTrue(result.success)
-        keyboard.send_keys.assert_called_once_with(
-            "Hello {{world}}", with_spaces=True, vk_packet=True
-        )
+        paste.assert_called_once_with("Hello {world}")
+        keyboard.send_keys.assert_called_once_with("^v")
+        restore.assert_called_once_with("previous clipboard")
 
     def test_document_shortcut_can_open_a_new_dialog(self):
         window = MagicMock()
