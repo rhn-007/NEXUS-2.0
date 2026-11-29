@@ -545,6 +545,38 @@ class DesktopControlTool(BaseTool):
             message += f" Its process ID is {process_id}."
         return ToolResponse.success(message, data)
 
+    def _focus_target_window(self, window, title):
+        """Bring the remembered target application to the foreground safely."""
+        expected_handle = getattr(self, "_last_window_info", {}).get("handle")
+        if not expected_handle:
+            return False, "I couldn't verify the target application's window handle."
+        try:
+            try:
+                if window.is_minimized():
+                    window.restore()
+            except Exception:
+                pass
+            window.set_focus()
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                if self._foreground_window_handle() == int(expected_handle):
+                    return True, None
+                time.sleep(0.05)
+            actual_handle = self._foreground_window_handle()
+            actual_title, actual_pid = (
+                self._native_foreground_details(actual_handle)
+                if actual_handle else ("", None)
+            )
+            return False, (
+                f"I couldn't bring {title} into focus. The current foreground "
+                f"window is {actual_title or 'unknown'}"
+                + (f" (PID {actual_pid})" if actual_pid else "")
+                + ". I did not send any keystrokes."
+            )
+        except Exception as error:
+            logger.exception("Could not focus target desktop window")
+            return False, f"I couldn't focus {title}: {error}"
+
     def type_text(self, text):
         if not text:
             return ToolResponse.failure("There is no text to type.")
@@ -558,6 +590,12 @@ class DesktopControlTool(BaseTool):
             return ToolResponse.failure(error)
 
         title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
         try:
             from pywinauto.keyboard import send_keys
 
@@ -660,6 +698,12 @@ class DesktopControlTool(BaseTool):
                     "Please review the active window, then say 'confirm' if you want me to click it."
                 )
 
+            focused, focus_error = self._focus_target_window(window, title)
+            if not focused:
+                return ToolResponse.failure(focus_error)
+            focused, focus_error = self._focus_target_window(window, original_title)
+            if not focused:
+                return ToolResponse.failure(focus_error)
             matches[0].click_input()
             time.sleep(0.15)
             return ToolResponse.success(
