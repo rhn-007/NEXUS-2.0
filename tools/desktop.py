@@ -271,8 +271,8 @@ class DesktopControlTool(BaseTool):
 
         patterns = (
             (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
-            (r"^copy(?:\s+the)?(?:\s+selected)?(?:\s+(?:text|content|selection))?$", "^c"),
-            (r"^cut(?:\s+the)?(?:\s+selected)?(?:\s+(?:text|content|selection))?$", "^x"),
+            (r"^copy(?:\s+(?:(?:the\s+)?(?:selected|all(?:\s+of)?(?:\s+the)?)|everything))?(?:\s+(?:text|content|selection))?$", "^c"),
+            (r"^cut(?:\s+(?:(?:the\s+)?(?:selected|all(?:\s+of)?(?:\s+the)?)|everything))?(?:\s+(?:text|content|selection))?$", "^x"),
             (r"^paste(?:\s+the)?(?:\s+(?:text|content))?$", "^v"),
         )
         for pattern, shortcut in patterns:
