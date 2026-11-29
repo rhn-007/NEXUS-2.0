@@ -77,8 +77,8 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result.data["process_id"], 26312)
 
     def test_current_foreground_query_reports_nexus_window(self):
-        with patch("tools.desktop.sys.platform", "win32"), \\
-             patch.object(self.tool, "_foreground_window_handle", return_value=321), \\
+        with patch("tools.desktop.sys.platform", "win32"), \
+             patch.object(self.tool, "_foreground_window_handle", return_value=321), \
              patch.object(
                  self.tool, "_native_foreground_details",
                  return_value=("NEXUS Launcher", os.getpid())
@@ -102,9 +102,9 @@ class DesktopCommandTests(unittest.TestCase):
             "process_id": 9876,
         }
 
-        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \\
-             patch("tools.desktop.sys.platform", "win32"), \\
-             patch.object(self.tool, "_foreground_window_handle", return_value=123), \\
+        with patch.dict(sys.modules, {"pywinauto": pywinauto}), \
+             patch("tools.desktop.sys.platform", "win32"), \
+             patch.object(self.tool, "_foreground_window_handle", return_value=123), \
              patch.object(
                  self.tool, "_native_foreground_details",
                  return_value=("NEXUS Launcher", os.getpid())
