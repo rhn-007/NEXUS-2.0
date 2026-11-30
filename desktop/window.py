@@ -237,6 +237,7 @@ class NexusWindow(QMainWindow):
         self.worker.speech_started.connect(self._on_speech_started)
         self.worker.speech_ended.connect(self._on_speech_ended)
         self.worker.stopped.connect(self.worker_thread.quit)
+        self.worker_thread.finished.connect(self.worker.deleteLater)
         self.worker_thread.start()
 
         # Ollama health runs beside the assistant start-up, on its own thread.
