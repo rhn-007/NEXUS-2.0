@@ -4,8 +4,6 @@ NEXUS Speech Recognition System
 Faster-Whisper Listener with Push-to-Talk Recording
 """
 
-from faster_whisper import WhisperModel
-
 import sounddevice as sd
 import scipy.io.wavfile as wav
 import numpy as np
