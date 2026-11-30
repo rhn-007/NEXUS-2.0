@@ -239,11 +239,11 @@ class StartupModel:
         """True when nothing is running or waiting to run."""
 
         with self._lock:
-            # Optional capabilities (such as Whisper) may continue loading
-            # after Home is available. Only critical stages gate readiness.
+            # Whisper is the one background capability that must not gate
+            # Home. Other checks retain their existing startup semantics.
             return all(
                 s.status in DONE_STATES + (FAILED, SKIPPED)
-                for s in self.stages.values() if s.critical
+                for s in self.stages.values() if s.id != "whisper_model"
             )
 
     def busy(self):
