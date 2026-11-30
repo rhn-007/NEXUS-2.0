@@ -63,6 +63,7 @@ class AssistantWorker(QObject):
 
         if self.assistant is not None:
             self.run_checks()
+            self._start_whisper_loading()
             return
 
         install_log_capture(self._forward_log)
@@ -80,13 +81,16 @@ class AssistantWorker(QObject):
 
         self.run_checks()
         self.ready.emit()
-        # Whisper is optional for typed interaction, so warm it independently
-        # after the core assistant is ready. This thread never blocks Qt.
-        threading.Thread(
+        self._start_whisper_loading()
+
+    def _start_whisper_loading(self):
+        """Start or retry optional Whisper initialization without blocking Qt."""
+        thread = threading.Thread(
             target=self._load_whisper_model,
             name="NEXUS-Whisper-Loader",
             daemon=True
-        ).start()
+        )
+        thread.start()
 
     def _load_whisper_model(self):
         assistant = self.assistant
