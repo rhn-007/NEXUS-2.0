@@ -254,6 +254,7 @@ class NexusWindow(QMainWindow):
         self.stats_worker = StatsWorker()
         self.stats_worker.moveToThread(self.stats_thread)
         self.stats_thread.started.connect(self.stats_worker.start)
+        self.stats_stop_requested.connect(self.stats_worker.stop)
         self.stats_worker.updated.connect(self._on_stats)
         self.stats_thread.start()
 
