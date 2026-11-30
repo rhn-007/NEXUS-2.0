@@ -723,7 +723,7 @@ class NexusWindow(QMainWindow):
         model.announced = False
         self._start_failed = False
         self._banner_kind = ""
-        self.startup.set_banner("")
+        self.startup.set_banner("", "")
         self._push_startup(model.add_log("INFO", "startup", "Retrying failed checks"))
 
         # Rebuilds NEXUS if it never finished; otherwise only re-runs the checks.
