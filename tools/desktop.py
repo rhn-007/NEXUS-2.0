@@ -252,6 +252,13 @@ class DesktopControlTool(BaseTool):
             return True
         if text == "confirm" and self._pending_confirmation:
             return True
+        if re.match(
+            r"^(?:please\s+)?replace\s+(?:the\s+)?"
+            r"(?:selected|highlighted)\s+(?:text|content|selection)\s+with\s+.+$",
+            text,
+            re.DOTALL,
+        ):
+            return True
         if re.match(r"^(?:type|enter text)\s+.+$", text, re.DOTALL):
             return True
         if re.match(r"^(?:click|press button)\s+.+$", text):
@@ -347,6 +354,17 @@ class DesktopControlTool(BaseTool):
             shortcut = self._shortcut_for(text)
             if shortcut:
                 return self.send_shortcut(shortcut, text)
+
+            # Preserve the replacement payload's original casing and punctuation.
+            raw = str(query).strip()
+            replacement = re.match(
+                r"^(?:please\s+)?replace\s+(?:the\s+)?"
+                r"(?:selected|highlighted)\s+(?:text|content|selection)\s+with\s+(.+?)\s*[.!?]*$",
+                raw,
+                re.IGNORECASE | re.DOTALL,
+            )
+            if replacement:
+                return self.type_text(replacement.group(1).strip())
 
             match = re.match(r"^(?:type|enter text)\s+(.+)$", text, re.DOTALL)
             if match:
