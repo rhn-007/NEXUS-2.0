@@ -63,6 +63,7 @@ class NexusWindow(QMainWindow):
     listen_start_requested = Signal()
     listen_stop_requested = Signal()
     shutdown_requested = Signal()
+    stats_stop_requested = Signal()
 
     # Start-up
     init_requested = Signal()
