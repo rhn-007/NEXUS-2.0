@@ -9,13 +9,14 @@ push-to-talk recording) and observes Piper playback through the optional
 """
 
 import logging
+import threading
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from desktop import startup_checks
 from desktop.audio_levels import rms_level, wav_envelope
 from desktop.git_status import read_git_status
-from desktop.startup_model import FAILED, OK, install_log_capture, remove_log_capture
+from desktop.startup_model import FAILED, OK, RUNNING, WARNING, install_log_capture, remove_log_capture
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,26 @@ class AssistantWorker(QObject):
 
         self.run_checks()
         self.ready.emit()
+        # Whisper is optional for typed interaction, so warm it independently
+        # after the core assistant is ready. This thread never blocks Qt.
+        threading.Thread(
+            target=self._load_whisper_model,
+            name="NEXUS-Whisper-Loader",
+            daemon=True
+        ).start()
+
+    def _load_whisper_model(self):
+        listener = self.assistant.input_manager.listener
+        self.check_result.emit("whisper_model", RUNNING, "Loading medium.en in background")
+        try:
+            listener.load_model()
+            self.check_result.emit("whisper_model", OK, "medium.en loaded")
+        except Exception as error:
+            logger.exception("Whisper model could not be loaded")
+            self.check_result.emit(
+                "whisper_model", WARNING,
+                f"{error.__class__.__name__}: {error}"
+            )
 
     def _forward_log(self, level, source, text, stage, state):
         self.startup_event.emit(level, source, text, stage, state)
