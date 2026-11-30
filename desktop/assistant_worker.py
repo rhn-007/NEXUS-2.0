@@ -89,9 +89,12 @@ class AssistantWorker(QObject):
         ).start()
 
     def _load_whisper_model(self):
-        listener = self.assistant.input_manager.listener
-        self.check_result.emit("whisper_model", RUNNING, "Loading medium.en in background")
+        assistant = self.assistant
+        if assistant is None:
+            return
         try:
+            listener = assistant.input_manager.listener
+            self.check_result.emit("whisper_model", RUNNING, "Loading medium.en in background")
             listener.load_model()
             self.check_result.emit("whisper_model", OK, "medium.en loaded")
         except Exception as error:
