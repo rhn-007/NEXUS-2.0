@@ -42,8 +42,8 @@ class Stage:
     finished: float = 0.0
 
 
-# The real operations, in the order they happen. The first ten are reported by
-# NexusAssistant.__init__ itself, the others by the desktop's own checks.
+# The real operations, in the order they happen. The ten core stages are
+# reported by NexusAssistant.__init__; the others are reported by desktop checks.
 STAGE_SPECS = (
     ("ui", "Initializing desktop interface", "Desktop interface initialized", True, "ui"),
     ("memory", "Loading persistent memory", "Persistent memory loaded", True, "core"),
