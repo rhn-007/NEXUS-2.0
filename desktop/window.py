@@ -814,7 +814,9 @@ class NexusWindow(QMainWindow):
                 self.health_thread.wait(500)
 
         if self.stats_thread.isRunning():
-            self.stats_thread.quit()
-            self.stats_thread.wait(2000)
+            self.stats_stop_requested.emit()
+            if not self.stats_thread.wait(2000):
+                self.stats_thread.quit()
+                self.stats_thread.wait(1000)
 
         event.accept()
