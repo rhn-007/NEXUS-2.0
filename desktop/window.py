@@ -351,7 +351,9 @@ class NexusWindow(QMainWindow):
         self.command_requested.emit(text)
 
     def _begin_talk(self):
-        if self._talk_held or not self._usable() or self._busy or self._recording:
+        whisper = self._startup_model.stages["whisper_model"]
+        if (whisper.status != startup_model.OK or self._talk_held
+                or not self._usable() or self._busy or self._recording):
             return
         self._talk_held = True
         self.listen_start_requested.emit()
@@ -372,7 +374,10 @@ class NexusWindow(QMainWindow):
             typing = self.command_bar.input.hasFocus() and bool(self.command_bar.input.text())
             if typing or event.isAutoRepeat():
                 return False
-            if self._usable() and not self._busy:
+            whisper_ready = (
+                self._startup_model.stages["whisper_model"].status == startup_model.OK
+            )
+            if self._usable() and not self._busy and whisper_ready:
                 self._begin_talk()
                 return True
             return False
