@@ -127,11 +127,11 @@ class NexusAssistant:
         # VOICE
         # ==========================
 
-        _stage("voice_input", "start", "Loading voice recognition...")
+        _stage("voice_input", "start", "Preparing voice input...")
 
         self.input_manager = InputManager()
 
-        _stage("voice_input", "done", "Voice recognition loaded.")
+        _stage("voice_input", "done", "Voice input prepared; Whisper loads separately.")
 
         _stage("speech", "start", "Initializing speech generation...")
 
