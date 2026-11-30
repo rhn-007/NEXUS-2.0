@@ -45,7 +45,7 @@ from desktop.startup_screen import StartupScreen
 from desktop.startup_worker import OllamaHealthWorker
 from desktop.stats_worker import StatsWorker
 from desktop.status_logic import describe_state, mic_status, state_from_status
-from desktop.theme import STYLE_SHEET, make_font, mono_font
+from desktop.theme import STYLE_SHEET, apply_dark_palette, make_font, mono_font
 from ui.status import get_status
 
 PAGE_ORDER = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
@@ -75,6 +75,8 @@ class NexusWindow(QMainWindow):
         self.setWindowTitle("NEXUS")
         self.setMinimumSize(1100, 720)
         self.setStyleSheet(STYLE_SHEET)
+        apply_dark_palette(self)
+        self.setAutoFillBackground(True)
 
         self._settings = QSettings("NEXUS", "NexusDesktop")
         quality = self._choice("orb_quality", "balanced", QUALITIES)
@@ -140,6 +142,10 @@ class NexusWindow(QMainWindow):
         # Start-up screen first; Home (and the other workspaces) sit behind it.
         self.startup = StartupScreen(quality)
         self.stack = QStackedWidget()
+        # The container behind both screens is dark too: while one screen
+        # fades out and the other fades in, this is what shows through.
+        apply_dark_palette(self.stack)
+        self.stack.setAutoFillBackground(True)
         self.stack.addWidget(self.startup)
         self.stack.addWidget(root)
         self.setCentralWidget(self.stack)
@@ -761,8 +767,9 @@ class NexusWindow(QMainWindow):
         self._hard_timer.stop()
         self._sync_controls()
 
-        # Fade the start-up screen out, Home in. The effects are removed
-        # afterwards so the orb keeps its full frame rate.
+        # Fade the start-up screen out, then Home in, over the dark container
+        # (see apply_dark_palette). The effects are removed afterwards so the
+        # orb keeps its full frame rate.
         out = QGraphicsOpacityEffect(self.startup)
         self.startup.setGraphicsEffect(out)
         fade_out = QPropertyAnimation(out, b"opacity", self)

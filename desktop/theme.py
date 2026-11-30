@@ -1,9 +1,10 @@
 """Colours, fonts and the global style sheet for the NEXUS desktop interface."""
 
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QPalette
+
+from desktop.palette_data import BACKGROUND, DARK_ROLES
 
 # Palette: near-black with amber / gold energy light. No blue or cyan.
-BACKGROUND = (4, 6, 9)
 AMBER = (255, 163, 58)
 GOLD = (255, 205, 120)
 HOT = (255, 232, 190)
@@ -30,7 +31,27 @@ def mono_font(px=12, bold=False, spacing=0.0):
     return make_font(px, bold, spacing, family="Consolas")
 
 
+def apply_dark_palette(target):
+    """
+    Give an application or widget the dark palette. Called before any window
+    is shown so the first paint is already dark (no white flash), and again on
+    the main window so containers never fall back to Qt's light default.
+    """
+
+    palette = QPalette()
+    for name, rgb in DARK_ROLES.items():
+        palette.setColor(getattr(QPalette.ColorRole, name), rgba(rgb))
+
+    disabled = QPalette.ColorGroup.Disabled
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
+                 QPalette.ColorRole.ButtonText):
+        palette.setColor(disabled, role, rgba((107, 98, 86)))
+
+    target.setPalette(palette)
+
+
 STYLE_SHEET = """
+QMainWindow, QStackedWidget { background: #040609; }
 QWidget { color: #F0E4D0; }
 QLabel { background: transparent; }
 QToolTip { background: #14100a; color: #FFD9A0; border: 1px solid #6b4a1e; padding: 4px; }

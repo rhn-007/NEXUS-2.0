@@ -397,5 +397,55 @@ class HardwareCheckTests(unittest.TestCase):
         self.assertEqual(model, "llama3")
 
 
+class DarkTransitionTests(unittest.TestCase):
+    """
+    Static checks for the white-screen fix. They read the source and the
+    colour table; they cannot show what Windows actually paints, so the
+    transition still has to be watched by eye.
+    """
+
+    @staticmethod
+    def source(name):
+        import pathlib
+        return pathlib.Path(__file__).resolve().parent.parent.joinpath(
+            "desktop", name).read_text(encoding="utf-8")
+
+    def test_every_paintable_role_is_dark(self):
+        from desktop import palette_data
+
+        for role in ("Window", "Base", "AlternateBase", "Button"):
+            red, green, blue = palette_data.DARK_ROLES[role]
+            self.assertLess(max(red, green, blue), 40, role)
+
+    def test_palette_background_matches_the_hud_backdrop(self):
+        from desktop import palette_data
+
+        self.assertEqual(palette_data.DARK_ROLES["Window"], palette_data.BACKGROUND)
+        self.assertIn("from desktop.palette_data import BACKGROUND", self.source("theme.py"))
+
+    def test_style_sheet_paints_main_window_and_stack_dark(self):
+        theme = self.source("theme.py")
+        self.assertIn("QMainWindow, QStackedWidget { background: #040609; }", theme)
+
+    def test_palette_is_applied_before_any_window_exists(self):
+        main = self.source("main.py")
+        self.assertLess(main.index("apply_dark_palette(app)"), main.index("NexusWindow()"))
+
+    def test_window_and_stack_are_dark_and_autofill(self):
+        window = self.source("window.py")
+        self.assertIn("apply_dark_palette(self)", window)
+        self.assertIn("apply_dark_palette(self.stack)", window)
+        self.assertEqual(window.count("setAutoFillBackground(True)"), 2)
+
+    def test_every_transition_goes_through_enter_home(self):
+        """Normal, Continue Anyway and announcement-timeout all use one path."""
+
+        window = self.source("window.py")
+        self.assertEqual(window.count("self.stack.setCurrentIndex(1)"), 1)
+        for caller in ("def _continue_anyway", "def _on_announced", "_announce_timer.timeout.connect(self._enter_home)"):
+            self.assertIn(caller, window)
+        self.assertIn("self._enter_home", window)
+
+
 if __name__ == "__main__":
     unittest.main()
