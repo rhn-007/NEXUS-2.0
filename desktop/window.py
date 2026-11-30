@@ -517,8 +517,15 @@ class NexusWindow(QMainWindow):
         home = self.home_page
         state = self._state
         home.left.set_value("CORE", describe_state(state), hot=state != "idle")
-        home.left.set_value("MICROPHONE", mic_status(self._ready, self._recording, self._busy),
-                            hot=self._recording)
+        whisper = self._startup_model.stages["whisper_model"]
+        whisper_status = ("READY" if whisper.status == startup_model.OK else
+                          "LOADING" if whisper.status in (startup_model.PENDING, startup_model.RUNNING)
+                          else "UNAVAILABLE")
+        home.left.set_value(
+            "MICROPHONE",
+            f"{mic_status(self._ready, self._recording, self._busy)} / WHISPER {whisper_status}",
+            hot=self._recording
+        )
         home.left.set_value("VOICE", "SPEAKING" if self._speaking else "STANDBY",
                             hot=self._speaking)
         home.left.set_value("RESEARCH", "ACTIVE" if state == "researching" else "IDLE",
@@ -580,6 +587,8 @@ class NexusWindow(QMainWindow):
         model = self._startup_model
         model.begin(stage)
         self._push_startup(model.finish(stage, status, detail))
+        if stage == "whisper_model" and self._ready:
+            self._refresh_readouts()
 
     def _on_target_known(self, url, model_name, changed):
         """The live client uses another address or model: check that one too."""
