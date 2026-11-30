@@ -248,6 +248,7 @@ class NexusWindow(QMainWindow):
         self.health_worker.stage_changed.connect(self._on_health_stage)
         self.health_worker.log_line.connect(self._on_health_log)
         self.health_worker.report_ready.connect(self._on_health_report)
+        self.health_thread.finished.connect(self.health_worker.deleteLater)
         self.health_thread.start()
         self.health_requested.emit(*self._target)
 
