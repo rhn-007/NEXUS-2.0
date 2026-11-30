@@ -8,6 +8,7 @@ from desktop import system_stats
 
 class StatsWorker(QObject):
     updated = Signal(dict)
+    stopped = Signal()
 
     def __init__(self, interval_ms=3000):
         super().__init__()
