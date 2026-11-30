@@ -62,6 +62,7 @@ STAGE_SPECS = (
     ("speech_files", "Checking Piper speech engine", "Piper speech engine found", True, "voice"),
     ("microphone", "Checking microphone", "Microphone available", False, "voice"),
     ("git", "Reading Git branch and update status", "Git status read", False, "system"),
+    ("whisper_model", "Loading Whisper model", "Whisper model loaded", False, "voice"),
 )
 
 CORE_IDS = tuple(spec[0] for spec in STAGE_SPECS if spec[4] == "core")
