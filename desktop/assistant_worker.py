@@ -8,9 +8,16 @@ push-to-talk recording) and observes Piper playback through the optional
 `playback_hook` on the speaker.
 """
 
+import logging
+
 from PySide6.QtCore import QObject, Signal, Slot
 
+from desktop import startup_checks
 from desktop.audio_levels import rms_level, wav_envelope
+from desktop.git_status import read_git_status
+from desktop.startup_model import FAILED, OK, install_log_capture, remove_log_capture
+
+logger = logging.getLogger(__name__)
 
 
 class AssistantWorker(QObject):
@@ -27,11 +34,23 @@ class AssistantWorker(QObject):
     speech_started = Signal(object, float)  # loudness envelope, seconds per step
     speech_ended = Signal()
 
-    def __init__(self):
+    # Start-up reporting (real events only).
+    startup_event = Signal(str, str, str, object, object)  # level, source, text, stage, state
+    init_failed = Signal(str)                               # NexusAssistant could not be built
+    check_result = Signal(str, str, str)                    # stage id, status, detail
+    target_known = Signal(str, str, bool)                   # Ollama url, model, differs from checked
+    checks_done = Signal()
+    announced = Signal(bool)                                # True if playback really started
+
+    def __init__(self, checked_target=None):
         super().__init__()
         self.assistant = None
         self._recording = False
         self._busy = False
+        self._announced = False
+        self._playback_seen = False
+        # (base_url, model) the Ollama health checks used.
+        self.checked_target = checked_target or ("", "")
 
     # ------------------------------------------------------------------
     # Start-up
@@ -39,13 +58,85 @@ class AssistantWorker(QObject):
 
     @Slot()
     def initialize(self):
+        """Build the assistant, reporting each real step, then run the checks."""
+
+        if self.assistant is not None:
+            self.run_checks()
+            return
+
+        install_log_capture(self._forward_log)
         try:
             from core.assistant import NexusAssistant
             self.assistant = NexusAssistant()
             self.assistant.speaker.playback_hook = self._on_playback
-            self.ready.emit()
         except Exception as error:
-            self.failed.emit(f"Could not initialize NEXUS: {error}")
+            logger.exception("NEXUS could not be initialized")
+            self.assistant = None
+            self.init_failed.emit(f"{error.__class__.__name__}: {error}")
+            return
+        finally:
+            remove_log_capture()
+
+        self.run_checks()
+        self.ready.emit()
+
+    def _forward_log(self, level, source, text, stage, state):
+        self.startup_event.emit(level, source, text, stage, state)
+
+    @Slot()
+    def run_checks(self):
+        """Checks that need the finished assistant. Each reports what it found."""
+
+        assistant = self.assistant
+        if assistant is None:
+            return
+
+        self.check_result.emit("speech_files", *self._safe(
+            startup_checks.check_speech_files, assistant.speaker))
+
+        try:
+            import sounddevice
+            query = sounddevice.query_devices
+        except Exception as error:
+            query = None
+            microphone = ("warning", f"sound system unavailable ({error})")
+        if query is not None:
+            microphone = self._safe(startup_checks.check_microphone, query)
+        self.check_result.emit("microphone", *microphone)
+
+        try:
+            report = read_git_status()
+            self.check_result.emit("git", OK, report.summary())
+        except Exception as error:
+            self.check_result.emit("git", OK, f"unavailable ({error})")
+
+        url, model, changed = startup_checks.check_target(
+            assistant, *self.checked_target)
+        self.target_known.emit(url, model, bool(changed))
+        self.checks_done.emit()
+
+    @staticmethod
+    def _safe(function, *args):
+        try:
+            return function(*args)
+        except Exception as error:
+            return FAILED, f"{error.__class__.__name__}: {error}"
+
+    @Slot(str)
+    def announce(self, text):
+        """Speak the start-up announcement. Only ever once per run."""
+
+        if self._announced or self.assistant is None:
+            self.announced.emit(False)
+            return
+
+        self._announced = True
+        self._playback_seen = False
+        try:
+            self.assistant.speaker.speak(str(text), quiet=True)
+        except Exception as error:
+            logger.warning("Start-up announcement failed: %s", error)
+        self.announced.emit(self._playback_seen)
 
     # ------------------------------------------------------------------
     # Typed commands
@@ -145,6 +236,7 @@ class AssistantWorker(QObject):
     def _on_playback(self, event, path):
         """Called on this thread by the speaker around each spoken reply."""
         if event == "start":
+            self._playback_seen = True
             levels, hop = wav_envelope(path)
             self.speech_started.emit(levels, float(hop))
         else:

@@ -34,6 +34,7 @@ class OrbWidget(QWidget):
         self._transparent = bool(transparent)
         self._state = "idle"
         self._level = 0.0
+        self._boot = 1.0
         self._last_tick = time.perf_counter()
         self._frame_ms = 0.0
         self._fps = 0.0
@@ -52,6 +53,7 @@ class OrbWidget(QWidget):
         self._engine = OrbEngine(quality, transparent=self._transparent)
         self._engine.set_state(self._state)
         self._engine.set_level(self._level)
+        self._engine.set_boot(self._boot, immediate=True)
         self._image_format = (QImage.Format.Format_ARGB32_Premultiplied
                               if self._transparent else QImage.Format.Format_RGB32)
         self._image = self._make_image()
@@ -91,6 +93,15 @@ class OrbWidget(QWidget):
     def set_level(self, level):
         self._level = max(0.0, min(1.0, float(level)))
         self._engine.set_level(self._level)
+
+    def set_boot(self, value):
+        """Power-up level 0..1 (1.0 = the normal running orb)."""
+        self._boot = max(0.0, min(1.0, float(value)))
+        self._engine.set_boot(self._boot)
+
+    def pulse(self, strength=0.6):
+        """Send one ring of light out from the core."""
+        self._engine.emit_pulse(strength)
 
     @property
     def measured_fps(self):

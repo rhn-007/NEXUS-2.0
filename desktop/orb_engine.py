@@ -219,6 +219,14 @@ def build_lut(warn=0.0):
     return lut
 
 
+def ramp(value, low, high):
+    """0 below `low`, 1 above `high`, a smooth S-curve between."""
+    if high <= low:
+        return 1.0 if value >= high else 0.0
+    x = min(1.0, max(0.0, (value - low) / (high - low)))
+    return x * x * (3.0 - 2.0 * x)
+
+
 def smooth_towards(current, target, dt, rate):
     """Frame-rate independent exponential approach."""
     return current + (target - current) * (1.0 - math.exp(-max(0.0, dt) * rate))
@@ -260,6 +268,12 @@ class OrbEngine:
         self.pulse = 0.0
         self.yaw = 0.0
         self.waves = []                 # [(birth_time, strength)]
+        # Power-up level. 1.0 is the normal, fully running orb; below that the
+        # layers switch on one after another (see render). The start-up screen
+        # drives this from real progress.
+        self.boot = 1.0
+        self.boot_target = 1.0
+        self._core_boost = 1.0
         self._last_wave = -10.0
         self._level_prev = 0.0
         self._bolt_clock = 0.0
@@ -585,6 +599,22 @@ class OrbEngine:
         state = str(state or "idle").lower()
         self.state = state if state in STATE_PARAMS else "idle"
 
+    def set_boot(self, value, immediate=False):
+        """Power-up level 0..1. 1.0 (the default) is the normal running orb."""
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            value = 1.0
+        self.boot_target = min(1.0, max(0.0, value))
+        if immediate:
+            self.boot = self.boot_target
+
+    def emit_pulse(self, strength=0.6):
+        """Send one ring of light out from the core (used when a step completes)."""
+        strength = min(1.0, max(0.0, float(strength)))
+        self.waves.append((self.t, strength))
+        self.waves = self.waves[-4:]
+
     def set_level(self, level):
         """Real audio level, 0..1 (microphone while listening, Piper while speaking)."""
         try:
@@ -602,10 +632,17 @@ class OrbEngine:
         dt = min(0.1, max(0.0, float(dt)))
         self.t += dt
 
+        self.boot = smooth_towards(self.boot, self.boot_target, dt, 2.5)
+        # Slow to a crawl while powering up, full speed once running.
+        motion = 0.25 + 0.75 * ramp(self.boot, 0.4, 0.95)
+
         target = STATE_PARAMS[self.state]
         for name in PARAM_NAMES:
+            goal = target[name]
+            if name in ("spin", "ringspin", "flow"):
+                goal *= motion
             self.params[name] = smooth_towards(
-                self.params[name], target[name], dt, 3.0)
+                self.params[name], goal, dt, 3.0)
 
         rate = 28.0 if self.level_target > self.level else 7.0
         self.level = smooth_towards(self.level, self.level_target, dt, rate)
@@ -649,23 +686,35 @@ class OrbEngine:
 
         self._xs, self._ys, self._ws = [], [], []
 
-        self._emit_dust(shell_rot, gain)
-        self._emit_fragments(shell_rot, gain)
-        self._emit_bands(shell_rot, gain)
-        self._emit_rings(shell_rot, gain)
-        self._emit_spokes(spoke_rot, gain)
-        self._emit_bolts(spoke_rot, gain)
-        self._emit_core(inner_rot, gain)
-        self._emit_motes(shell_rot, spoke_rot, gain)
-        self._emit_sparks(shell_rot, gain)
+        # Layers come on in a fixed order as the boot level rises: the core
+        # first, then the interior, the shell, the rings, and finally the
+        # lightning and sparks. At boot == 1.0 every factor is exactly 1.
+        b = self.boot
+        g_core = 0.12 + 0.88 * ramp(b, 0.0, 0.35)
+        g_spokes = ramp(b, 0.20, 0.50)
+        g_shell = ramp(b, 0.42, 0.72)
+        g_dust = ramp(b, 0.52, 0.82)
+        g_rings = ramp(b, 0.66, 0.92)
+        g_live = ramp(b, 0.85, 1.0)
+        self._core_boost = g_core
+
+        self._emit_dust(shell_rot, gain * g_dust)
+        self._emit_fragments(shell_rot, gain * g_shell)
+        self._emit_bands(shell_rot, gain * g_shell)
+        self._emit_rings(shell_rot, gain * g_rings)
+        self._emit_spokes(spoke_rot, gain * g_spokes)
+        self._emit_bolts(spoke_rot, gain * g_live)
+        self._emit_core(inner_rot, gain * g_core)
+        self._emit_motes(shell_rot, spoke_rot, gain * g_rings)
+        self._emit_sparks(shell_rot, gain * g_live)
         self._emit_waves(gain)
 
         size = self.res
         acc = splat(np.concatenate(self._xs), np.concatenate(self._ys),
                     np.concatenate(self._ws), size, size)
 
-        bokeh = self._bokeh_layer(shell_rot)
-        glow = self._bloom(acc, bokeh, p["core"] + 0.8 * self.level)
+        bokeh = self._bokeh_layer(shell_rot) * g_shell
+        glow = self._bloom(acc, bokeh, (p["core"] + 0.8 * self.level) * g_core)
 
         total = acc * 0.85 + glow
         value = 1.0 - np.exp(-total * 1.05)
@@ -838,7 +887,7 @@ class OrbEngine:
 
         # The white-hot centre point itself.
         centre = np.array([[0.0, 0.0, 0.0], [0.012, 0.008, 0.01], [-0.01, 0.006, -0.01]])
-        self._add(centre, rot, np.full(3, 9.0 * (0.5 + core), dtype=np.float32))
+        self._add(centre, rot, np.full(3, 9.0 * (0.5 + core) * self._core_boost, dtype=np.float32))
 
     def _emit_motes(self, shell_rot, spoke_rot, gain):
         """Bright particles with short trails, riding the rings and the spokes inward."""

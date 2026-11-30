@@ -10,9 +10,18 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSettings, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QPropertyAnimation,
+    QSettings,
+    Qt,
+    QThread,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -20,8 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ai.ollama import DEFAULT_MODEL
-from desktop import data_access, system_stats
+from desktop import data_access, ollama_health, startup_model, system_stats
 from desktop.assistant_worker import AssistantWorker
 from desktop.audio_levels import envelope_at
 from desktop.companion import CompanionWindow
@@ -33,6 +41,8 @@ from desktop.pages import (
     ResearchPage,
     SettingsPage,
 )
+from desktop.startup_screen import StartupScreen
+from desktop.startup_worker import OllamaHealthWorker
 from desktop.stats_worker import StatsWorker
 from desktop.status_logic import describe_state, mic_status, state_from_status
 from desktop.theme import STYLE_SHEET, make_font, mono_font
@@ -42,6 +52,10 @@ PAGE_ORDER = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
 QUALITIES = ("low", "balanced", "high")
 COMPANION_MODES = ("minimised", "always", "off")
 ERROR_SECONDS = 6.0
+SOFT_TIMEOUT_MS = 90_000        # say plainly that start-up is slow
+HARD_TIMEOUT_MS = 300_000       # give up on operations that never answered
+ANNOUNCE_FALLBACK_MS = 15_000   # never wait forever for the spoken line
+FADE_MS = 650
 
 
 class NexusWindow(QMainWindow):
@@ -49,6 +63,11 @@ class NexusWindow(QMainWindow):
     listen_start_requested = Signal()
     listen_stop_requested = Signal()
     shutdown_requested = Signal()
+
+    # Start-up
+    init_requested = Signal()
+    health_requested = Signal(str, str)
+    announce_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -76,6 +95,14 @@ class NexusWindow(QMainWindow):
         self._fact_count = None
         self._last_page = "HOME"
 
+        # Start-up: real state only (see startup_model).
+        self._startup_done = False
+        self._startup_model = startup_model.StartupModel()
+        ui_started = self._startup_model.begin("ui")
+        self._announce_requested = False
+        self._target = ollama_health.configured_target()   # (base url, model) from OllamaClient
+        self._banner_kind = ""
+
         self._build_ui(quality)
         self._build_companion()
         self._start_workers()
@@ -87,6 +114,8 @@ class NexusWindow(QMainWindow):
         self._apply_state("thinking")
         self._refresh_readouts()
 
+        self._push_startup(ui_started, self._startup_model.finish("ui"))
+
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
@@ -95,9 +124,28 @@ class NexusWindow(QMainWindow):
         value = str(self._settings.value(key, default))
         return value if value in allowed else default
 
+    def _model_name(self):
+        """The model NEXUS really uses: the live client's, else the configured one."""
+
+        try:
+            return str(self.worker.assistant.llm.model)
+        except Exception:
+            return self._target[1]
+
     def _build_ui(self, quality):
         root = HudBackground()
-        self.setCentralWidget(root)
+        self.main_root = root
+
+        # Start-up screen first; Home (and the other workspaces) sit behind it.
+        self.startup = StartupScreen(quality)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.startup)
+        self.stack.addWidget(root)
+        self.setCentralWidget(self.stack)
+        self.startup.retry_requested.connect(self._retry_startup)
+        self.startup.continue_requested.connect(self._continue_anyway)
+        self.startup.keep_waiting_requested.connect(self._keep_waiting)
+        self.startup.quit_requested.connect(self.close)
 
         outer = QVBoxLayout(root)
         outer.setContentsMargins(64, 46, 64, 30)
@@ -155,7 +203,7 @@ class NexusWindow(QMainWindow):
         self.settings_page.companion_changed.connect(self._on_companion_changed)
         self.settings_page.fullscreen_requested.connect(self._toggle_fullscreen)
 
-        self.settings_page.set_info("LANGUAGE MODEL", DEFAULT_MODEL)
+        self.settings_page.set_info("LANGUAGE MODEL", self._target[1])
         self.settings_page.set_info("DATABASE", data_access.database_path())
         self.settings_page.set_info("VOICE MODEL", "--")
 
@@ -165,9 +213,16 @@ class NexusWindow(QMainWindow):
 
     def _start_workers(self):
         self.worker_thread = QThread(self)
-        self.worker = AssistantWorker()
+        self.worker = AssistantWorker(self._target)
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.initialize)
+        self.init_requested.connect(self.worker.initialize)
+        self.announce_requested.connect(self.worker.announce)
+        self.worker.startup_event.connect(self._on_startup_event)
+        self.worker.init_failed.connect(self._on_init_failed)
+        self.worker.check_result.connect(self._on_check_result)
+        self.worker.target_known.connect(self._on_target_known)
+        self.worker.announced.connect(self._on_announced)
         self.command_requested.connect(self.worker.process_command)
         self.listen_start_requested.connect(self.worker.start_listening)
         self.listen_stop_requested.connect(self.worker.stop_listening)
@@ -182,6 +237,17 @@ class NexusWindow(QMainWindow):
         self.worker.speech_ended.connect(self._on_speech_ended)
         self.worker.stopped.connect(self.worker_thread.quit)
         self.worker_thread.start()
+
+        # Ollama health runs beside the assistant start-up, on its own thread.
+        self.health_thread = QThread(self)
+        self.health_worker = OllamaHealthWorker()
+        self.health_worker.moveToThread(self.health_thread)
+        self.health_requested.connect(self.health_worker.run)
+        self.health_worker.stage_changed.connect(self._on_health_stage)
+        self.health_worker.log_line.connect(self._on_health_log)
+        self.health_worker.report_ready.connect(self._on_health_report)
+        self.health_thread.start()
+        self.health_requested.emit(*self._target)
 
         self.stats_thread = QThread(self)
         self.stats_worker = StatsWorker()
@@ -200,6 +266,21 @@ class NexusWindow(QMainWindow):
         self._clock_timer = QTimer(self)
         self._clock_timer.timeout.connect(self._on_clock)
         self._clock_timer.start(1000)
+
+        # Start-up timeouts: one to say it is slow, one to stop waiting.
+        self._soft_timer = QTimer(self)
+        self._soft_timer.setSingleShot(True)
+        self._soft_timer.timeout.connect(self._on_soft_timeout)
+        self._soft_timer.start(SOFT_TIMEOUT_MS)
+
+        self._hard_timer = QTimer(self)
+        self._hard_timer.setSingleShot(True)
+        self._hard_timer.timeout.connect(self._on_hard_timeout)
+        self._hard_timer.start(HARD_TIMEOUT_MS)
+
+        self._announce_timer = QTimer(self)
+        self._announce_timer.setSingleShot(True)
+        self._announce_timer.timeout.connect(self._enter_home)
 
     # ------------------------------------------------------------------
     # Navigation, window state, companion
@@ -262,7 +343,7 @@ class NexusWindow(QMainWindow):
 
     def _submit(self, text):
         text = str(text or "").strip()
-        if not text or not self._ready or self._busy:
+        if not text or not self._usable() or self._busy:
             return
         self.assistant_page.add_user(text)
         self._busy = True
@@ -270,7 +351,7 @@ class NexusWindow(QMainWindow):
         self.command_requested.emit(text)
 
     def _begin_talk(self):
-        if self._talk_held or not self._ready or self._busy or self._recording:
+        if self._talk_held or not self._usable() or self._busy or self._recording:
             return
         self._talk_held = True
         self.listen_start_requested.emit()
@@ -291,7 +372,7 @@ class NexusWindow(QMainWindow):
             typing = self.command_bar.input.hasFocus() and bool(self.command_bar.input.text())
             if typing or event.isAutoRepeat():
                 return False
-            if self._ready and not self._busy:
+            if self._usable() and not self._busy:
                 self._begin_talk()
                 return True
             return False
@@ -322,6 +403,8 @@ class NexusWindow(QMainWindow):
 
     def _on_ready(self):
         self._ready = True
+        self._start_failed = False
+        self._evaluate_startup()
         try:
             voice = Path(self.worker.assistant.speaker.model).name
         except Exception:
@@ -336,10 +419,6 @@ class NexusWindow(QMainWindow):
         self._refresh_fact_count()
 
     def _on_failed(self, message):
-        if not self._ready:
-            # NEXUS never finished starting: say so instead of showing "starting".
-            self._start_failed = True
-            self.command_bar.hint.setText("NEXUS COULD NOT START")
         self._error_until = time.monotonic() + ERROR_SECONDS
         self.assistant_page.add_error(message)
         self.home_page.set_response(f"SYSTEM ERROR\n{message}")
@@ -374,10 +453,15 @@ class NexusWindow(QMainWindow):
         self._stats = data or {}
         self._refresh_indicators()
 
+    def _usable(self):
+        """NEXUS can take commands: built, and the start-up screen is done."""
+
+        return self._ready and self._startup_done
+
     def _sync_controls(self):
-        self.command_bar.set_ready(self._ready)
+        self.command_bar.set_ready(self._usable())
         self.command_bar.set_busy(self._busy)
-        self.research_page.set_busy(self._busy or not self._ready)
+        self.research_page.set_busy(self._busy or not self._usable())
 
     # ------------------------------------------------------------------
     # Live state
@@ -407,6 +491,8 @@ class NexusWindow(QMainWindow):
                 self._speech_levels, self._speech_hop, time.monotonic() - self._speech_t0)
         self.home_page.orb.set_level(level)
         self.companion.set_level(level)
+        if not self._startup_done:
+            self.startup.set_audio(self._speaking, level)
 
     def _apply_state(self, state):
         self._state = state
@@ -438,7 +524,7 @@ class NexusWindow(QMainWindow):
         home.left.set_value("RESEARCH", "ACTIVE" if state == "researching" else "IDLE",
                             hot=state == "researching")
 
-        home.right.set_value("LANGUAGE MODEL", DEFAULT_MODEL)
+        home.right.set_value("LANGUAGE MODEL", self._model_name())
         home.right.set_value("MEMORY ENTRIES",
                              "--" if self._fact_count is None else self._fact_count)
         fps = home.orb.measured_fps
@@ -462,12 +548,234 @@ class NexusWindow(QMainWindow):
             self._refresh_fact_count()
 
     # ------------------------------------------------------------------
+    # Start-up
+    # ------------------------------------------------------------------
+
+    def _push_startup(self, *entries):
+        """Show new model entries and redraw from the real state."""
+
+        for entry in entries:
+            if entry is None:
+                continue
+            if isinstance(entry, (list, tuple)):
+                for item in entry:
+                    self.startup.append_entry(item)
+            else:
+                self.startup.append_entry(entry)
+        self.startup.apply_model(self._startup_model, self._target[1])
+        self._evaluate_startup()
+
+    def _on_startup_event(self, level, source, text, stage, state):
+        entries = startup_model.apply_log(self._startup_model, level, source, text, stage, state)
+        self._push_startup(entries)
+
+    def _on_init_failed(self, message):
+        self._start_failed = True
+        model = self._startup_model
+        model.fail_running(message, "core")
+        model.fatal = "" if model.critical_failed() else message
+        self._push_startup()
+
+    def _on_check_result(self, stage, status, detail):
+        model = self._startup_model
+        model.begin(stage)
+        self._push_startup(model.finish(stage, status, detail))
+
+    def _on_target_known(self, url, model_name, changed):
+        """The live client uses another address or model: check that one too."""
+
+        if not changed:
+            return
+        base = ollama_health.base_url_of(url)
+        self._target = (base, model_name)
+        self.worker.checked_target = self._target
+        self._startup_model.reset(("ollama_server", "ollama_model", "model_ready"))
+        self._startup_model.add_log(
+            "INFO", "startup", f"Client uses {base} / {model_name}; checking that instead")
+        self._push_startup()
+        self.health_requested.emit(base, model_name)
+
+    def _on_health_stage(self, stage, status, detail):
+        model = self._startup_model
+        if status == startup_model.RUNNING:
+            self._push_startup(model.begin(stage))
+        elif status == startup_model.SKIPPED:
+            self._push_startup(model.skip(stage, detail))
+        else:
+            self._push_startup(model.finish(stage, status, detail))
+
+    def _on_health_log(self, level, text):
+        self._push_startup(self._startup_model.add_log(level, "ollama", text))
+
+    def _on_health_report(self, report):
+        self._startup_model.ollama_report = report
+        self._push_startup()
+
+    # --- verdict -------------------------------------------------------
+
+    def _set_banner(self, kind, *args, **kwargs):
+        if kind != self._banner_kind:
+            self._banner_kind = kind
+            self.startup.set_banner(*args, **kwargs)
+
+    def _evaluate_startup(self):
+        if self._startup_done:
+            return
+
+        model = self._startup_model
+        verdict = model.verdict()
+
+        if verdict == startup_model.FAILED_V:
+            title, detail = model.failure_summary() or ("NEXUS COULD NOT START", "")
+            self._set_banner(
+                "failed:" + title + detail, title, detail,
+                retry=True, cont=self._ready, quit_button=True)
+            return
+
+        if verdict == startup_model.DEGRADED:
+            lines = [f"{s.label}: {s.detail or s.status}" for s in model.warnings()]
+            self._set_banner(
+                "degraded:" + "|".join(lines),
+                "ONLINE WITH WARNINGS", "\n".join(lines),
+                retry=True, cont=True, bad=False)
+            return
+
+        if verdict == startup_model.READY:
+            self._set_banner("")
+            if not model.announced and self._ready:
+                self._announce()
+            return
+
+        # Still running: keep any timeout notice, otherwise clear.
+        if self._banner_kind.startswith(("failed", "degraded")):
+            self._set_banner("")
+
+    def _announce(self):
+        """Speak the start-up line once, then open Home."""
+
+        model = self._startup_model
+        if model.announced:
+            return
+        model.announced = True
+        self._announce_requested = True
+        self._push_startup(model.add_log("INFO", "startup", "All checks passed; announcing"))
+        self._announce_timer.start(ANNOUNCE_FALLBACK_MS)
+        self.announce_requested.emit(startup_model.ANNOUNCEMENT)
+
+    def _on_announced(self, played):
+        if self._startup_done:
+            return
+        self._announce_timer.stop()
+        if not played:
+            self._push_startup(self._startup_model.add_log(
+                "WARNING", "startup", "The announcement could not be played"))
+        # A short beat after the line ends, then the transition.
+        QTimer.singleShot(350, self._enter_home)
+
+    def _on_soft_timeout(self):
+        model = self._startup_model
+        if model.verdict() != startup_model.RUNNING_V:
+            return
+        names = ", ".join(model.stages[i].label for i in model.running_ids()) or "pending checks"
+        self._push_startup(model.add_log("WARNING", "startup", f"Still waiting for: {names}"))
+        self._set_banner(
+            "slow", "STILL STARTING",
+            f"This is taking longer than usual. Waiting for: {names}.",
+            wait=True, quit_button=True, bad=False)
+
+    def _on_hard_timeout(self):
+        model = self._startup_model
+        if model.verdict() != startup_model.RUNNING_V:
+            return
+        model.timed_out = True
+        for stage_id in model.running_ids() + model.pending_ids():
+            stage = model.stages[stage_id]
+            if stage_id == "ui":
+                continue
+            self._push_startup(model.finish(
+                stage_id, startup_model.FAILED, "no answer after 5 minutes"))
+
+    def _keep_waiting(self):
+        self._banner_kind = ""
+        self.startup.set_banner("")
+        self._soft_timer.start(SOFT_TIMEOUT_MS)
+
+    def _retry_startup(self):
+        model = self._startup_model
+        stale = [s.id for s in model.stages.values()
+                 if s.status in (startup_model.FAILED, startup_model.SKIPPED,
+                                 startup_model.WARNING)]
+        model.reset(stale)
+        model.announced = False
+        self._start_failed = False
+        self._banner_kind = ""
+        self.startup.set_banner("")
+        self._push_startup(model.add_log("INFO", "startup", "Retrying failed checks"))
+
+        # Rebuilds NEXUS if it never finished; otherwise only re-runs the checks.
+        self.init_requested.emit()
+        if any(i in stale for i in ("ollama_server", "ollama_model", "model_ready")):
+            self.health_requested.emit(*self._target)
+
+        self._soft_timer.start(SOFT_TIMEOUT_MS)
+        self._hard_timer.start(HARD_TIMEOUT_MS)
+
+    def _continue_anyway(self):
+        """Open Home despite warnings or a failed optional part. Never speaks."""
+
+        if not self._ready:
+            return
+        model = self._startup_model
+        notes = [f"{s.label}: {s.detail or s.status}" for s in model.warnings()]
+        notes += [f"{s.label}: {s.detail}" for s in model.critical_failed()]
+        self._enter_home()
+        if notes:
+            self.home_page.set_response("STARTUP WARNINGS\n" + "\n".join(notes))
+
+    def _enter_home(self):
+        if self._startup_done:
+            return
+        self._startup_done = True
+        self._announce_timer.stop()
+        self._soft_timer.stop()
+        self._hard_timer.stop()
+        self._sync_controls()
+
+        # Fade the start-up screen out, Home in. The effects are removed
+        # afterwards so the orb keeps its full frame rate.
+        out = QGraphicsOpacityEffect(self.startup)
+        self.startup.setGraphicsEffect(out)
+        fade_out = QPropertyAnimation(out, b"opacity", self)
+        fade_out.setDuration(FADE_MS)
+        fade_out.setStartValue(1.0)
+        fade_out.setEndValue(0.0)
+
+        def show_home():
+            self.stack.setCurrentIndex(1)
+            self.startup.setGraphicsEffect(None)
+            effect = QGraphicsOpacityEffect(self.main_root)
+            self.main_root.setGraphicsEffect(effect)
+            fade_in = QPropertyAnimation(effect, b"opacity", self)
+            fade_in.setDuration(FADE_MS)
+            fade_in.setStartValue(0.0)
+            fade_in.setEndValue(1.0)
+            fade_in.finished.connect(lambda: self.main_root.setGraphicsEffect(None))
+            self._fade_in = fade_in
+            fade_in.start()
+
+        fade_out.finished.connect(show_home)
+        self._fade_out = fade_out
+        fade_out.start()
+
+    # ------------------------------------------------------------------
     # Shutdown
     # ------------------------------------------------------------------
 
     def closeEvent(self, event):
         self._activity_timer.stop()
         self._clock_timer.stop()
+        for timer in (self._soft_timer, self._hard_timer, self._announce_timer):
+            timer.stop()
         self.companion.close()
 
         if self.worker_thread.isRunning():
@@ -477,6 +785,17 @@ class NexusWindow(QMainWindow):
             if self.worker_thread.isRunning():
                 self.worker_thread.quit()
                 self.worker_thread.wait(2000)
+            if self.worker_thread.isRunning():
+                # Start-up is stuck inside a library call. Closing the window
+                # must still work, so this is the last resort.
+                self.worker_thread.terminate()
+                self.worker_thread.wait(1000)
+
+        if self.health_thread.isRunning():
+            self.health_thread.quit()
+            if not self.health_thread.wait(1500):
+                self.health_thread.terminate()
+                self.health_thread.wait(500)
 
         if self.stats_thread.isRunning():
             self.stats_thread.quit()
