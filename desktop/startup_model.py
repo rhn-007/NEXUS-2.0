@@ -22,7 +22,7 @@ DONE_STATES = (OK, WARNING)
 
 # Verdicts
 RUNNING_V = "running"
-READY = "ready"            # every operation succeeded
+READY = "ready"            # every critical operation succeeded
 DEGRADED = "degraded"      # critical parts fine, something optional is not
 FAILED_V = "failed"        # a critical part failed
 
