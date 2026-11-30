@@ -711,7 +711,7 @@ class NexusWindow(QMainWindow):
 
     def _keep_waiting(self):
         self._banner_kind = ""
-        self.startup.set_banner("")
+        self.startup.set_banner("", "")
         self._soft_timer.start(SOFT_TIMEOUT_MS)
 
     def _retry_startup(self):
