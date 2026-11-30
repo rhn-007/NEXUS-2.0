@@ -53,7 +53,6 @@ STAGE_SPECS = (
     ("observer", "Initializing self-observation", "Self-observation initialized", True, "core"),
     ("llm", "Preparing language model client", "Language model client prepared", True, "core"),
     ("voice_input", "Preparing voice input", "Voice input prepared", True, "core"),
-    ("whisper_model", "Loading Whisper model", "Whisper model loaded", False, "voice"),
     ("speech", "Initializing speech generation", "Speech generation initialized", True, "core"),
     ("tools", "Registering tools and research engine", "Tools and research engine registered", True, "core"),
     ("intent", "Building intent understanding", "Intent understanding built", True, "core"),
