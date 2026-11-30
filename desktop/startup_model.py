@@ -26,7 +26,7 @@ READY = "ready"            # every operation succeeded
 DEGRADED = "degraded"      # critical parts fine, something optional is not
 FAILED_V = "failed"        # a critical part failed
 
-ANNOUNCEMENT = "All systems are online and running."
+ANNOUNCEMENT = "All systems are online and running. Nexus is ready sir"
 
 
 @dataclass
@@ -52,7 +52,8 @@ STAGE_SPECS = (
     ("conversation", "Initializing conversation manager", "Conversation manager initialized", True, "core"),
     ("observer", "Initializing self-observation", "Self-observation initialized", True, "core"),
     ("llm", "Preparing language model client", "Language model client prepared", True, "core"),
-    ("voice_input", "Loading voice recognition", "Voice recognition loaded", True, "core"),
+    ("voice_input", "Preparing voice input", "Voice input prepared", True, "core"),
+    ("whisper_model", "Loading Whisper model", "Whisper model loaded", False, "voice"),
     ("speech", "Initializing speech generation", "Speech generation initialized", True, "core"),
     ("tools", "Registering tools and research engine", "Tools and research engine registered", True, "core"),
     ("intent", "Building intent understanding", "Intent understanding built", True, "core"),
@@ -238,9 +239,11 @@ class StartupModel:
         """True when nothing is running or waiting to run."""
 
         with self._lock:
+            # Optional capabilities (such as Whisper) may continue loading
+            # after Home is available. Only critical stages gate readiness.
             return all(
                 s.status in DONE_STATES + (FAILED, SKIPPED)
-                for s in self.stages.values()
+                for s in self.stages.values() if s.critical
             )
 
     def busy(self):
@@ -385,8 +388,12 @@ def health_rows(model, model_name=""):
     else:
         rows.append(("MODEL PLACEMENT", H_UNAVAILABLE, "model not loaded"))
 
-    status, detail = _row_from_stage(st["voice_input"], bad_status=H_UNAVAILABLE)
-    rows.append(("VOICE RECOGNITION", status, detail if st["voice_input"].status != OK else "ready"))
+    status, detail = _row_from_stage(st["whisper_model"], bad_status=H_UNAVAILABLE)
+    if st["whisper_model"].status == OK:
+        detail = "medium.en ready"
+    elif st["whisper_model"].status in (PENDING, RUNNING):
+        detail = "loading in background"
+    rows.append(("VOICE RECOGNITION", status, detail))
 
     speech = st["speech_files"]
     if speech.status == OK:
