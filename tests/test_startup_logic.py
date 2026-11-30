@@ -44,6 +44,21 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(model.progress(), 1.0)
         self.assertEqual(model.verdict(), sm.READY)
 
+    def test_optional_whisper_loading_does_not_block_home_readiness(self):
+        model = sm.StartupModel()
+        finish_all(model, skip=("whisper_model",))
+        model.begin("whisper_model")
+        model.finish("whisper_model", sm.RUNNING, "loading in background")
+        self.assertEqual(model.verdict(), sm.READY)
+        self.assertLess(model.progress(), 1.0)
+
+    def test_optional_whisper_failure_degrades_without_critical_failure(self):
+        model = sm.StartupModel()
+        finish_all(model)
+        model.finish("whisper_model", sm.WARNING, "model unavailable")
+        self.assertEqual(model.verdict(), sm.DEGRADED)
+        self.assertFalse(model.critical_failed())
+
     def test_warning_counts_as_done_but_verdict_is_degraded(self):
         model = sm.StartupModel()
         finish_all(model, skip=("microphone",))
@@ -68,7 +83,10 @@ class ProgressTests(unittest.TestCase):
         self.assertLess(model.progress(), 1.0)
 
     def test_announcement_text_is_exact(self):
-        self.assertEqual(sm.ANNOUNCEMENT, "All systems are online and running.")
+        self.assertEqual(
+            sm.ANNOUNCEMENT,
+            "All systems are online and running. Nexus is ready sir"
+        )
 
 
 class FailureAttributionTests(unittest.TestCase):
