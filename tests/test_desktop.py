@@ -272,6 +272,29 @@ class DesktopCommandTests(unittest.TestCase):
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
 
+    def test_natural_replacement_commands_are_routed_to_desktop(self):
+        commands = (
+            "replace the selected text with hello from NEXUS",
+            "replace selected text with Updated heading",
+            "replace the highlighted content with New content",
+            "please replace the selected text with Final version",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+
+    def test_replacement_preserves_payload_casing(self):
+        with patch.object(
+            self.tool, "type_text", return_value="replacement-result"
+        ) as type_text:
+            result = self.tool._execute_action(
+                "replace the selected text with hello from NEXUS"
+            )
+
+        self.assertEqual(result, "replacement-result")
+        type_text.assert_called_once_with("hello from NEXUS")
+
     def test_save_document_phrasing_is_routed_to_desktop(self):
         with patch("tools.desktop.sys.platform", "win32"):
             for command in (
