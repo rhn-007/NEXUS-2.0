@@ -39,3 +39,4 @@ class StatsWorker(QObject):
             self._timer.stop()
             self._timer.deleteLater()
             self._timer = None
+        self.stopped.emit()
