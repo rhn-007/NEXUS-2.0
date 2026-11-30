@@ -63,6 +63,7 @@ class AssistantWorker(QObject):
 
         if self.assistant is not None:
             self.run_checks()
+            self.ready.emit()
             self._start_whisper_loading()
             return
 
