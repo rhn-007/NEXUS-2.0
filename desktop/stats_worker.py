@@ -28,4 +28,13 @@ class StatsWorker(QObject):
 
     @Slot()
     def poll(self):
-        self.updated.emit(system_stats.collect(self._reader))
+        if self._reader is not None:
+            self.updated.emit(system_stats.collect(self._reader))
+
+    @Slot()
+    def stop(self):
+        """Stop the worker-owned timer in its own thread before shutdown."""
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer.deleteLater()
+            self._timer = None
