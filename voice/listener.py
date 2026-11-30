@@ -45,6 +45,7 @@ class Listener:
         with self._model_lock:
             if self.model is None:
                 print("Loading Whisper model...")
+                from faster_whisper import WhisperModel
                 self.model = WhisperModel(
                     "medium.en",
                     device="cpu",
