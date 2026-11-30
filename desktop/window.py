@@ -259,6 +259,7 @@ class NexusWindow(QMainWindow):
         self.stats_stop_requested.connect(self.stats_worker.stop)
         self.stats_worker.stopped.connect(self.stats_thread.quit)
         self.stats_worker.updated.connect(self._on_stats)
+        self.stats_thread.finished.connect(self.stats_worker.deleteLater)
         self.stats_thread.start()
 
     def _start_timers(self):
