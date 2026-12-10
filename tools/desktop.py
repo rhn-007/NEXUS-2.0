@@ -1012,20 +1012,34 @@ class DesktopControlTool(BaseTool):
                 document_range = control.iface_text.DocumentRange
                 pattern_available = True
                 document_text = document_range.GetText(-1) or ""
-                paragraphs = [
-                    part.strip()
-                    for part in re.split(r"\r?\n[ \t]*\r?\n", document_text)
-                    if part.strip()
-                ]
+                paragraphs = []
+                for paragraph_match in re.finditer(
+                    r"(?P<paragraph>.*?)(?:\r?\n[ \t]*\r?\n|\Z)",
+                    document_text,
+                    re.DOTALL,
+                ):
+                    raw_paragraph = paragraph_match.group("paragraph")
+                    leading = len(raw_paragraph) - len(raw_paragraph.lstrip())
+                    trailing = len(raw_paragraph.rstrip())
+                    if trailing <= leading:
+                        continue
+                    start_offset = paragraph_match.start("paragraph") + leading
+                    end_offset = paragraph_match.start("paragraph") + trailing
+                    paragraphs.append((
+                        document_text[start_offset:end_offset],
+                        start_offset,
+                        end_offset,
+                    ))
                 if not paragraphs:
                     continue
                 index = paragraph_index if paragraph_index >= 0 else len(paragraphs) - 1
                 if index >= len(paragraphs):
                     continue
-                paragraph_text = paragraphs[index]
+                paragraph_text, start_offset, end_offset = paragraphs[index]
                 candidates.append((
                     priority[control_type], control, document_range,
                     paragraph_text, len(paragraphs), index,
+                    start_offset, end_offset, len(document_text),
                 ))
             except Exception:
                 continue
@@ -1050,13 +1064,23 @@ class DesktopControlTool(BaseTool):
                 f"in {title}. I didn't select anything because the target is ambiguous."
             )
 
-        _, _control, document_range, paragraph_text, count, index = best[0]
+        (
+            _, _control, document_range, paragraph_text, count, index,
+            start_offset, end_offset, document_length,
+        ) = best[0]
         try:
-            selection_range = document_range.FindText(paragraph_text, False, False)
-            if selection_range is None:
+            # FindText() can return an unexpectedly broad range in some
+            # Windows text providers. Build the exact range by character
+            # offsets from a clone of the document range instead.
+            selection_range = document_range.Clone()
+            selection_range.MoveEndpointByUnit(1, 0, -document_length)
+            selection_range.MoveEndpointByUnit(0, 0, start_offset)
+            selection_range.MoveEndpointByUnit(1, 0, end_offset)
+            selected_text = selection_range.GetText(-1) or ""
+            if selected_text != paragraph_text:
                 return ToolResponse.failure(
-                    f"I found the paragraph in {title}, but Windows couldn't create "
-                    "a selectable text range for it."
+                    f"I located paragraph {index + 1} in {title}, but Windows "
+                    "didn't produce the exact paragraph range. I left the text unchanged."
                 )
             selection_range.Select()
         except Exception as error:
