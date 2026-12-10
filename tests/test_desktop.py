@@ -353,7 +353,7 @@ class DesktopCommandTests(unittest.TestCase):
             "Press the key Enter",
             "Move the cursor to the end of the document",
             "Switch to the Notepad window",
-            "Open the document C:\\docs\report.txt",
+            "Open the document C:\\docs\\report.txt",
             "Save the document as C:\\docs\\copy.txt",
         )
         with patch("tools.desktop.sys.platform", "win32"):
