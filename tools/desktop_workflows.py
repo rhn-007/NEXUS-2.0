@@ -34,7 +34,7 @@ class DesktopWorkflowMixin:
 
     @staticmethod
     def _clean(query):
-        return re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+        return re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
 
     @classmethod
     def _indexed_selection(cls, query, item_name):
@@ -73,7 +73,7 @@ class DesktopWorkflowMixin:
         return (
             "/" in candidate
             or "\\\\" in candidate
-            or bool(re.search(r"\\.[A-Za-z0-9]{1,10}$", candidate))
+            or bool(re.search(r"\.[A-Za-z0-9]{1,10}$", candidate))
         )
 
     @staticmethod
