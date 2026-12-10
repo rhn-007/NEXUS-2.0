@@ -379,6 +379,20 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result, "typed")
         type_text.assert_called_once_with("Hello NEXUS!")
 
+    def test_exact_quoted_replacement_is_routed_and_preserves_values(self):
+        command = 'Replace the phrase "Brown Fox" with NEXUS!'
+        with patch("tools.desktop.sys.platform", "win32"):
+            self.assertTrue(self.tool.can_handle(command))
+        with patch.object(self.tool, "replace_text", return_value="replaced") as replace:
+            result = self.tool._execute_action(command)
+        self.assertEqual(result, "replaced")
+        replace.assert_called_once_with("Brown Fox", "NEXUS!")
+
+    def test_delete_selected_text_uses_delete_key(self):
+        self.assertEqual(self.tool._shortcut_for("delete selected text"), "{DELETE}")
+        with patch("tools.desktop.sys.platform", "win32"):
+            self.assertTrue(self.tool.can_handle("delete selected text"))
+
     def test_replacement_preserves_trailing_punctuation(self):
         with patch.object(self.tool, "type_text", return_value="replaced") as type_text:
             result = self.tool._execute_action(
