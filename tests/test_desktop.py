@@ -260,6 +260,80 @@ class DesktopCommandTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.tool._selection_target(command), expected)
 
+    def test_ordinal_paragraph_selection_commands_are_routed_to_desktop(self):
+        commands = (
+            "Select the first paragraph",
+            "Highlight the second paragraph",
+            "Select paragraph 2",
+            "Please select the last paragraph.",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+
+    def test_paragraph_selection_index_parses_ordinals_and_numbers(self):
+        cases = {
+            "Select the first paragraph": 0,
+            "Highlight the second paragraph": 1,
+            "Select paragraph 3": 2,
+            "Select the last paragraph": -1,
+            "Please select the fifth paragraph.": 4,
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.tool._paragraph_selection_index(command), expected
+                )
+
+    def test_paragraph_selection_uses_blank_lines_and_uia_text_pattern(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        document_range = MagicMock()
+        document_range.GetText.return_value = (
+            "First line.\\r\\nSecond line.\\r\\nThird line."
+            "\\r\\n\\r\\nSecond paragraph."
+        )
+        selected_range = MagicMock()
+        document_range.FindText.return_value = selected_range
+        control.iface_text.DocumentRange = document_range
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_paragraph(0)
+
+        self.assertTrue(result.success)
+        self.assertEqual(
+            result.data["selected_text"],
+            "First line.\\r\\nSecond line.\\r\\nThird line.",
+        )
+        document_range.FindText.assert_called_once_with(
+            "First line.\\r\\nSecond line.\\r\\nThird line.", False, False
+        )
+        selected_range.Select.assert_called_once()
+
+    def test_paragraph_selection_rejects_out_of_range_index(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        control.iface_text.DocumentRange.GetText.return_value = "Only paragraph."
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_paragraph(1)
+
+        self.assertFalse(result.success)
+        self.assertIn("couldn't find that paragraph", result.message.lower())
+
     def test_selection_target_does_not_claim_select_all(self):
         self.assertIsNone(self.tool._selection_target("Select all text"))
 
