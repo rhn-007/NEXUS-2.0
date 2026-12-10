@@ -392,7 +392,7 @@ class DesktopCommandTests(unittest.TestCase):
         selected = ToolResponse.success(
             "selected", {"occurrence_count": 2, "occurrence_index": 1}
         )
-        with patch.object(self.tool, "select_text", return_value=selected), \\
+        with patch.object(self.tool, "select_text", return_value=selected), \
              patch.object(self.tool, "type_text") as type_text:
             result = self.tool.replace_text("same phrase", "replacement")
         self.assertFalse(result.success)
