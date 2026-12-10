@@ -54,6 +54,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         "paste": "^v",
         "paste text": "^v",
         "cut": "^x",
+        "delete selected text": "{DELETE}",
+        "delete selection": "{DELETE}",
         "undo": "^z",
         "redo": "^y",
         "save document": "^s",
@@ -264,6 +266,11 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         ):
             return True
         if re.match(r"^(?:type|enter text|insert text)\s+.+$", text, re.DOTALL):
+            return True
+        if re.match(
+            r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+["'].*["']\s+with\s+.+$""",
+            str(query or "").strip(), re.IGNORECASE | re.DOTALL,
+        ):
             return True
         if re.match(r"^(?:click|press button)\s+.+$", text):
             return True
@@ -484,6 +491,17 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             selection_target = self._selection_target(query)
             if selection_target:
                 return self.select_text(selection_target)
+
+            # Replace an exact quoted phrase, word or text span.
+            raw = str(query).strip()
+            exact_replacement = re.match(
+                r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+(["'])(.+?)\1\s+with\s+(.+)$""",
+                raw, re.IGNORECASE | re.DOTALL,
+            )
+            if exact_replacement:
+                return self.replace_text(
+                    exact_replacement.group(2), exact_replacement.group(3).strip()
+                )
 
             # Preserve the replacement payload's original casing and punctuation.
             raw = str(query).strip()
