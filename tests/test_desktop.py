@@ -329,7 +329,7 @@ class DesktopCommandTests(unittest.TestCase):
             result = self.tool.select_paragraph(1)
 
         self.assertFalse(result.success)
-        self.assertIn("couldn't find that paragraph", result.message.lower())
+        self.assertIn("couldn't find the requested paragraph", result.message.lower())
 
     def test_line_selection_index_parses_ordinals_and_numbers(self):
         cases = {
@@ -360,6 +360,45 @@ class DesktopCommandTests(unittest.TestCase):
             for command in commands:
                 with self.subTest(command=command):
                     self.assertTrue(self.tool.can_handle(command), command)
+
+    def test_execute_routes_line_selection_to_line_selector(self):
+        with patch.object(self.tool, "select_line", return_value="line-result") as select:
+            result = self.tool._execute_action("Select the second line")
+        self.assertEqual(result, "line-result")
+        select.assert_called_once_with(1)
+
+    def test_execute_routes_window_switching_to_verified_switcher(self):
+        with patch.object(self.tool, "switch_to_window", return_value="switch-result") as switch:
+            result = self.tool._execute_action("Switch to the Notepad window")
+        self.assertEqual(result, "switch-result")
+        switch.assert_called_once_with("Notepad")
+
+    def test_insert_text_preserves_original_case(self):
+        with patch.object(self.tool, "type_text", return_value="typed") as type_text:
+            result = self.tool._execute_action("Insert text Hello NEXUS!")
+        self.assertEqual(result, "typed")
+        type_text.assert_called_once_with("Hello NEXUS!")
+
+    def test_replacement_preserves_trailing_punctuation(self):
+        with patch.object(self.tool, "type_text", return_value="replaced") as type_text:
+            result = self.tool._execute_action(
+                "Replace the selected text with Hello NEXUS!"
+            )
+        self.assertEqual(result, "replaced")
+        type_text.assert_called_once_with("Hello NEXUS!")
+
+    def test_save_as_refuses_to_overwrite_existing_file(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "existing.txt"
+            destination.write_text("keep this content", encoding="utf-8")
+            with patch.object(self.tool, "send_shortcut") as shortcut:
+                result = self.tool.save_document_as(str(destination))
+        self.assertFalse(result.success)
+        self.assertIn("won't overwrite", result.message)
+        shortcut.assert_not_called()
 
     def test_press_key_rejects_unlisted_keys(self):
         result = self.tool.press_key("format disk")
