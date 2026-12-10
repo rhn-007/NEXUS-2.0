@@ -293,28 +293,31 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         control.element_info.control_type = "Edit"
         document_range = MagicMock()
-        document_range.GetText.return_value = (
+        document_text = (
             "First line.\r\nSecond line.\r\nThird line."
             "\r\n\r\nSecond paragraph."
         )
+        paragraph_text = "First line.\r\nSecond line.\r\nThird line."
+        document_range.GetText.return_value = document_text
         selected_range = MagicMock()
-        document_range.FindText.return_value = selected_range
+        selected_range.GetText.return_value = paragraph_text
+        document_range.Clone.return_value = selected_range
         control.iface_text.DocumentRange = document_range
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.select_paragraph(0)
 
         self.assertTrue(result.success)
-        self.assertEqual(
-            result.data["selected_text"],
-            "First line.\r\nSecond line.\r\nThird line.",
-        )
-        document_range.FindText.assert_called_once_with(
-            "First line.\r\nSecond line.\r\nThird line.", False, False
-        )
+        self.assertEqual(result.data["selected_text"], paragraph_text)
+        document_range.Clone.assert_called_once()
+        selected_range.MoveEndpointByUnit.assert_has_calls([
+            call(1, 0, -len(document_text)),
+            call(0, 0, 0),
+            call(1, 0, len(paragraph_text)),
+        ])
         selected_range.Select.assert_called_once()
 
     def test_paragraph_selection_rejects_out_of_range_index(self):
