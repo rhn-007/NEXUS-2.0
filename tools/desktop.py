@@ -248,6 +248,7 @@ class DesktopControlTool(BaseTool):
             text in self.ACTIVE_QUERIES
             or text in self.FOREGROUND_QUERIES
             or self._shortcut_for(text) is not None
+            or self._selection_target(query) is not None
         ):
             return True
         if text == "confirm" and self._pending_confirmation:
@@ -264,6 +265,40 @@ class DesktopControlTool(BaseTool):
         if re.match(r"^(?:click|press button)\s+.+$", text):
             return True
         return False
+
+    @classmethod
+    def _selection_target(cls, query):
+        """Extract the exact text requested by a natural-language selection command."""
+        raw = str(query or "").strip()
+        match = re.match(
+            r"^(?:please\s+)?(?:select|highlight)\s+"
+            r"(?:(?:the|this)\s+)?"
+            r"(?:(?:word|phrase|text|string)\s+)?"
+            r"(.+?)\s*[.!?]*$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if not match:
+            return None
+
+        target = match.group(1).strip()
+        if target.startswith(":"):
+            target = target[1:].strip()
+
+        # Quoted text can include punctuation that should remain part of the
+        # exact selection. Unquoted sentence-ending punctuation is discarded.
+        if len(target) >= 2 and target[0] == target[-1] and target[0] in ('"', "'"):
+            target = target[1:-1]
+        else:
+            target = target.rstrip(" \t.!?")
+
+        target = re.sub(r"\s+", " ", target).strip()
+        if cls._clean(target) in {
+            "all", "all text", "all of the text", "everything",
+            "everything text", "all content",
+        }:
+            return None
+        return target or None
 
     @staticmethod
     def _clean(query):
@@ -354,6 +389,10 @@ class DesktopControlTool(BaseTool):
             shortcut = self._shortcut_for(text)
             if shortcut:
                 return self.send_shortcut(shortcut, text)
+
+            selection_target = self._selection_target(query)
+            if selection_target:
+                return self.select_text(selection_target)
 
             # Preserve the replacement payload's original casing and punctuation.
             raw = str(query).strip()
@@ -780,6 +819,110 @@ class DesktopControlTool(BaseTool):
         except Exception as error:
             logger.exception("Could not type into active window")
             return ToolResponse.failure(f"I couldn't type into {title}: {error}")
+
+    def select_text(self, target):
+        """Select the first exact occurrence of text using UI Automation TextPattern."""
+        if not target:
+            return ToolResponse.failure("Tell me which word or phrase to select.")
+
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
+
+        # Prefer editable/document controls that expose the UIA TextPattern.
+        # Use the underlying range directly so custom edit wrappers are supported.
+        candidates = []
+        pattern_available = False
+        try:
+            controls = window.descendants()
+        except Exception as error:
+            return ToolResponse.failure(
+                f"I couldn't inspect selectable text in {title}: {error}"
+            )
+
+        priority = {"Edit": 0, "Document": 1, "Pane": 2, "Custom": 3}
+        for control in controls:
+            try:
+                if not control.is_visible() or not control.is_enabled():
+                    continue
+                control_type = str(control.element_info.control_type or "")
+                if control_type not in priority:
+                    continue
+
+                text_pattern = control.iface_text
+                document_range = text_pattern.DocumentRange
+                pattern_available = True
+                document_text = document_range.GetText(-1) or ""
+                if target not in document_text:
+                    continue
+
+                occurrence_count = document_text.count(target)
+                candidates.append((
+                    priority[control_type],
+                    control,
+                    document_range,
+                    occurrence_count,
+                ))
+            except Exception:
+                # Most controls in a window do not support TextPattern. Keep
+                # scanning; only a matching text range is a viable candidate.
+                continue
+
+        if not candidates:
+            if not pattern_available:
+                return ToolResponse.failure(
+                    f"{title} does not expose a Windows UI Automation text range "
+                    "that NEXUS can use for exact text selection."
+                )
+            return ToolResponse.failure(
+                f"I couldn't find the exact text '{target}' in {title}. "
+                "Check its spelling and capitalization."
+            )
+
+        best_priority = min(item[0] for item in candidates)
+        best_candidates = [item for item in candidates if item[0] == best_priority]
+        if len(best_candidates) != 1:
+            return ToolResponse.failure(
+                f"I found the requested text in {len(best_candidates)} equally suitable "
+                f"controls in {title}. I didn't select anything because the target "
+                "control is ambiguous."
+            )
+
+        _, _control, document_range, occurrence_count = best_candidates[0]
+        try:
+            selection_range = document_range.FindText(target, False, False)
+            if selection_range is None:
+                return ToolResponse.failure(
+                    f"I couldn't create a selectable text range for '{target}' in {title}."
+                )
+            selection_range.Select()
+        except Exception as error:
+            logger.exception("UI Automation text selection failed")
+            return ToolResponse.failure(
+                f"I found '{target}' in {title}, but Windows couldn't select its text range: {error}"
+            )
+
+        message = f"I selected '{target}' in {title}."
+        if occurrence_count > 1:
+            message += (
+                f" It appears {occurrence_count} times, so I selected the first occurrence."
+            )
+        return ToolResponse.success(
+            message,
+            {
+                "window_title": title,
+                "selected_text": target,
+                "occurrence_count": occurrence_count,
+                "occurrence_index": 1,
+                "verified": True,
+                "method": "uia_text_pattern",
+            },
+        )
 
     @staticmethod
     def _clipboard_sequence_number():
