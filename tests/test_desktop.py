@@ -520,6 +520,32 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertTrue(result.data["verified"])
 
+    def test_selection_verification_reads_com_text_range_arrays(self):
+        control = MagicMock()
+        control.handle = 123
+        control.class_name.return_value = "CustomText"
+        text_pattern = MagicMock()
+        document_range = MagicMock()
+        selected_range = MagicMock()
+        selected_range.GetText.return_value = "brown"
+        document_range.Clone.return_value = selected_range
+
+        com_ranges = MagicMock()
+        com_ranges.Length = 1
+        actual_range = MagicMock()
+        actual_range.GetText.return_value = "brown"
+        com_ranges.GetElement.return_value = actual_range
+        text_pattern.GetSelection.return_value = com_ranges
+
+        result = self.tool._select_offsets(
+            control, text_pattern, document_range,
+            "The quick brown fox.", 10, 15, "brown", "Notepad",
+        )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        com_ranges.GetElement.assert_called_once_with(0)
+
     def test_specific_text_selection_reports_missing_text(self):
         window = MagicMock()
         control = MagicMock()
