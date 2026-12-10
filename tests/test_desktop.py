@@ -263,6 +263,16 @@ class DesktopCommandTests(unittest.TestCase):
     def test_selection_target_does_not_claim_select_all(self):
         self.assertIsNone(self.tool._selection_target("Select all text"))
 
+    def test_selection_target_does_not_claim_general_selection_prompts(self):
+        self.assertIsNone(self.tool._selection_target("Select a topic for me"))
+        self.assertIsNone(self.tool._selection_target("Highlight an interesting idea"))
+
+    def test_quoted_selection_target_needs_no_descriptor(self):
+        self.assertEqual(
+            self.tool._selection_target('Select "hello world"'),
+            "hello world",
+        )
+
     def test_specific_text_selection_uses_uia_text_pattern(self):
         window = MagicMock()
         control = MagicMock()
