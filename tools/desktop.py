@@ -263,7 +263,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             re.DOTALL,
         ):
             return True
-        if re.match(r"^(?:type|enter text)\s+.+$", text, re.DOTALL):
+        if re.match(r"^(?:type|enter text|insert text)\s+.+$", text, re.DOTALL):
             return True
         if re.match(r"^(?:click|press button)\s+.+$", text):
             return True
@@ -489,19 +489,19 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             raw = str(query).strip()
             replacement = re.match(
                 r"^(?:please\s+)?replace\s+(?:the\s+)?"
-                r"(?:selected|highlighted)\s+(?:text|content|selection)\s+with\s+(.+?)\s*[.!?]*$",
+                r"(?:selected|highlighted)\s+(?:text|content|selection)\s+with\s+(.+)$",
                 raw,
                 re.IGNORECASE | re.DOTALL,
             )
             if replacement:
                 return self.type_text(replacement.group(1).strip())
 
-            match = re.match(r"^(?:type|enter text)\s+(.+)$", text, re.DOTALL)
+            match = re.match(r"^(?:type|enter text|insert text)\s+(.+)$", text, re.DOTALL)
             if match:
                 # Preserve the original casing and punctuation of the payload.
                 raw = str(query).strip()
                 payload = re.sub(
-                    r"^(?:type|enter text)\s+",
+                    r"^(?:type|enter text|insert text)\s+",
                     "",
                     raw,
                     count=1,
