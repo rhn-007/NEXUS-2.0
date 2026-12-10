@@ -359,7 +359,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         raw = str(query or "").strip()
         patterns = (
             r"^(?:please\s+)?type\s+(.+)$",
-            r"^(?:please\s+)?(?:enter|insert)\s+(?:(?:the|this|following)\s+)?"
+            r"^(?:please\s+)?(?:enter|insert)\s+(?:(?:the|this|following)\s+){0,2}"
             r"(?:text|content)\s*(?:[:\-–—]\s*|\s+)(.+)$",
             r"^(?:please\s+)?(?:enter|insert)\s*[:\-–—]\s*(.+)$",
         )
