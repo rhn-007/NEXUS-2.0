@@ -249,6 +249,7 @@ class DesktopControlTool(BaseTool):
             or text in self.FOREGROUND_QUERIES
             or self._shortcut_for(text) is not None
             or self._selection_target(query) is not None
+            or self._paragraph_selection_index(query) is not None
         ):
             return True
         if text == "confirm" and self._pending_confirmation:
@@ -315,6 +316,42 @@ class DesktopControlTool(BaseTool):
         }:
             return None
         return target or None
+
+    @classmethod
+    def _paragraph_selection_index(cls, query):
+        """Return a zero-based paragraph index for explicit ordinal selection requests."""
+        text = cls._clean(query)
+        match = re.fullmatch(
+            r"(?:please\\s+)?(?:select|highlight)\\s+"
+            r"(?:(?:the|this)\\s+)?"
+            r"(?:(first|second|third|fourth|fifth|last)|paragraph\\s+(\\d+))"
+            r"\\s+paragraph",
+            text,
+        )
+        if not match:
+            # Also accept the natural order: "select paragraph 2".
+            match = re.fullmatch(
+                r"(?:please\\s+)?(?:select|highlight)\\s+"
+                r"paragraph\\s+(\\d+|first|second|third|fourth|fifth|last)",
+                text,
+            )
+            if not match:
+                return None
+            value = match.group(1)
+        else:
+            value = match.group(1) or match.group(2)
+
+        ordinals = {
+            "first": 0, "second": 1, "third": 2,
+            "fourth": 3, "fifth": 4, "last": -1,
+        }
+        if value in ordinals:
+            return ordinals[value]
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            return None
+        return number - 1 if number > 0 else None
 
     @staticmethod
     def _clean(query):
@@ -405,6 +442,10 @@ class DesktopControlTool(BaseTool):
             shortcut = self._shortcut_for(text)
             if shortcut:
                 return self.send_shortcut(shortcut, text)
+
+            paragraph_index = self._paragraph_selection_index(query)
+            if paragraph_index is not None:
+                return self.select_paragraph(paragraph_index)
 
             selection_target = self._selection_target(query)
             if selection_target:
@@ -935,6 +976,102 @@ class DesktopControlTool(BaseTool):
                 "selected_text": target,
                 "occurrence_count": occurrence_count,
                 "occurrence_index": 1,
+                "verified": True,
+                "method": "uia_text_pattern",
+            },
+        )
+
+    def select_paragraph(self, paragraph_index):
+        """Select a numbered paragraph, where blank lines delimit paragraphs."""
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
+
+        candidates = []
+        pattern_available = False
+        try:
+            controls = window.descendants()
+        except Exception as error:
+            return ToolResponse.failure(
+                f"I couldn't inspect paragraphs in {title}: {error}"
+            )
+
+        priority = {"Edit": 0, "Document": 1, "Pane": 2, "Custom": 3}
+        for control in controls:
+            try:
+                if not control.is_visible() or not control.is_enabled():
+                    continue
+                control_type = str(control.element_info.control_type or "")
+                if control_type not in priority:
+                    continue
+                document_range = control.iface_text.DocumentRange
+                pattern_available = True
+                document_text = document_range.GetText(-1) or ""
+                paragraphs = [
+                    part.strip()
+                    for part in re.split(r"\\r?\\n[ \\t]*\\r?\\n", document_text)
+                    if part.strip()
+                ]
+                if not paragraphs:
+                    continue
+                index = paragraph_index if paragraph_index >= 0 else len(paragraphs) - 1
+                if index >= len(paragraphs):
+                    continue
+                paragraph_text = paragraphs[index]
+                candidates.append((
+                    priority[control_type], control, document_range,
+                    paragraph_text, len(paragraphs), index,
+                ))
+            except Exception:
+                continue
+
+        if not candidates:
+            if not pattern_available:
+                return ToolResponse.failure(
+                    f"{title} does not expose a Windows UI Automation text range "
+                    "that NEXUS can use for paragraph selection."
+                )
+            return ToolResponse.failure(
+                f"I couldn't find that paragraph in {title}. Check that the document "
+                "contains the requested paragraph and that paragraphs are separated "
+                "by blank lines."
+            )
+
+        best_priority = min(item[0] for item in candidates)
+        best = [item for item in candidates if item[0] == best_priority]
+        if len(best) != 1:
+            return ToolResponse.failure(
+                f"I found paragraph text in {len(best)} equally suitable controls "
+                f"in {title}. I didn't select anything because the target is ambiguous."
+            )
+
+        _, _control, document_range, paragraph_text, count, index = best[0]
+        try:
+            selection_range = document_range.FindText(paragraph_text, False, False)
+            if selection_range is None:
+                return ToolResponse.failure(
+                    f"I found the paragraph in {title}, but Windows couldn't create "
+                    "a selectable text range for it."
+                )
+            selection_range.Select()
+        except Exception as error:
+            logger.exception("UI Automation paragraph selection failed")
+            return ToolResponse.failure(
+                f"I found the paragraph in {title}, but Windows couldn't select it: {error}"
+            )
+
+        return ToolResponse.success(
+            f"I selected paragraph {index + 1} of {count} in {title}.",
+            {
+                "window_title": title,
+                "selected_text": paragraph_text,
+                "paragraph_index": index + 1,
+                "paragraph_count": count,
                 "verified": True,
                 "method": "uia_text_pattern",
             },
