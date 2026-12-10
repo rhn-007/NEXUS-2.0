@@ -134,6 +134,7 @@ class DesktopWorkflowMixin:
                     ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
                 ]
                 send_message.restype = ctypes.c_ssize_t
+                control.set_focus()
                 send_message(handle, 0x00B1, start_units, end_units)  # EM_SETSEL
                 start_value = ctypes.c_uint()
                 end_value = ctypes.c_uint()
@@ -143,10 +144,19 @@ class DesktopWorkflowMixin:
                     ctypes.cast(ctypes.byref(end_value), ctypes.c_void_p).value,
                 )  # EM_GETSEL
                 if start_value.value == start_units and end_value.value == end_units:
-                    return ToolResponse.success(
-                        f"I selected the requested text in {title}.",
-                        {"window_title": title, "selected_text": expected,
-                         "verified": True, "method": "win32_edit_selection"},
+                    actual_ranges = text_pattern.GetSelection()
+                    actual_texts = [
+                        item.GetText(-1) or "" for item in (actual_ranges or [])
+                    ]
+                    if len(actual_texts) == 1 and actual_texts[0] == expected:
+                        return ToolResponse.success(
+                            f"I selected the requested text in {title}.",
+                            {"window_title": title, "selected_text": expected,
+                             "verified": True, "method": "win32_edit_selection"},
+                        )
+                    send_message(handle, 0x00B1, end_units, end_units)
+                    return ToolResponse.failure(
+                        f"Windows did not confirm the exact native text selection in {title}."
                     )
         except Exception:
             pass
@@ -308,6 +318,71 @@ class DesktopWorkflowMixin:
             return ToolResponse.failure("Tell me the replacement text.")
         return self.type_text(replacement)
 
+    def _wait_for_file_dialog(self, action, timeout=3.0):
+        """Wait for a foreground common file dialog before sending a path."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                for candidate in self._desktop("uia").windows():
+                    try:
+                        if not candidate.is_visible():
+                            continue
+                        handle = int(candidate.handle)
+                        if self._foreground_window_handle() != handle:
+                            continue
+                        class_name = str(candidate.class_name() or "")
+                        title = str(candidate.window_text() or "").casefold()
+                        if class_name == "#32770" or action in title:
+                            return candidate
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            time.sleep(0.1)
+        return None
+
+    def _submit_path_to_file_dialog(self, dialog, path):
+        """Fill a uniquely identified filename field and submit the dialog."""
+        try:
+            edits = dialog.descendants(control_type="Edit")
+        except Exception:
+            edits = []
+        named = []
+        for edit in edits:
+            try:
+                name = str(
+                    getattr(edit.element_info, "name", "") or ""
+                ).casefold()
+                if "file name" in name or "filename" in name:
+                    named.append(edit)
+            except Exception:
+                continue
+        if len(named) == 1:
+            named[0].set_focus()
+            named[0].set_edit_text(str(path))
+        elif len(edits) == 1:
+            edits[0].set_focus()
+            edits[0].set_edit_text(str(path))
+        else:
+            return False
+        from pywinauto.keyboard import send_keys
+        send_keys("{ENTER}")
+        return True
+
+    def _wait_for_opened_document(self, filename, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        expected = str(filename).casefold()
+        while time.monotonic() < deadline:
+            try:
+                for window in self._desktop("uia").windows():
+                    title = str(window.window_text() or "").casefold()
+                    if expected in title and window.is_visible():
+                        return True
+            except Exception:
+                pass
+            time.sleep(0.1)
+        return False
+
     def open_document(self, file_path):
         from pathlib import Path
         path = Path(str(file_path).strip().strip('"')).expanduser()
@@ -316,22 +391,67 @@ class DesktopWorkflowMixin:
         result = self.send_shortcut("^o", "open document")
         if not result.success:
             return result
-        time.sleep(0.4)
+        dialog = self._wait_for_file_dialog("open")
+        if dialog is None:
+            return ToolResponse.failure(
+                "The Open dialog did not appear in the foreground. I did not type "
+                "the path into the document."
+            )
         try:
-            from pywinauto.keyboard import send_keys
-            previous = self._paste_text_via_clipboard(str(path))
-            send_keys("^v")
-            time.sleep(0.15)
-            send_keys("{ENTER}")
-            if previous is not None:
-                self._set_clipboard_text(previous)
+            if not self._submit_path_to_file_dialog(dialog, path):
+                return ToolResponse.failure(
+                    "I found the Open dialog but couldn't uniquely identify its "
+                    "filename field. I did not enter the path."
+                )
+            opened = self._wait_for_opened_document(path.name)
             return ToolResponse.success(
-                f"I submitted the file path to the Open dialog: {path}. "
-                "Check that the intended document opened.",
-                {"file_path": str(path), "verified": False},
+                f"I submitted {path} to the Open dialog."
+                + (" The document window is now visible." if opened else
+                   " I couldn't verify that the document opened; please check the application."),
+                {"file_path": str(path), "verified": opened},
             )
         except Exception as error:
-            return ToolResponse.failure(f"I couldn't enter the file path: {error}")
+            return ToolResponse.failure(f"I couldn't open {path}: {error}")
+
+    def save_document_as(self, file_path):
+        from pathlib import Path
+        path = Path(str(file_path).strip().strip('"')).expanduser()
+        if path.exists():
+            return ToolResponse.failure(
+                f"The destination already exists: {path}. I won't overwrite it "
+                "without a separate confirmation workflow."
+            )
+        if not path.parent.exists():
+            return ToolResponse.failure(
+                f"The destination folder doesn't exist: {path.parent}"
+            )
+        result = self.send_shortcut("^+s", "save as")
+        if not result.success:
+            return result
+        dialog = self._wait_for_file_dialog("save")
+        if dialog is None:
+            return ToolResponse.failure(
+                "The Save As dialog did not appear in the foreground. I did not "
+                "type the destination path."
+            )
+        try:
+            if not self._submit_path_to_file_dialog(dialog, path):
+                return ToolResponse.failure(
+                    "I found the Save As dialog but couldn't uniquely identify its "
+                    "filename field. I did not enter the path."
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and not path.is_file():
+                time.sleep(0.1)
+            saved = path.is_file()
+            return ToolResponse.success(
+                f"I submitted the Save As path {path}."
+                + (" The file now exists." if saved else
+                   " I couldn't verify the file was created; please check the dialog."),
+                {"file_path": str(path), "verified": saved},
+            )
+        except Exception as error:
+            return ToolResponse.failure(f"I couldn't save as {path}: {error}")
 
     def switch_to_window(self, requested_title):
         """Switch to one uniquely identified visible application window."""
