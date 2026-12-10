@@ -331,9 +331,17 @@ class DesktopWorkflowMixin:
                         if self._foreground_window_handle() != handle:
                             continue
                         class_name = str(candidate.class_name() or "")
-                        title = str(candidate.window_text() or "").casefold()
-                        if class_name == "#32770" or action in title:
-                            return candidate
+                        title = str(candidate.window_text() or "").strip().casefold()
+                        title_matches = (
+                            title == action
+                            or title.startswith(action + " ")
+                            or title.endswith(" - " + action)
+                            or title.endswith(" as")
+                        )
+                        if class_name == "#32770" or title_matches:
+                            edits = candidate.descendants(control_type="Edit")
+                            if edits:
+                                return candidate
                     except Exception:
                         continue
             except Exception:
