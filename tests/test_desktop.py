@@ -386,6 +386,19 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result, "switch-result")
         switch.assert_called_once_with("Notepad")
 
+    def test_text_insertion_payload_supports_multiword_lead_ins(self):
+        cases = (
+            ("Enter the following text: Testing 123", "Testing 123"),
+            ("Insert the text — this was added by NEXUS.", "this was added by NEXUS."),
+            ("Insert this text: Keep ALL Case!", "Keep ALL Case!"),
+            ("Enter following text: Another test", "Another test"),
+        )
+        for command, expected in cases:
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.tool._text_insertion_payload(command), expected
+                )
+
     def test_insert_text_preserves_original_case(self):
         cases = (
             ("Insert text Hello NEXUS!", "Hello NEXUS!"),
