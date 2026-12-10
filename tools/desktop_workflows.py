@@ -182,10 +182,12 @@ class DesktopWorkflowMixin:
                 # Collapse the unexpected selection to avoid leaving a whole
                 # document highlighted after a faulty provider response.
                 try:
+                    control.set_focus()
                     from pywinauto.keyboard import send_keys
                     send_keys("{RIGHT}")
                 except Exception:
-                    pass
+                    logger = __import__("logging").getLogger(__name__)
+                    logger.debug("Could not collapse an unexpected UIA selection.", exc_info=True)
                 return ToolResponse.failure(
                     f"Windows did not preserve the exact selection in {title}. "
                     "I cleared the unexpected selection and did not claim success."
