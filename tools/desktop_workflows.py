@@ -72,7 +72,7 @@ class DesktopWorkflowMixin:
         candidate = str(value or "").strip().strip('"').strip("'")
         return (
             "/" in candidate
-            or "\\\\" in candidate
+            or "\\" in candidate
             or bool(re.search(r"\.[A-Za-z0-9]{1,10}$", candidate))
         )
 
