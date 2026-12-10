@@ -14,13 +14,14 @@ import threading
 import time
 
 from tools.base import BaseTool
+from tools.desktop_workflows import DesktopWorkflowMixin
 from tools.response import ToolResponse
 
 
 logger = logging.getLogger(__name__)
 
 
-class DesktopControlTool(BaseTool):
+class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     name = "desktop"
     description = "Inspects the active window and performs safe desktop interactions."
 
@@ -250,6 +251,7 @@ class DesktopControlTool(BaseTool):
             or self._shortcut_for(text) is not None
             or self._selection_target(query) is not None
             or self._paragraph_selection_index(query) is not None
+            or self._line_selection_index(query) is not None
         ):
             return True
         if text == "confirm" and self._pending_confirmation:
@@ -264,6 +266,27 @@ class DesktopControlTool(BaseTool):
         if re.match(r"^(?:type|enter text)\s+.+$", text, re.DOTALL):
             return True
         if re.match(r"^(?:click|press button)\s+.+$", text):
+            return True
+        if re.match(r"^(?:please\s+)?press\s+(?:the\s+)?key\s+.+$", text):
+            return True
+        if re.match(
+            r"^(?:please\s+)?move\s+(?:the\s+)?cursor\s+to\s+"
+            r"(?:the\s+)?(?:start|beginning|end)(?:\s+of\s+(?:the\s+)?document)?$",
+            text,
+        ):
+            return True
+        if re.match(r"^(?:please\s+)?switch\s+to\s+.+$", text):
+            return True
+        raw = str(query or "").strip()
+        if re.match(
+            r"^(?:please\s+)?open\s+(?:the\s+)?(?:document|file)\s+.+$",
+            raw, re.IGNORECASE | re.DOTALL,
+        ):
+            return True
+        if re.match(
+            r"^(?:please\s+)?save\s+(?:the\s+)?(?:document|file)\s+as\s+.+$",
+            raw, re.IGNORECASE | re.DOTALL,
+        ):
             return True
         return False
 
@@ -446,6 +469,49 @@ class DesktopControlTool(BaseTool):
             paragraph_index = self._paragraph_selection_index(query)
             if paragraph_index is not None:
                 return self.select_paragraph(paragraph_index)
+
+            line_index = self._line_selection_index(query)
+            if line_index is not None:
+                return self.select_line(line_index)
+
+            raw = str(query or "").strip()
+            open_match = re.match(
+                r"^(?:please\s+)?open\s+(?:the\s+)?(?:document|file)\s+(.+?)\s*$",
+                raw, re.IGNORECASE | re.DOTALL,
+            )
+            if open_match:
+                return self.open_document(open_match.group(1).strip().strip('"'))
+
+            save_as_match = re.match(
+                r"^(?:please\s+)?save\s+(?:the\s+)?(?:document|file)\s+as\s+(.+?)\s*$",
+                raw, re.IGNORECASE | re.DOTALL,
+            )
+            if save_as_match:
+                return self.save_document_as(save_as_match.group(1).strip().strip('"'))
+
+            key_match = re.match(
+                r"^(?:please\s+)?press\s+(?:the\s+)?key\s+(.+)$",
+                text,
+            )
+            if key_match:
+                return self.press_key(key_match.group(1))
+
+            cursor_match = re.match(
+                r"^(?:please\s+)?move\s+(?:the\s+)?cursor\s+to\s+"
+                r"(?:the\s+)?(start|beginning|end)(?:\s+of\s+(?:the\s+)?document)?$",
+                text,
+            )
+            if cursor_match:
+                return self.move_cursor(cursor_match.group(1))
+
+            switch_match = re.match(
+                r"^(?:please\s+)?switch\s+to\s+(.+)$", raw,
+                re.IGNORECASE,
+            )
+            if switch_match:
+                target = switch_match.group(1).strip()
+                target = re.sub(r"^(?:the\s+)?(?:window|application)\s+", "", target, flags=re.IGNORECASE)
+                return self.switch_to_window(target)
 
             selection_target = self._selection_target(query)
             if selection_target:
