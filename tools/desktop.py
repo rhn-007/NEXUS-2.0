@@ -268,7 +268,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         if re.match(r"^(?:type|enter text|insert text)\s+.+$", text, re.DOTALL):
             return True
         if re.match(
-            r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+["'].*["']\s+with\s+.+$""",
+            r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+(["']).+?\1\s+with\s+.+$""",
             str(query or "").strip(), re.IGNORECASE | re.DOTALL,
         ):
             return True
@@ -490,7 +490,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     flags=re.IGNORECASE,
                 )
                 target = re.sub(
-                    r"^(?:the\\s+)?|\\s+(?:window|application)$", "", target,
+                    r"^(?:the\s+)?|\s+(?:window|application)$", "", target,
                     flags=re.IGNORECASE,
                 ).strip()
                 return self.switch_to_window(target)
