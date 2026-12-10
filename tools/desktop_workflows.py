@@ -68,6 +68,15 @@ class DesktopWorkflowMixin:
         return cls._indexed_selection(query, "paragraph")
 
     @staticmethod
+    def _looks_like_document_path(value):
+        candidate = str(value or "").strip().strip('"').strip("'")
+        return (
+            "/" in candidate
+            or "\\\\" in candidate
+            or bool(re.search(r"\\.[A-Za-z0-9]{1,10}$", candidate))
+        )
+
+    @staticmethod
     def _utf16_length(value):
         return len(value.encode("utf-16-le")) // 2
 
