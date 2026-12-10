@@ -486,7 +486,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if switch_match:
                 target = switch_match.group(1).strip()
                 target = re.sub(
-                    r"^(?:the\\s+)?(?:window|application)\\s+", "", target,
+                    r"^(?:the\s+)?(?:window|application)\s+", "", target,
                     flags=re.IGNORECASE,
                 )
                 target = re.sub(
