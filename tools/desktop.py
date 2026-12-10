@@ -295,6 +295,12 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             raw, re.IGNORECASE | re.DOTALL,
         ):
             return True
+        direct_open = re.match(r"^(?:please\s+)?open\s+(.+)$", raw, re.IGNORECASE)
+        if direct_open and self._looks_like_document_path(direct_open.group(1)):
+            return True
+        direct_save = re.match(r"^(?:please\s+)?save\s+as\s+(.+)$", raw, re.IGNORECASE)
+        if direct_save and self._looks_like_document_path(direct_save.group(1)):
+            return True
         return False
 
     @classmethod
@@ -457,12 +463,24 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if open_match:
                 return self.open_document(open_match.group(1).strip().strip('"'))
 
+            direct_open = re.match(
+                r"^(?:please\s+)?open\s+(.+)$", raw, re.IGNORECASE
+            )
+            if direct_open and self._looks_like_document_path(direct_open.group(1)):
+                return self.open_document(direct_open.group(1).strip().strip('"'))
+
             save_as_match = re.match(
                 r"^(?:please\s+)?save\s+(?:the\s+)?(?:document|file)\s+as\s+(.+?)\s*$",
                 raw, re.IGNORECASE | re.DOTALL,
             )
             if save_as_match:
                 return self.save_document_as(save_as_match.group(1).strip().strip('"'))
+
+            direct_save = re.match(
+                r"^(?:please\s+)?save\s+as\s+(.+)$", raw, re.IGNORECASE
+            )
+            if direct_save and self._looks_like_document_path(direct_save.group(1)):
+                return self.save_document_as(direct_save.group(1).strip().strip('"'))
 
             key_match = re.match(
                 r"^(?:please\s+)?press\s+(?:the\s+)?key\s+(.+)$",
