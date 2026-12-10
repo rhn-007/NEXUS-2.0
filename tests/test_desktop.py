@@ -3,7 +3,7 @@ import sys
 import threading
 import types
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from tools.desktop import DesktopControlTool
 
