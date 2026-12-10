@@ -5,8 +5,11 @@ verify the resulting range before reporting success. UIA TextPattern is a
 fallback, but its post-selection range is always read back and checked.
 """
 import ctypes
+import logging
 import re
 import time
+
+logger = logging.getLogger(__name__)
 
 from tools.response import ToolResponse
 
@@ -186,7 +189,6 @@ class DesktopWorkflowMixin:
                     from pywinauto.keyboard import send_keys
                     send_keys("{RIGHT}")
                 except Exception:
-                    logger = __import__("logging").getLogger(__name__)
                     logger.debug("Could not collapse an unexpected UIA selection.", exc_info=True)
                 return ToolResponse.failure(
                     f"Windows did not preserve the exact selection in {title}. "
@@ -402,6 +404,12 @@ class DesktopWorkflowMixin:
         selected = self.select_text(target)
         if not selected.success:
             return selected
+        occurrences = int(selected.data.get("occurrence_count", 1))
+        if occurrences > 1:
+            return ToolResponse.failure(
+                f"The exact text appears {occurrences} times. I selected the first "
+                "match but did not replace anything; specify a more distinctive phrase."
+            )
         return self.type_text(replacement)
 
     def open_document(self, file_path):
