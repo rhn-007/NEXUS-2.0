@@ -274,14 +274,14 @@ class DesktopControlTool(BaseTool):
         descriptor = re.match(
             r"^(?:please\s+)?(?:select|highlight)\s+"
             r"(?:(?:the|this)\s+)?"
-            r"(?:word|phrase|text|string|sentence|line|paragraph)\s+",
+            r"(?:word|phrase|text|string|sentence|line|paragraph)(?:\s*:\s*|\s+)",
             raw,
             re.IGNORECASE,
         )
         match = re.match(
             r"^(?:please\s+)?(?:select|highlight)\s+"
             r"(?:(?:the|this)\s+)?"
-            r"(?:(?:word|phrase|text|string|sentence|line|paragraph)\s+)?"
+            r"(?:(?:word|phrase|text|string|sentence|line|paragraph)(?:\s*:\s*|\s+))?"
             r"(.+?)\s*[.!?]*$",
             raw,
             re.IGNORECASE | re.DOTALL,
