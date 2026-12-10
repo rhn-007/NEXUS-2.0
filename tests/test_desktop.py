@@ -294,26 +294,26 @@ class DesktopCommandTests(unittest.TestCase):
         control.element_info.control_type = "Edit"
         document_range = MagicMock()
         document_range.GetText.return_value = (
-            "First line.\\r\\nSecond line.\\r\\nThird line."
-            "\\r\\n\\r\\nSecond paragraph."
+            "First line.\r\nSecond line.\r\nThird line."
+            "\r\n\r\nSecond paragraph."
         )
         selected_range = MagicMock()
         document_range.FindText.return_value = selected_range
         control.iface_text.DocumentRange = document_range
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.select_paragraph(0)
 
         self.assertTrue(result.success)
         self.assertEqual(
             result.data["selected_text"],
-            "First line.\\r\\nSecond line.\\r\\nThird line.",
+            "First line.\r\nSecond line.\r\nThird line.",
         )
         document_range.FindText.assert_called_once_with(
-            "First line.\\r\\nSecond line.\\r\\nThird line.", False, False
+            "First line.\r\nSecond line.\r\nThird line.", False, False
         )
         selected_range.Select.assert_called_once()
 
