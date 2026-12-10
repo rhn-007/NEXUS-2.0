@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 
 from tools.desktop import DesktopControlTool
+from tools.response import ToolResponse
 
 
 class DesktopCommandTests(unittest.TestCase):
@@ -286,39 +287,32 @@ class DesktopCommandTests(unittest.TestCase):
                     self.tool._paragraph_selection_index(command), expected
                 )
 
-    def test_paragraph_selection_uses_blank_lines_and_uia_text_pattern(self):
+    def test_paragraph_selection_uses_blank_lines_and_verified_selector(self):
         window = MagicMock()
         control = MagicMock()
         control.is_visible.return_value = True
         control.is_enabled.return_value = True
         control.element_info.control_type = "Edit"
-        document_range = MagicMock()
         document_text = (
-            "First line.\r\nSecond line.\r\nThird line."
-            "\r\n\r\nSecond paragraph."
+            "First line.\\r\\nSecond line.\\r\\nThird line."
+            "\\r\\n\\r\\nSecond paragraph."
         )
-        paragraph_text = "First line.\r\nSecond line.\r\nThird line."
-        document_range.GetText.return_value = document_text
-        selected_range = MagicMock()
-        selected_range.GetText.return_value = paragraph_text
-        document_range.Clone.return_value = selected_range
-        control.iface_text.DocumentRange = document_range
+        control.iface_text.DocumentRange.GetText.return_value = document_text
         window.descendants.return_value = [control]
+        response = ToolResponse.success("selected", {})
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+             patch.object(self.tool, "_select_offsets", return_value=response) as select:
             result = self.tool.select_paragraph(0)
 
         self.assertTrue(result.success)
-        self.assertEqual(result.data["selected_text"], paragraph_text)
-        document_range.Clone.assert_called_once()
-        selected_range.MoveEndpointByUnit.assert_has_calls([
-            call(1, 0, -len(document_text)),
-            call(0, 0, 0),
-            call(1, 0, len(paragraph_text)),
-        ])
-        selected_range.Select.assert_called_once()
+        self.assertEqual(result.data["paragraph_index"], 1)
+        self.assertEqual(result.data["paragraph_count"], 2)
+        args = select.call_args.args
+        self.assertEqual(args[4:7], (0, len("First line.\\r\\nSecond line.\\r\\nThird line."),
+                                     "First line.\\r\\nSecond line.\\r\\nThird line."))
 
     def test_paragraph_selection_rejects_out_of_range_index(self):
         window = MagicMock()
@@ -337,6 +331,41 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("couldn't find that paragraph", result.message.lower())
 
+    def test_line_selection_index_parses_ordinals_and_numbers(self):
+        cases = {
+            "Select the first line": 0,
+            "Highlight the second line": 1,
+            "Select line 3": 2,
+            "Select the last line": -1,
+            "Please highlight line 10.": 9,
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(self.tool._line_selection_index(command), expected)
+
+    def test_line_selection_commands_are_routed_to_desktop(self):
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in ("Select the first line", "Highlight line 4"):
+                self.assertTrue(self.tool.can_handle(command), command)
+
+    def test_keyboard_document_and_window_commands_are_routed(self):
+        commands = (
+            "Press the key Enter",
+            "Move the cursor to the end of the document",
+            "Switch to the Notepad window",
+            "Open the document C:\\docs\\report.txt",
+            "Save the document as C:\\docs\\copy.txt",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command), command)
+
+    def test_press_key_rejects_unlisted_keys(self):
+        result = self.tool.press_key("format disk")
+        self.assertFalse(result.success)
+        self.assertIn("supported safe-key list", result.message)
+
     def test_selection_target_does_not_claim_select_all(self):
         self.assertIsNone(self.tool._selection_target("Select all text"))
 
@@ -350,50 +379,68 @@ class DesktopCommandTests(unittest.TestCase):
             "hello world",
         )
 
-    def test_specific_text_selection_uses_uia_text_pattern(self):
+    def test_specific_text_selection_uses_verified_range(self):
         window = MagicMock()
         control = MagicMock()
         control.is_visible.return_value = True
         control.is_enabled.return_value = True
         control.element_info.control_type = "Edit"
+        document_range = control.iface_text.DocumentRange
+        document_range.GetText.return_value = "The quick brown fox."
+        window.descendants.return_value = [control]
+        response = ToolResponse.success("selected", {})
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+             patch.object(self.tool, "_select_offsets", return_value=response) as select:
+            result = self.tool.select_text("brown")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["occurrence_count"], 1)
+        self.assertEqual(select.call_args.args[4:7], (10, 15, "brown"))
+
+    def test_selection_verification_rejects_provider_selecting_whole_document(self):
+        control = MagicMock()
+        control.handle = 123
+        control.class_name.return_value = "CustomText"
         text_pattern = MagicMock()
         document_range = MagicMock()
-        document_range.GetText.return_value = "The quick brown fox."
         selected_range = MagicMock()
-        document_range.FindText.return_value = selected_range
-        text_pattern.DocumentRange = document_range
-        control.iface_text = text_pattern
-        window.descendants.return_value = [control]
+        selected_range.GetText.return_value = "brown"
+        document_range.Clone.return_value = selected_range
+        actual_range = MagicMock()
+        actual_range.GetText.return_value = "The quick brown fox."
+        text_pattern.GetSelection.return_value = [actual_range]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
-            result = self.tool.select_text("brown")
+        result = self.tool._select_offsets(
+            control, text_pattern, document_range,
+            "The quick brown fox.", 10, 15, "brown", "Notepad",
+        )
 
-        self.assertTrue(result.success)
-        self.assertEqual(result.data["selected_text"], "brown")
-        self.assertEqual(result.data["method"], "uia_text_pattern")
-        document_range.FindText.assert_called_once_with("brown", False, False)
-        selected_range.Select.assert_called_once()
+        self.assertFalse(result.success)
+        self.assertIn("did not preserve the exact selection", result.message.lower())
 
-    def test_specific_text_selection_reports_first_of_multiple_matches(self):
-        window = MagicMock()
+    def test_selection_verification_accepts_only_exact_provider_selection(self):
         control = MagicMock()
-        control.is_visible.return_value = True
-        control.is_enabled.return_value = True
-        control.element_info.control_type = "Edit"
+        control.handle = 123
+        control.class_name.return_value = "CustomText"
+        text_pattern = MagicMock()
         document_range = MagicMock()
-        document_range.GetText.return_value = "brown fox, brown dog"
         selected_range = MagicMock()
-        document_range.FindText.return_value = selected_range
-        control.iface_text.DocumentRange = document_range
-        window.descendants.return_value = [control]
+        selected_range.GetText.return_value = "brown"
+        document_range.Clone.return_value = selected_range
+        actual_range = MagicMock()
+        actual_range.GetText.return_value = "brown"
+        text_pattern.GetSelection.return_value = [actual_range]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
-            result = self.tool.select_text("brown")
+        result = self.tool._select_offsets(
+            control, text_pattern, document_range,
+            "The quick brown fox.", 10, 15, "brown", "Notepad",
+        )
 
         self.assertTrue(result.success)
-        self.assertEqual(result.data["occurrence_count"], 2)
-        self.assertEqual(result.data["occurrence_index"], 1)
-        self.assertIn("first occurrence", result.message)
+        self.assertTrue(result.data["verified"])
 
     def test_specific_text_selection_reports_missing_text(self):
         window = MagicMock()
@@ -423,7 +470,7 @@ class DesktopCommandTests(unittest.TestCase):
             result = self.tool.select_text("brown")
 
         self.assertFalse(result.success)
-        self.assertIn("does not expose", result.message.lower())
+        self.assertIn("couldn't find an editable text control", result.message.lower())
 
     def test_specific_selection_command_executes_selection_not_search(self):
         with patch.object(self.tool, "select_text", return_value="selection-result") as select_text:
