@@ -388,6 +388,17 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result, "replaced")
         replace.assert_called_once_with("Brown Fox", "NEXUS!")
 
+    def test_exact_replacement_refuses_ambiguous_multiple_matches(self):
+        selected = ToolResponse.success(
+            "selected", {"occurrence_count": 2, "occurrence_index": 1}
+        )
+        with patch.object(self.tool, "select_text", return_value=selected), \\
+             patch.object(self.tool, "type_text") as type_text:
+            result = self.tool.replace_text("same phrase", "replacement")
+        self.assertFalse(result.success)
+        self.assertIn("appears 2 times", result.message)
+        type_text.assert_not_called()
+
     def test_delete_selected_text_uses_delete_key(self):
         self.assertEqual(self.tool._shortcut_for("delete selected text"), "{DELETE}")
         with patch("tools.desktop.sys.platform", "win32"):
