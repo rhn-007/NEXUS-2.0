@@ -485,7 +485,14 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             )
             if switch_match:
                 target = switch_match.group(1).strip()
-                target = re.sub(r"^(?:the\s+)?(?:window|application)\s+", "", target, flags=re.IGNORECASE)
+                target = re.sub(
+                    r"^(?:the\\s+)?(?:window|application)\\s+", "", target,
+                    flags=re.IGNORECASE,
+                )
+                target = re.sub(
+                    r"^(?:the\\s+)?|\\s+(?:window|application)$", "", target,
+                    flags=re.IGNORECASE,
+                ).strip()
                 return self.switch_to_window(target)
 
             selection_target = self._selection_target(query)
