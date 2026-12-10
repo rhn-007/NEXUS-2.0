@@ -139,7 +139,8 @@ class DesktopWorkflowMixin:
                 end_value = ctypes.c_uint()
                 send_message(
                     handle, 0x00B0,
-                    ctypes.byref(start_value), ctypes.byref(end_value),
+                    ctypes.cast(ctypes.byref(start_value), ctypes.c_void_p).value,
+                    ctypes.cast(ctypes.byref(end_value), ctypes.c_void_p).value,
                 )  # EM_GETSEL
                 if start_value.value == start_units and end_value.value == end_units:
                     return ToolResponse.success(
@@ -154,9 +155,9 @@ class DesktopWorkflowMixin:
         # provider that silently selects the entire document must not pass.
         try:
             selected_range = document_range.Clone()
-            selected_range.MoveEndpointByUnit(1, 0, -self._utf16_length(document_text))
-            selected_range.MoveEndpointByUnit(0, 0, start_units)
-            selected_range.MoveEndpointByUnit(1, 0, end_units)
+            selected_range.MoveEndpointByUnit(1, 0, -len(document_text))
+            selected_range.MoveEndpointByUnit(0, 0, start)
+            selected_range.MoveEndpointByUnit(1, 0, end)
             if (selected_range.GetText(-1) or "") != expected:
                 return ToolResponse.failure(
                     f"I located the requested text in {title}, but Windows did not "
