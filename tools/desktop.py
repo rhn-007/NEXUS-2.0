@@ -270,10 +270,17 @@ class DesktopControlTool(BaseTool):
     def _selection_target(cls, query):
         """Extract the exact text requested by a natural-language selection command."""
         raw = str(query or "").strip()
+        descriptor = re.match(
+            r"^(?:please\s+)?(?:select|highlight)\s+"
+            r"(?:(?:the|this)\s+)?"
+            r"(?:word|phrase|text|string|sentence|line|paragraph)\s+",
+            raw,
+            re.IGNORECASE,
+        )
         match = re.match(
             r"^(?:please\s+)?(?:select|highlight)\s+"
             r"(?:(?:the|this)\s+)?"
-            r"(?:(?:word|phrase|text|string)\s+)?"
+            r"(?:(?:word|phrase|text|string|sentence|line|paragraph)\s+)?"
             r"(.+?)\s*[.!?]*$",
             raw,
             re.IGNORECASE | re.DOTALL,
@@ -282,6 +289,15 @@ class DesktopControlTool(BaseTool):
             return None
 
         target = match.group(1).strip()
+        quoted_target = (
+            len(target) >= 2
+            and target[0] == target[-1]
+            and target[0] in ('"', "'")
+        )
+        # Only claim explicit text-selection requests. This prevents ordinary
+        # prompts such as "select a topic for me" from being routed to desktop.
+        if not descriptor and not quoted_target:
+            return None
         if target.startswith(":"):
             target = target[1:].strip()
 
