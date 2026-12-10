@@ -576,4 +576,3 @@ class DesktopWorkflowMixin:
             )
         except Exception as error:
             return ToolResponse.failure(f"I couldn't enter the Save As path: {error}")
-\n
