@@ -452,13 +452,22 @@ class DesktopCommandTests(unittest.TestCase):
         actual_range.GetText.return_value = "The quick brown fox."
         text_pattern.GetSelection.return_value = [actual_range]
 
-        result = self.tool._select_offsets(
-            control, text_pattern, document_range,
-            "The quick brown fox.", 10, 15, "brown", "Notepad",
-        )
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.__path__ = []
+        with patch.dict(sys.modules, {
+            "pywinauto": pywinauto,
+            "pywinauto.keyboard": keyboard,
+        }):
+            result = self.tool._select_offsets(
+                control, text_pattern, document_range,
+                "The quick brown fox.", 10, 15, "brown", "Notepad",
+            )
 
         self.assertFalse(result.success)
         self.assertIn("did not preserve the exact selection", result.message.lower())
+        keyboard.send_keys.assert_called_once_with("{RIGHT}")
 
     def test_selection_verification_accepts_only_exact_provider_selection(self):
         control = MagicMock()
