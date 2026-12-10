@@ -294,16 +294,16 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         control.element_info.control_type = "Edit"
         document_text = (
-            "First line.\\r\\nSecond line.\\r\\nThird line."
-            "\\r\\n\\r\\nSecond paragraph."
+            "First line.\r\nSecond line.\r\nThird line."
+            "\r\n\r\nSecond paragraph."
         )
         control.iface_text.DocumentRange.GetText.return_value = document_text
         window.descendants.return_value = [control]
         response = ToolResponse.success("selected", {})
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
              patch.object(self.tool, "_select_offsets", return_value=response) as select:
             result = self.tool.select_paragraph(0)
 
@@ -311,8 +311,8 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertEqual(result.data["paragraph_index"], 1)
         self.assertEqual(result.data["paragraph_count"], 2)
         args = select.call_args.args
-        self.assertEqual(args[4:7], (0, len("First line.\\r\\nSecond line.\\r\\nThird line."),
-                                     "First line.\\r\\nSecond line.\\r\\nThird line."))
+        self.assertEqual(args[4:7], (0, len("First line.\r\nSecond line.\r\nThird line."),
+                                     "First line.\r\nSecond line.\r\nThird line."))
 
     def test_paragraph_selection_rejects_out_of_range_index(self):
         window = MagicMock()
@@ -353,7 +353,7 @@ class DesktopCommandTests(unittest.TestCase):
             "Press the key Enter",
             "Move the cursor to the end of the document",
             "Switch to the Notepad window",
-            "Open the document C:\\docs\\report.txt",
+            "Open the document C:\\docs\report.txt",
             "Save the document as C:\\docs\\copy.txt",
         )
         with patch("tools.desktop.sys.platform", "win32"):
@@ -390,9 +390,9 @@ class DesktopCommandTests(unittest.TestCase):
         window.descendants.return_value = [control]
         response = ToolResponse.success("selected", {})
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
              patch.object(self.tool, "_select_offsets", return_value=response) as select:
             result = self.tool.select_text("brown")
 
