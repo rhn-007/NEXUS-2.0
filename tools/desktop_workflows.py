@@ -34,14 +34,14 @@ class DesktopWorkflowMixin:
         text = cls._clean(query)
         alternatives = "|".join(sorted(cls.ORDINALS, key=len, reverse=True))
         match = re.fullmatch(
-            rf"(?:please\\s+)?(?:select|highlight)\\s+"
-            rf"(?:(?:the|this)\\s+)?({alternatives}|\\d+)\\s+{item_name}",
+            rf"(?:please\s+)?(?:select|highlight)\s+"
+            rf"(?:(?:the|this)\s+)?({alternatives}|\d+)\s+{item_name}",
             text,
         )
         if not match:
             match = re.fullmatch(
-                rf"(?:please\\s+)?(?:select|highlight)\\s+"
-                rf"{item_name}\\s+({alternatives}|\\d+)",
+                rf"(?:please\s+)?(?:select|highlight)\s+"
+                rf"{item_name}\s+({alternatives}|\d+)",
                 text,
             )
         if not match:
@@ -130,6 +130,9 @@ class DesktopWorkflowMixin:
             if handle and ("edit" in class_name or "richedit" in class_name):
                 user32 = ctypes.windll.user32
                 send_message = user32.SendMessageW
+                send_message.argtypes = [
+                    ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
+                ]
                 send_message.restype = ctypes.c_ssize_t
                 send_message(handle, 0x00B1, start_units, end_units)  # EM_SETSEL
                 start_value = ctypes.c_uint()
@@ -239,7 +242,7 @@ class DesktopWorkflowMixin:
         def locate(document):
             paragraphs = []
             for match in re.finditer(
-                r"(?P<body>.*?)(?:\\r?\\n[ \\t]*\\r?\\n|\\Z)",
+                r"(?P<body>.*?)(?:\r?\n[ \t]*\r?\n|\Z)",
                 document, re.DOTALL,
             ):
                 body = match.group("body")
@@ -271,7 +274,7 @@ class DesktopWorkflowMixin:
             if index >= len(lines):
                 return None
             start = sum(len(line) for line in lines[:index])
-            value = lines[index].rstrip("\\r\\n")
+            value = lines[index].rstrip("\r\n")
             if not value:
                 return None
             return start, start + len(value), value, {
@@ -281,7 +284,7 @@ class DesktopWorkflowMixin:
         return self._select_document_text(locate, "the requested line")
 
     def press_key(self, requested):
-        key = re.sub(r"\\s+", " ", str(requested or "").strip().casefold())
+        key = re.sub(r"\s+", " ", str(requested or "").strip().casefold())
         if key not in self.SAFE_KEYS:
             return ToolResponse.failure(
                 "That key isn't in the supported safe-key list. Use a named key "
@@ -363,6 +366,4 @@ class DesktopWorkflowMixin:
             )
         except Exception as error:
             return ToolResponse.failure(f"I couldn't enter the Save As path: {error}")
-
-    def confirm_pending_click(self):
-        return super().confirm_pending_click()
+\n
