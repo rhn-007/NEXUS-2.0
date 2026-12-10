@@ -332,6 +332,53 @@ class DesktopWorkflowMixin:
         except Exception as error:
             return ToolResponse.failure(f"I couldn't enter the file path: {error}")
 
+    def switch_to_window(self, requested_title):
+        """Switch to one uniquely identified visible application window."""
+        target = str(requested_title or "").strip().casefold()
+        if not target:
+            return ToolResponse.failure("Tell me which application window to switch to.")
+        try:
+            desktop = self._desktop("uia")
+            matches = []
+            for candidate in desktop.windows():
+                try:
+                    title = str(candidate.window_text() or "").strip()
+                    if title and target in title.casefold() and candidate.is_visible():
+                        matches.append((candidate, title))
+                except Exception:
+                    continue
+            if not matches:
+                return ToolResponse.failure(
+                    f"I couldn't find an open window matching '{requested_title}'."
+                )
+            if len(matches) != 1:
+                titles = ", ".join(title for _, title in matches[:5])
+                return ToolResponse.failure(
+                    f"More than one open window matches '{requested_title}': {titles}. "
+                    "Please specify a more distinctive window title."
+                )
+            window, title = matches[0]
+            window.set_focus()
+            time.sleep(0.1)
+            handle = int(window.handle)
+            if self._foreground_window_handle() != handle:
+                return ToolResponse.failure(
+                    f"I found {title}, but Windows did not give it focus."
+                )
+            _, process_id = self._native_foreground_details(handle)
+            info = {"handle": handle, "title": title, "process_id": process_id}
+            self._last_window_info = info
+            with self._window_lock:
+                self._last_external_window = dict(info)
+            return ToolResponse.success(
+                f"I switched to {title}.",
+                {"window_title": title, "process_id": process_id, "verified": True},
+            )
+        except Exception as error:
+            return ToolResponse.failure(
+                f"I couldn't switch to '{requested_title}': {error}"
+            )
+
     def save_document_as(self, file_path):
         from pathlib import Path
         path = Path(str(file_path).strip().strip('"')).expanduser()
