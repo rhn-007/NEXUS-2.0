@@ -32,6 +32,10 @@ class DesktopWorkflowMixin:
         "page down": "{PGDN}", "insert": "{INSERT}",
     }
 
+    @staticmethod
+    def _clean(query):
+        return re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+
     @classmethod
     def _indexed_selection(cls, query, item_name):
         text = cls._clean(query)
