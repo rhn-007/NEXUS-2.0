@@ -326,8 +326,8 @@ class DesktopCommandTests(unittest.TestCase):
         control.iface_text.DocumentRange.GetText.return_value = "Only paragraph."
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.select_paragraph(1)
 
