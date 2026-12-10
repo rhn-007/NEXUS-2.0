@@ -73,7 +73,15 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_typing_and_shortcuts_are_recognized(self):
         with patch("tools.desktop.sys.platform", "win32"):
-            self.assertTrue(self.tool.can_handle("type Hello, world!"))
+            for command in (
+                "type Hello, world!",
+                "Insert the text — this was added by NEXUS.",
+                "Insert this text: Hello NEXUS",
+                "Enter the following text: Testing 123",
+                "Insert text: Preserve Case!",
+            ):
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
             self.assertTrue(self.tool.can_handle("select all"))
             self.assertTrue(self.tool.can_handle("save document"))
 
@@ -379,10 +387,19 @@ class DesktopCommandTests(unittest.TestCase):
         switch.assert_called_once_with("Notepad")
 
     def test_insert_text_preserves_original_case(self):
-        with patch.object(self.tool, "type_text", return_value="typed") as type_text:
-            result = self.tool._execute_action("Insert text Hello NEXUS!")
-        self.assertEqual(result, "typed")
-        type_text.assert_called_once_with("Hello NEXUS!")
+        cases = (
+            ("Insert text Hello NEXUS!", "Hello NEXUS!"),
+            ("Insert the text — this was added by NEXUS.", "this was added by NEXUS."),
+            ("Insert this text: Keep ALL Case!", "Keep ALL Case!"),
+            ("Enter the following text: Line one\\nLine two", "Line one\\nLine two"),
+            ("Type Hello, world!", "Hello, world!"),
+        )
+        for command, expected in cases:
+            with self.subTest(command=command):
+                with patch.object(self.tool, "type_text", return_value="typed") as type_text:
+                    result = self.tool._execute_action(command)
+                self.assertEqual(result, "typed")
+                type_text.assert_called_once_with(expected)
 
     def test_exact_quoted_replacement_is_routed_and_preserves_values(self):
         command = 'Replace the phrase "Brown Fox" with NEXUS!'
