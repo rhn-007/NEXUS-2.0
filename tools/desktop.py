@@ -322,17 +322,17 @@ class DesktopControlTool(BaseTool):
         """Return a zero-based paragraph index for explicit ordinal selection requests."""
         text = cls._clean(query)
         match = re.fullmatch(
-            r"(?:please\\s+)?(?:select|highlight)\\s+"
-            r"(?:(?:the|this)\\s+)?"
-            r"(?:(first|second|third|fourth|fifth|last)|paragraph\\s+(\\d+))"
-            r"\\s+paragraph",
+            r"(?:please\s+)?(?:select|highlight)\s+"
+            r"(?:(?:the|this)\s+)?"
+            r"(?:(first|second|third|fourth|fifth|last)|paragraph\s+(\d+))"
+            r"\s+paragraph",
             text,
         )
         if not match:
             # Also accept the natural order: "select paragraph 2".
             match = re.fullmatch(
-                r"(?:please\\s+)?(?:select|highlight)\\s+"
-                r"paragraph\\s+(\\d+|first|second|third|fourth|fifth|last)",
+                r"(?:please\s+)?(?:select|highlight)\s+"
+                r"paragraph\s+(\d+|first|second|third|fourth|fifth|last)",
                 text,
             )
             if not match:
@@ -1014,7 +1014,7 @@ class DesktopControlTool(BaseTool):
                 document_text = document_range.GetText(-1) or ""
                 paragraphs = [
                     part.strip()
-                    for part in re.split(r"\\r?\\n[ \\t]*\\r?\\n", document_text)
+                    for part in re.split(r"\r?\n[ \t]*\r?\n", document_text)
                     if part.strip()
                 ]
                 if not paragraphs:
