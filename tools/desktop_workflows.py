@@ -132,6 +132,31 @@ class DesktopWorkflowMixin:
             )
         return best[0], best[0][4], None
 
+    @staticmethod
+    def _selected_texts(text_pattern):
+        """Read selected UIA ranges from both COM arrays and Python sequences.
+
+        UIA returns IUIAutomationTextRangeArray, which exposes Length and
+        GetElement(index); it is not necessarily iterable in pywinauto.
+        """
+        ranges = text_pattern.GetSelection()
+        if ranges is None:
+            return []
+        try:
+            count = int(ranges.Length)
+            get_element = ranges.GetElement
+            selected = [get_element(index) for index in range(count)]
+        except (AttributeError, TypeError, ValueError):
+            # Keep compatibility with test doubles and providers that expose
+            # a normal Python sequence instead of a COM range array.
+            try:
+                selected = list(ranges)
+            except TypeError as error:
+                raise TypeError(
+                    "Windows returned an unsupported UI Automation selection array."
+                ) from error
+        return [item.GetText(-1) or "" for item in selected]
+
     def _select_offsets(self, control, text_pattern, document_range,
                         document_text, start, end, expected, title):
         """Select exact UTF-16 offsets and verify the actual selected range."""
@@ -160,10 +185,7 @@ class DesktopWorkflowMixin:
                     ctypes.cast(ctypes.byref(end_value), ctypes.c_void_p).value,
                 )  # EM_GETSEL
                 if start_value.value == start_units and end_value.value == end_units:
-                    actual_ranges = text_pattern.GetSelection()
-                    actual_texts = [
-                        item.GetText(-1) or "" for item in (actual_ranges or [])
-                    ]
+                    actual_texts = self._selected_texts(text_pattern)
                     if len(actual_texts) == 1 and actual_texts[0] == expected:
                         return ToolResponse.success(
                             f"I selected the requested text in {title}.",
@@ -190,10 +212,7 @@ class DesktopWorkflowMixin:
                     "create an exact selection. I did not report it as selected."
                 )
             selected_range.Select()
-            actual_ranges = text_pattern.GetSelection()
-            actual_texts = [
-                item.GetText(-1) or "" for item in (actual_ranges or [])
-            ]
+            actual_texts = self._selected_texts(text_pattern)
             if len(actual_texts) != 1 or actual_texts[0] != expected:
                 # Collapse the unexpected selection to avoid leaving a whole
                 # document highlighted after a faulty provider response.
