@@ -265,7 +265,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             re.DOTALL,
         ):
             return True
-        if re.match(r"^(?:type|enter text|insert text)\s+.+$", text, re.DOTALL):
+        if self._text_insertion_payload(query) is not None:
             return True
         if re.match(
             r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+(["']).+?\1\s+with\s+.+$""",
@@ -352,6 +352,23 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         }:
             return None
         return target or None
+
+    @staticmethod
+    def _text_insertion_payload(query):
+        """Extract text from explicit type/insert commands without losing formatting."""
+        raw = str(query or "").strip()
+        patterns = (
+            r"^(?:please\s+)?type\s+(.+)$",
+            r"^(?:please\s+)?(?:enter|insert)\s+(?:(?:the|this|following)\s+)?"
+            r"(?:text|content)\s*(?:[:\-–—]\s*|\s+)(.+)$",
+            r"^(?:please\s+)?(?:enter|insert)\s*[:\-–—]\s*(.+)$",
+        )
+        for pattern in patterns:
+            match = re.match(pattern, raw, re.IGNORECASE | re.DOTALL)
+            if match:
+                payload = match.group(1).strip()
+                return payload or None
+        return None
 
     @classmethod
     def _paragraph_selection_index(cls, query):
@@ -539,17 +556,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if replacement:
                 return self.type_text(replacement.group(1).strip())
 
-            match = re.match(r"^(?:type|enter text|insert text)\s+(.+)$", text, re.DOTALL)
-            if match:
-                # Preserve the original casing and punctuation of the payload.
-                raw = str(query).strip()
-                payload = re.sub(
-                    r"^(?:type|enter text|insert text)\s+",
-                    "",
-                    raw,
-                    count=1,
-                    flags=re.IGNORECASE,
-                )
+            payload = self._text_insertion_payload(query)
+            if payload is not None:
                 return self.type_text(payload)
 
             match = re.match(r"^(?:click|press button)\s+(.+)$", text)
