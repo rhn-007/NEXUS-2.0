@@ -234,6 +234,117 @@ class DesktopCommandTests(unittest.TestCase):
         keyboard.send_keys.assert_called_once_with("^v")
         restore.assert_called_once_with("previous clipboard")
 
+    def test_specific_text_selection_commands_are_routed_to_desktop(self):
+        commands = (
+            "Select the word brown",
+            "Select word brown",
+            "Highlight the word brown",
+            "Select the phrase hello world",
+            'Select the text "hello world"',
+            "Please highlight this string: NEXUS Ready",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+
+    def test_selection_target_extraction_preserves_case_and_quotes(self):
+        cases = {
+            "Select the word brown": "brown",
+            "Select word Brown": "Brown",
+            "Highlight the phrase Hello World": "Hello World",
+            'Select the text "hello, World!"': "hello, World!",
+            "Please highlight this string: NEXUS Ready.": "NEXUS Ready",
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(self.tool._selection_target(command), expected)
+
+    def test_selection_target_does_not_claim_select_all(self):
+        self.assertIsNone(self.tool._selection_target("Select all text"))
+
+    def test_specific_text_selection_uses_uia_text_pattern(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        text_pattern = MagicMock()
+        document_range = MagicMock()
+        document_range.GetText.return_value = "The quick brown fox."
+        selected_range = MagicMock()
+        document_range.FindText.return_value = selected_range
+        text_pattern.DocumentRange = document_range
+        control.iface_text = text_pattern
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_text("brown")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["selected_text"], "brown")
+        self.assertEqual(result.data["method"], "uia_text_pattern")
+        document_range.FindText.assert_called_once_with("brown", False, False)
+        selected_range.Select.assert_called_once()
+
+    def test_specific_text_selection_reports_first_of_multiple_matches(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        document_range = MagicMock()
+        document_range.GetText.return_value = "brown fox, brown dog"
+        selected_range = MagicMock()
+        document_range.FindText.return_value = selected_range
+        control.iface_text.DocumentRange = document_range
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_text("brown")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["occurrence_count"], 2)
+        self.assertEqual(result.data["occurrence_index"], 1)
+        self.assertIn("first occurrence", result.message)
+
+    def test_specific_text_selection_reports_missing_text(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        control.iface_text.DocumentRange.GetText.return_value = "The quick fox."
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_text("brown")
+
+        self.assertFalse(result.success)
+        self.assertIn("couldn't find the exact text", result.message.lower())
+
+    def test_specific_text_selection_reports_unsupported_text_pattern(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        control.element_info.control_type = "Edit"
+        del control.iface_text
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), patch.object(self.tool, "_window_title", return_value="Notepad"), patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.select_text("brown")
+
+        self.assertFalse(result.success)
+        self.assertIn("does not expose", result.message.lower())
+
+    def test_specific_selection_command_executes_selection_not_search(self):
+        with patch.object(self.tool, "select_text", return_value="selection-result") as select_text:
+            result = self.tool._execute_action("Select the word Brown")
+
+        self.assertEqual(result, "selection-result")
+        select_text.assert_called_once_with("Brown")
+
     def test_natural_editing_phrases_resolve_to_shortcuts(self):
         cases = {
             "Save the document": "^s",
