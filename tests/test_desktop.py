@@ -361,6 +361,11 @@ class DesktopCommandTests(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertTrue(self.tool.can_handle(command), command)
 
+    def test_direct_document_paths_are_routed(self):
+        with patch("tools.desktop.sys.platform", "win32"):
+            self.assertTrue(self.tool.can_handle("Open C:\\docs\\report.txt"))
+            self.assertTrue(self.tool.can_handle("Save as C:\\docs\\copy.txt"))
+
     def test_execute_routes_line_selection_to_line_selector(self):
         with patch.object(self.tool, "select_line", return_value="line-result") as select:
             result = self.tool._execute_action("Select the second line")
