@@ -393,6 +393,17 @@ class DesktopWorkflowMixin:
             time.sleep(0.1)
         return False
 
+    def replace_text(self, target, replacement):
+        """Replace the first exact occurrence, only after selecting it successfully."""
+        if not target:
+            return ToolResponse.failure("Tell me which exact text to replace.")
+        if replacement is None or replacement == "":
+            return ToolResponse.failure("Tell me the replacement text.")
+        selected = self.select_text(target)
+        if not selected.success:
+            return selected
+        return self.type_text(replacement)
+
     def open_document(self, file_path):
         from pathlib import Path
         path = Path(str(file_path).strip().strip('"')).expanduser()
