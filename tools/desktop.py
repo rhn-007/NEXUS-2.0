@@ -362,17 +362,23 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         """Extract text from explicit type/insert commands without losing formatting."""
         raw = str(query or "").strip()
         patterns = (
+            # Composite editing instructions retain the line break in the payload.
+            (r"^(?:please\s+)?(?:insert|start|begin)\s+(?:a\s+)?new\s+line\s+"
+             r"(?:and\s+)?(?:type|write|enter|insert)\s+(.+)$", "\r\n"),
+            (r"^(?:please\s+)?(?:add|write|type|insert)\s+(.+?)\s+"
+             r"(?:on|onto)\s+(?:the\s+)?next\s+line$", "\r\n"),
             r"^(?:please\s+)?type\s+(.+)$",
             r"^(?:please\s+)?(?:enter|insert)\s+(?:(?:the|this|following)\s+){0,2}"
             r"(?:text|content)\s*(?:[:\-–—]\s*|\s+)(.+)$",
             r"^(?:please\s+)?(?:enter|insert)\s*[:\-–—]\s*(.+)$",
         )
-        for pattern in patterns:
+        for item in patterns:
+            pattern, prefix = item if isinstance(item, tuple) else (item, "")
             match = re.match(pattern, raw, re.IGNORECASE | re.DOTALL)
             if match:
                 payload = match.group(1).strip()
-                return payload or None
-        return None
+                return (prefix + payload) if payload else None
+
 
     @staticmethod
     def _current_line_deletion(query):
