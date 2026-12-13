@@ -267,7 +267,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             return True
         if self._text_insertion_payload(query) is not None:
             return True
-        if self._current_word_deletion(query):
+        if self._current_word_deletion(query) or self._current_line_deletion(query):
             return True
         if self._deletion_target(query) is not None:
             return True
@@ -373,6 +373,16 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 payload = match.group(1).strip()
                 return payload or None
         return None
+
+    @staticmethod
+    def _current_line_deletion(query):
+        """Recognize requests to delete the line containing the caret."""
+        text = re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+        return bool(re.fullmatch(
+            r"(?:please )?(?:delete|remove) "
+            r"(?:(?:the )?current line|(?:the )?line (?:at|under) (?:the )?cursor)",
+            text,
+        ))
 
     @staticmethod
     def _current_word_deletion(query):
@@ -565,6 +575,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
 
             if self._current_word_deletion(query):
                 return self.delete_current_word()
+
+            if self._current_line_deletion(query):
+                return self.delete_current_line()
 
             deletion_target = self._deletion_target(query)
             if deletion_target:
@@ -1073,6 +1086,53 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 logger.debug("Clipboard copy verification attempt failed.", exc_info=True)
             time.sleep(0.05)
         return None
+
+    def delete_current_line(self):
+        """Delete the text on the caret's current line after verifying selection."""
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
+
+        candidate, _document_text, failure = self._text_control(window, title)
+        if failure:
+            return failure
+
+        try:
+            from pywinauto.keyboard import send_keys
+
+            _priority, _control, text_pattern, _document_range, _text = candidate
+            # Select from the start to the end of the current line. The UIA
+            # selection is read back before any destructive key is sent.
+            send_keys("{HOME}")
+            send_keys("+{END}")
+            time.sleep(0.1)
+            selected = self._selected_texts(text_pattern)
+            selected_text = selected[0] if len(selected) == 1 else ""
+            if not selected_text or "\\r" in selected_text or "\\n" in selected_text:
+                send_keys("{RIGHT}")
+                return ToolResponse.failure(
+                    f"I couldn't verify the current line in {title}; "
+                    "I left the document unchanged."
+                )
+
+            send_keys("{DELETE}")
+            # At the start of the now-empty line, remove its line break when
+            # one exists. At the final line there is no following character.
+            send_keys("{DELETE}")
+            return ToolResponse.success(
+                f"I deleted the current line in {title}.",
+                {"window_title": title, "deleted_text": selected_text, "verified": True},
+            )
+        except Exception as error:
+            logger.exception("Could not delete the current line")
+            return ToolResponse.failure(
+                f"I couldn't safely delete the current line in {title}: {error}"
+            )
 
     def delete_current_word(self):
         """Delete the single word selected relative to the current caret."""
