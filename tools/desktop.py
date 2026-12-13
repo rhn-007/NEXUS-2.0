@@ -377,7 +377,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     @staticmethod
     def _current_word_deletion(query):
         """Recognize requests to delete the word at the insertion cursor."""
-        text = re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+        text = re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
         return bool(re.fullmatch(
             r"(?:please )?(?:delete|remove) "
             r"(?:(?:the )?current word|(?:the )?word under (?:the )?cursor|"
@@ -1098,13 +1098,13 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             send_keys("^+{RIGHT}")
             time.sleep(0.1)
 
-            _control, text_pattern, _document_range, _text = candidate
+            _priority, _control, text_pattern, _document_range, _text = candidate
             selected = self._selected_texts(text_pattern)
             selected_text = selected[0] if len(selected) == 1 else ""
             word = selected_text.strip()
             if (
                 not word
-                or not re.fullmatch(r"[\\w]+(?:['’\\-][\\w]+)*", word, re.UNICODE)
+                or not re.fullmatch(r"[\w]+(?:['’\-][\w]+)*", word, re.UNICODE)
             ):
                 send_keys("{RIGHT}")
                 return ToolResponse.failure(
