@@ -671,12 +671,12 @@ class DesktopCommandTests(unittest.TestCase):
         keyboard = types.ModuleType("pywinauto.keyboard")
         keyboard.send_keys = MagicMock()
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
-             patch.object(self.tool, "_text_control", return_value=(candidate, "alpha testing omega", None)), \\
-             patch.object(self.tool, "_selected_texts", return_value=["testing "]), \\
-             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_text_control", return_value=(candidate, "alpha testing omega", None)), \
+             patch.object(self.tool, "_selected_texts", return_value=["testing "]), \
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \
              patch("tools.desktop.time.sleep"):
             result = self.tool._execute_action("Delete the current word")
 
@@ -695,12 +695,12 @@ class DesktopCommandTests(unittest.TestCase):
         keyboard = types.ModuleType("pywinauto.keyboard")
         keyboard.send_keys = MagicMock()
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
-             patch.object(self.tool, "_text_control", return_value=(candidate, "alpha beta", None)), \\
-             patch.object(self.tool, "_selected_texts", return_value=["beta gamma"]), \\
-             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_text_control", return_value=(candidate, "alpha beta", None)), \
+             patch.object(self.tool, "_selected_texts", return_value=["beta gamma"]), \
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \
              patch("tools.desktop.time.sleep"):
             result = self.tool._execute_action("Delete the current word")
 
