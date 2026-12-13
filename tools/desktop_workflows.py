@@ -355,24 +355,64 @@ class DesktopWorkflowMixin:
         return self.type_text(replacement)
 
     def _wait_for_file_dialog(self, action, timeout=3.0):
-        """Wait for a foreground common file dialog before sending a path."""
+        """Find the active Windows file dialog, including owned/modal dialogs.
+
+        UIA's top-level window enumeration can omit an owned common dialog or
+        expose its focused child rather than the dialog wrapper. Resolve the
+        foreground HWND directly first, then inspect its root owner before
+        falling back to enumerating visible top-level windows.
+        """
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            candidates = []
             try:
-                for candidate in self._desktop("uia").windows():
+                foreground = int(self._foreground_window_handle() or 0)
+                if foreground:
+                    root = foreground
                     try:
-                        if not candidate.is_visible():
-                            continue
+                        user32 = ctypes.windll.user32
+                        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+                        user32.GetAncestor.restype = ctypes.c_void_p
+                        root = int(user32.GetAncestor(foreground, 2) or foreground)
+                    except Exception:
+                        pass
+                    for handle in dict.fromkeys((foreground, root)):
+                        for backend in ("uia", "win32"):
+                            try:
+                                wrapper = self._desktop(backend).window(handle=handle).wrapper_object()
+                                if wrapper.is_visible():
+                                    candidates.append(wrapper)
+                                    break
+                            except Exception:
+                                continue
+                try:
+                    candidates.extend(self._desktop("uia").windows())
+                except Exception:
+                    pass
+
+                seen = set()
+                for candidate in candidates:
+                    try:
                         handle = int(candidate.handle)
-                        if self._foreground_window_handle() != handle:
+                        if handle in seen or not candidate.is_visible():
                             continue
+                        seen.add(handle)
+                        foreground = int(self._foreground_window_handle() or 0)
+                        root = foreground
+                        try:
+                            root = int(user32.GetAncestor(foreground, 2) or foreground)
+                        except Exception:
+                            pass
+                        if handle not in (foreground, root):
+                            continue
+
                         class_name = str(candidate.class_name() or "")
                         title = str(candidate.window_text() or "").strip().casefold()
                         title_matches = (
                             title == action
                             or title.startswith(action + " ")
                             or title.endswith(" - " + action)
-                            or title.endswith(" as")
+                            or (action == "save" and "save" in title)
                         )
                         if class_name == "#32770" or title_matches:
                             edits = candidate.descendants(control_type="Edit")
