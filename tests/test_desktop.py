@@ -426,6 +426,14 @@ class DesktopCommandTests(unittest.TestCase):
                 self.assertEqual(result, "typed")
                 type_text.assert_called_once_with(expected)
 
+    def test_composite_line_insertion_executes_as_newline_plus_payload(self):
+        with patch.object(self.tool, "type_text", return_value="typed") as type_text:
+            result = self.tool._execute_action(
+                "Insert a new line and type NEXUS insertion test"
+            )
+        self.assertEqual(result, "typed")
+        type_text.assert_called_once_with("\\r\\nNEXUS insertion test")
+
     def test_exact_quoted_replacement_is_routed_and_preserves_values(self):
         command = 'Replace the phrase "Brown Fox" with NEXUS!'
         with patch("tools.desktop.sys.platform", "win32"):
