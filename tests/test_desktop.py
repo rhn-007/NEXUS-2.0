@@ -667,7 +667,7 @@ class DesktopCommandTests(unittest.TestCase):
     def test_named_text_deletion_selects_exact_target_before_deleting(self):
         selection = ToolResponse.success("Selected exact text.")
         deletion = ToolResponse.success("Deleted selected text.")
-        with patch.object(self.tool, "select_text", return_value=selection) as select, \\
+        with patch.object(self.tool, "select_text", return_value=selection) as select, \
              patch.object(self.tool, "send_shortcut", return_value=deletion) as delete:
             result = self.tool._execute_action("Delete the word testing")
 
@@ -677,7 +677,7 @@ class DesktopCommandTests(unittest.TestCase):
 
     def test_named_text_deletion_stops_when_exact_selection_fails(self):
         failure = ToolResponse.failure("I couldn't find the exact text.")
-        with patch.object(self.tool, "select_text", return_value=failure) as select, \\
+        with patch.object(self.tool, "select_text", return_value=failure) as select, \
              patch.object(self.tool, "send_shortcut") as delete:
             result = self.tool._execute_action("Delete the word missing")
 
