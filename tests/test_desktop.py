@@ -651,6 +651,40 @@ class DesktopCommandTests(unittest.TestCase):
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
 
+    def test_named_text_deletion_commands_are_routed_to_desktop(self):
+        commands = (
+            "Delete the word testing",
+            "Please delete word testing.",
+            "Remove the word 'testing'",
+            "Delete the phrase quick brown fox",
+            "Remove this text: obsolete heading",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+
+    def test_named_text_deletion_selects_exact_target_before_deleting(self):
+        selection = ToolResponse.success("Selected exact text.")
+        deletion = ToolResponse.success("Deleted selected text.")
+        with patch.object(self.tool, "select_text", return_value=selection) as select, \\
+             patch.object(self.tool, "send_shortcut", return_value=deletion) as delete:
+            result = self.tool._execute_action("Delete the word testing")
+
+        self.assertIs(result, deletion)
+        select.assert_called_once_with("testing")
+        delete.assert_called_once_with("{DELETE}", "delete testing")
+
+    def test_named_text_deletion_stops_when_exact_selection_fails(self):
+        failure = ToolResponse.failure("I couldn't find the exact text.")
+        with patch.object(self.tool, "select_text", return_value=failure) as select, \\
+             patch.object(self.tool, "send_shortcut") as delete:
+            result = self.tool._execute_action("Delete the word missing")
+
+        self.assertIs(result, failure)
+        select.assert_called_once_with("missing")
+        delete.assert_not_called()
+
     def test_natural_replacement_commands_are_routed_to_desktop(self):
         commands = (
             "replace the selected text with hello from NEXUS",
