@@ -377,7 +377,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     @staticmethod
     def _current_line_deletion(query):
         """Recognize requests to delete the line containing the caret."""
-        text = re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+        text = re.sub(r"\s+", " ", str(query or "").strip().lower()).strip(" .!?")
         return bool(re.fullmatch(
             r"(?:please )?(?:delete|remove) "
             r"(?:(?:the )?current line|(?:the )?line (?:at|under) (?:the )?cursor)",
@@ -1113,7 +1113,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             time.sleep(0.1)
             selected = self._selected_texts(text_pattern)
             selected_text = selected[0] if len(selected) == 1 else ""
-            if not selected_text or "\\r" in selected_text or "\\n" in selected_text:
+            if not selected_text or "\r" in selected_text or "\n" in selected_text:
                 send_keys("{RIGHT}")
                 return ToolResponse.failure(
                     f"I couldn't verify the current line in {title}; "
