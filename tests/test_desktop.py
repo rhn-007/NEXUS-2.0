@@ -432,7 +432,7 @@ class DesktopCommandTests(unittest.TestCase):
                 "Insert a new line and type NEXUS insertion test"
             )
         self.assertEqual(result, "typed")
-        type_text.assert_called_once_with("\\r\\nNEXUS insertion test")
+        type_text.assert_called_once_with("\r\nNEXUS insertion test")
 
     def test_exact_quoted_replacement_is_routed_and_preserves_values(self):
         command = 'Replace the phrase "Brown Fox" with NEXUS!'
