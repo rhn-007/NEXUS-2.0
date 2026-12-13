@@ -267,6 +267,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             return True
         if self._text_insertion_payload(query) is not None:
             return True
+        if self._deletion_target(query) is not None:
+            return True
         if re.match(
             r"""^(?:please\s+)?replace\s+(?:the\s+)?(?:text|phrase|word)\s+(["']).+?\1\s+with\s+.+$""",
             str(query or "").strip(), re.IGNORECASE | re.DOTALL,
@@ -369,6 +371,23 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 payload = match.group(1).strip()
                 return payload or None
         return None
+
+    @staticmethod
+    def _deletion_target(query):
+        """Extract an explicitly named word, phrase, or text span to delete."""
+        raw = str(query or "").strip()
+        match = re.match(
+            r"^(?:please\\s+)?(?:delete|remove)\\s+(?:(?:the|this)\\s+)?"
+            r"(?:word|phrase|text)\\s+(?:(?:called|named)\\s+)?(.+?)\\s*[.!?]*$",
+            raw,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if not match:
+            return None
+        target = match.group(1).strip()
+        if len(target) >= 2 and target[0] == target[-1] and target[0] in ('"', "'"):
+            target = target[1:-1]
+        return target or None
 
     @classmethod
     def _paragraph_selection_index(cls, query):
@@ -529,6 +548,13 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     flags=re.IGNORECASE,
                 ).strip()
                 return self.switch_to_window(target)
+
+            deletion_target = self._deletion_target(query)
+            if deletion_target:
+                selection = self.select_text(deletion_target)
+                if not getattr(selection, "success", False):
+                    return selection
+                return self.send_shortcut("{DELETE}", f"delete {deletion_target}")
 
             selection_target = self._selection_target(query)
             if selection_target:
