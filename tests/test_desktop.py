@@ -392,12 +392,24 @@ class DesktopCommandTests(unittest.TestCase):
             ("Insert the text — this was added by NEXUS.", "this was added by NEXUS."),
             ("Insert this text: Keep ALL Case!", "Keep ALL Case!"),
             ("Enter following text: Another test", "Another test"),
+            ("Insert a new line and type NEXUS insertion test", "\r\nNEXUS insertion test"),
+            ("Start a new line and write Hello there", "\r\nHello there"),
+            ("Add NEXUS status on the next line", "\r\nNEXUS status"),
         )
         for command, expected in cases:
             with self.subTest(command=command):
-                self.assertEqual(
-                    self.tool._text_insertion_payload(command), expected
-                )
+                self.assertEqual(self.tool._text_insertion_payload(command), expected)
+
+    def test_composite_line_insertion_is_routed_to_desktop(self):
+        commands = (
+            "Insert a new line and type NEXUS insertion test",
+            "Start a new line and write Hello there",
+            "Add NEXUS status on the next line",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
 
     def test_insert_text_preserves_original_case(self):
         cases = (
