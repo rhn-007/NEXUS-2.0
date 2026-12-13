@@ -267,6 +267,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             return True
         if self._text_insertion_payload(query) is not None:
             return True
+        if self._current_word_deletion(query):
+            return True
         if self._deletion_target(query) is not None:
             return True
         if re.match(
@@ -371,6 +373,17 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 payload = match.group(1).strip()
                 return payload or None
         return None
+
+    @staticmethod
+    def _current_word_deletion(query):
+        """Recognize requests to delete the word at the insertion cursor."""
+        text = re.sub(r"\\s+", " ", str(query or "").strip().lower()).strip(" .!?")
+        return bool(re.fullmatch(
+            r"(?:please )?(?:delete|remove) "
+            r"(?:(?:the )?current word|(?:the )?word under (?:the )?cursor|"
+            r"(?:the )?word at (?:the )?cursor)",
+            text,
+        ))
 
     @staticmethod
     def _deletion_target(query):
@@ -549,6 +562,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     flags=re.IGNORECASE,
                 ).strip()
                 return self.switch_to_window(target)
+
+            if self._current_word_deletion(query):
+                return self.delete_current_word()
 
             deletion_target = self._deletion_target(query)
             if deletion_target:
@@ -1057,6 +1073,55 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 logger.debug("Clipboard copy verification attempt failed.", exc_info=True)
             time.sleep(0.05)
         return None
+
+    def delete_current_word(self):
+        """Delete the single word selected relative to the current caret."""
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+
+        title = self._window_title(window) or "the active window"
+        focused, focus_error = self._focus_target_window(window, title)
+        if not focused:
+            return ToolResponse.failure(focus_error)
+
+        candidate, _document_text, failure = self._text_control(window, title)
+        if failure:
+            return failure
+
+        try:
+            from pywinauto.keyboard import send_keys
+
+            # Ctrl+Left moves to the beginning of the word containing (or
+            # immediately preceding) the caret. Ctrl+Shift+Right selects it.
+            send_keys("^{LEFT}")
+            send_keys("^+{RIGHT}")
+            time.sleep(0.1)
+
+            _control, text_pattern, _document_range, _text = candidate
+            selected = self._selected_texts(text_pattern)
+            selected_text = selected[0] if len(selected) == 1 else ""
+            word = selected_text.strip()
+            if (
+                not word
+                or not re.fullmatch(r"[\\w]+(?:['’\\-][\\w]+)*", word, re.UNICODE)
+            ):
+                send_keys("{RIGHT}")
+                return ToolResponse.failure(
+                    f"I couldn't verify a single current word in {title}; "
+                    "I left the document unchanged."
+                )
+
+            send_keys("{DELETE}")
+            return ToolResponse.success(
+                f"I deleted the current word '{word}' in {title}.",
+                {"window_title": title, "deleted_text": word, "verified": True},
+            )
+        except Exception as error:
+            logger.exception("Could not delete the current word")
+            return ToolResponse.failure(
+                f"I couldn't safely delete the current word in {title}: {error}"
+            )
 
     def send_shortcut(self, keys, action_name):
         window, error = self._active_window()
