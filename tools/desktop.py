@@ -378,7 +378,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         raw = str(query or "").strip()
         match = re.match(
             r"^(?:please\\s+)?(?:delete|remove)\\s+(?:(?:the|this)\\s+)?"
-            r"(?:word|phrase|text)\\s+(?:(?:called|named)\\s+)?(.+?)\\s*[.!?]*$",
+            r"(?:word|phrase|text)\\s*(?:[:\\-–—]\\s*|\\s+)?"
+            r"(?:(?:called|named)\\s+)?(.+?)\\s*[.!?]*$",
             raw,
             re.IGNORECASE | re.DOTALL,
         )
