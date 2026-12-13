@@ -444,11 +444,55 @@ class DesktopWorkflowMixin:
             )
         return self.type_text(replacement)
 
+    @staticmethod
+    def _resolve_document_path(file_path):
+        """Resolve a supplied filename against common user document locations."""
+        import os
+        from pathlib import Path
+
+        supplied = Path(str(file_path).strip().strip('"')).expanduser()
+        if supplied.is_absolute():
+            return supplied if supplied.is_file() else None
+        if supplied.is_file():
+            return supplied.resolve()
+
+        home = Path.home()
+        roots = [
+            Path.cwd(),
+            home / "Documents",
+            home / "Desktop",
+            home / "Downloads",
+        ]
+        for variable in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+            location = os.environ.get(variable)
+            if location:
+                root = Path(location)
+                roots.extend((root, root / "Documents", root / "Desktop"))
+
+        checked = set()
+        for root in roots:
+            try:
+                candidate = (root / supplied).resolve()
+                key = str(candidate).casefold()
+                if key in checked:
+                    continue
+                checked.add(key)
+                if candidate.is_file():
+                    return candidate
+            except (OSError, RuntimeError):
+                continue
+        return None
+
     def open_document(self, file_path):
         from pathlib import Path
-        path = Path(str(file_path).strip().strip('"')).expanduser()
-        if not path.is_file():
-            return ToolResponse.failure(f"I couldn't find the file: {path}")
+        requested_path = Path(str(file_path).strip().strip('"')).expanduser()
+        path = self._resolve_document_path(file_path)
+        if path is None:
+            return ToolResponse.failure(
+                f"I couldn't find the file: {requested_path}. I checked the current "
+                "folder, Documents, Desktop, Downloads, and available OneDrive folders. "
+                "You can also provide the full file path."
+            )
         result = self.send_shortcut("^o", "open document")
         if not result.success:
             return result
