@@ -33,7 +33,8 @@ class CompanionWindow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("NEXUS - click to open")
 
-        self.orb = OrbWidget(self, quality="companion", transparent=True)
+        self.orb = OrbWidget(self, quality="companion", transparent=True,
+                             exact_pixels=True, label="orb[companion]")
         self.orb.setGeometry(0, 0, self.SIZE, self.SIZE)
         # Let clicks fall through to this window.
         self.orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)

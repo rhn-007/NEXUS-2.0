@@ -4,6 +4,7 @@ Run from the repository root with:
     python -m desktop.main
 """
 
+import os
 import sys
 
 from PySide6.QtGui import QFont
@@ -13,7 +14,29 @@ from desktop.theme import apply_dark_palette
 from desktop.window import NexusWindow
 
 
+def raise_priority():
+    """
+    Run the interface slightly above normal priority on Windows, so the orb
+    keeps its frame rate while Ollama is using the CPU for a response. Only
+    the priority class changes; set NEXUS_NO_PRIORITY_BOOST=1 to turn it off.
+    Experimental: its effect has not been measured on real hardware yet.
+    """
+
+    if sys.platform != "win32" or os.environ.get("NEXUS_NO_PRIORITY_BOOST", "").strip() == "1":
+        return False
+
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
+        return bool(kernel32.SetPriorityClass(
+            kernel32.GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS))
+    except Exception:
+        return False
+
+
 def main():
+    raise_priority()
     app = QApplication(sys.argv)
     app.setApplicationName("NEXUS")
     app.setStyle("Fusion")

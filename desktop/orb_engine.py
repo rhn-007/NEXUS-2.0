@@ -38,9 +38,18 @@ QUALITY = {
                      bokeh=11),
     "high": dict(res=704, fps=30, dust=7000, frags=1200, band=520, spokes=40,
                  bolts=30, motes=56, sparks=90, cloud=1700, bokeh=14),
-    "companion": dict(res=200, fps=20, dust=900, frags=150, band=90, spokes=8,
-                      bolts=7, motes=10, sparks=14, cloud=320, bokeh=3),
+    # The companion's image size is not fixed: the widget asks for the exact
+    # number of device pixels it occupies (see OrbEngine(res=...)), so it is
+    # drawn 1:1 and stays sharp at any display scaling. res/counts here are
+    # the reference the density is scaled from.
+    "companion": dict(res=256, fps=30, dust=1500, frags=260, band=130,
+                      spokes=12, bolts=10, motes=16, sparks=24, cloud=520,
+                      bokeh=4),
 }
+
+# Particle counts that grow with the image area when a custom size is asked for.
+DENSITY_KEYS = ("dust", "frags", "band", "bolts", "motes", "sparks", "cloud")
+MIN_RES, MAX_RES = 160, 704
 
 # Target animation parameters for every NEXUS state.
 #   energy   overall brightness and activity
@@ -241,13 +250,25 @@ class OrbEngine:
 
     SHELL_RADIUS_FRACTION = 0.60     # shell radius as a share of half the image
 
-    def __init__(self, quality="balanced", seed=27011, transparent=False):
-        """`transparent=True` writes premultiplied alpha (for see-through windows)."""
+    def __init__(self, quality="balanced", seed=27011, transparent=False, res=None):
+        """
+        `transparent=True` writes premultiplied alpha (for see-through windows).
+        `res` renders at that exact size (device pixels) instead of the preset's;
+        the amount of detail follows the image area, so a bigger orb keeps its
+        density and a smaller one does not waste work.
+        """
         if quality not in QUALITY:
             quality = "balanced"
         self.quality = quality
         self.transparent = bool(transparent)
         self.cfg = dict(QUALITY[quality])
+        if res:
+            res = max(MIN_RES, min(MAX_RES, int(res)))
+            scale = (res / float(self.cfg["res"])) ** 2
+            scale = max(0.5, min(3.0, scale))
+            for key in DENSITY_KEYS:
+                self.cfg[key] = max(8, int(round(self.cfg[key] * scale)))
+            self.cfg["res"] = res
         self.res = int(self.cfg["res"])
         self.fps = int(self.cfg["fps"])
         # Block sizes used for bloom need the size divisible by 4.
