@@ -1,6 +1,7 @@
 import os
 import sys
 import threading
+import tempfile
 import types
 import unittest
 from unittest.mock import MagicMock, call, patch
