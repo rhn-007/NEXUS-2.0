@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from desktop import data_access
+from desktop.assistant_page import AssistantPage  # noqa: F401  (re-exported)
 from desktop.hud_widgets import ReadoutPanel, ResponsePanel
 from desktop.orb_widget import OrbWidget
 from desktop.theme import AMBER, make_font, rgba
@@ -180,45 +181,6 @@ class HomePage(QWidget):
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._decor)
         painter.end()
-
-
-# ----------------------------------------------------------------------
-# Assistant
-# ----------------------------------------------------------------------
-
-class AssistantPage(QWidget):
-    """Full conversation log."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 30, 60, 10)
-        layout.setSpacing(18)
-        layout.addLayout(_page_title("ASSISTANT", "CONVERSATION LOG"))
-
-        self.view = QTextBrowser()
-        self.view.setFont(make_font(15))
-        self.view.setOpenLinks(False)
-        self.view.setPlaceholderText("Nothing said yet. Type below, or hold the mic and speak.")
-        layout.addWidget(self.view, 1)
-
-    def add_message(self, who, text, colour="#FFB050"):
-        safe = html.escape(str(text)).replace("\n", "<br>")
-        self.view.append(
-            f'<p style="margin-bottom: 14px;">'
-            f'<b style="color: {colour}; font-size: 11px;">{who}</b><br>'
-            f'<span style="color: #EADFCB; font-size: 15px;">{safe}</span></p>')
-        bar = self.view.verticalScrollBar()
-        bar.setValue(bar.maximum())
-
-    def add_user(self, text, spoken=False):
-        self.add_message("YOU (VOICE)" if spoken else "YOU", text, "#E6C9A0")
-
-    def add_assistant(self, text):
-        self.add_message("NEXUS", text, "#FFB050")
-
-    def add_error(self, text):
-        self.add_message("SYSTEM", text, "#FF7A50")
 
 
 # ----------------------------------------------------------------------

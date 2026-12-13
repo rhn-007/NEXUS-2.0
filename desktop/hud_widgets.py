@@ -311,12 +311,14 @@ class CommandBar(QWidget):
     submitted = Signal(str)
     mic_pressed = Signal()
     mic_released = Signal()
+    stop_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._ready = False
         self._busy = False
         self._recording = False
+        self._generating = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -368,6 +370,11 @@ class CommandBar(QWidget):
         if was_busy and not self._busy and self._ready:
             self.input.setFocus()
 
+    def set_generating(self, generating):
+        """While a reply is being written, SEND becomes STOP."""
+        self._generating = bool(generating)
+        self._refresh()
+
     def set_recording(self, recording):
         self._recording = bool(recording)
         self.mic.setText("REC" if self._recording else "MIC")
@@ -377,7 +384,9 @@ class CommandBar(QWidget):
     def _refresh(self):
         usable = self._ready and not self._busy
         self.input.setEnabled(usable)
-        self.send.setEnabled(usable)
+        stoppable = self._ready and self._busy and self._generating
+        self.send.setEnabled(usable or stoppable)
+        self.send.setText("STOP" if stoppable else "SEND")
         # The mic stays enabled while recording so the release is received.
         self.mic.setEnabled(usable or self._recording)
 
@@ -386,7 +395,7 @@ class CommandBar(QWidget):
         elif self._recording:
             text = "RECORDING  |  RELEASE TO SEND"
         elif self._busy:
-            text = "WORKING ..."
+            text = "GENERATING  |  PRESS STOP OR ESC TO CUT IT OFF" if self._generating else "WORKING ..."
         else:
             text = "PUSH-TO-TALK  |  HOLD THE MIC BUTTON OR SPACE"
         self.hint.setText(text)
@@ -394,6 +403,9 @@ class CommandBar(QWidget):
             "color: rgb(255, 150, 90);" if self._recording else "color: rgb(150, 118, 76);")
 
     def _send(self):
+        if self._busy and self._generating:
+            self.stop_requested.emit()
+            return
         text = self.input.text().strip()
         if text and self.input.isEnabled():
             self.input.clear()

@@ -70,6 +70,12 @@ class NexusWindow(QMainWindow):
     health_requested = Signal(str, str)
     announce_requested = Signal(str)
 
+    # Assistant controls
+    regenerate_to_worker = Signal(str)
+    new_conversation_requested = Signal()
+    list_conversations_requested = Signal()
+    switch_conversation_requested = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("NEXUS")
@@ -111,7 +117,7 @@ class NexusWindow(QMainWindow):
         self._start_workers()
         self._start_timers()
 
-        QShortcut(QKeySequence("Escape"), self, activated=self.showMinimized)
+        QShortcut(QKeySequence("Escape"), self, activated=self._escape)
         QShortcut(QKeySequence("F11"), self, activated=self._toggle_fullscreen)
 
         self._apply_state("thinking")
@@ -184,6 +190,11 @@ class NexusWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.home_page = HomePage(quality)
         self.assistant_page = AssistantPage()
+        self.assistant_page.regenerate_requested.connect(self._regenerate)
+        self.assistant_page.new_chat_requested.connect(self._new_conversation)
+        self.assistant_page.history_requested.connect(self.list_conversations_requested.emit)
+        self.assistant_page.conversation_chosen.connect(self._switch_conversation)
+        self.assistant_page.action_requested.connect(self._on_page_action)
         self.research_page = ResearchPage()
         self.memory_page = MemoryPage()
         self.settings_page = SettingsPage(quality, self._companion_mode)
@@ -202,6 +213,7 @@ class NexusWindow(QMainWindow):
         outer.addLayout(row)
 
         self.command_bar.submitted.connect(self._submit)
+        self.command_bar.stop_requested.connect(self._stop_generation)
         self.command_bar.mic_pressed.connect(self._begin_talk)
         self.command_bar.mic_released.connect(self._end_talk)
         self.command_bar.input.installEventFilter(self)
@@ -235,6 +247,14 @@ class NexusWindow(QMainWindow):
         self.listen_stop_requested.connect(self.worker.stop_listening)
         self.shutdown_requested.connect(self.worker.shutdown)
         self.worker.ready.connect(self._on_ready)
+        self.regenerate_to_worker.connect(self.worker.regenerate)
+        self.new_conversation_requested.connect(self.worker.new_conversation)
+        self.list_conversations_requested.connect(self.worker.list_conversations)
+        self.switch_conversation_requested.connect(self.worker.switch_conversation)
+        self.worker.stream_started.connect(self._on_stream_started)
+        self.worker.stream_text.connect(self._on_stream_text)
+        self.worker.conversations_listed.connect(self._on_conversations_listed)
+        self.worker.conversation_loaded.connect(self._on_conversation_loaded)
         self.worker.response.connect(self._on_response)
         self.worker.failed.connect(self._on_failed)
         self.worker.user_text.connect(self._on_user_text)
@@ -297,6 +317,16 @@ class NexusWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Navigation, window state, companion
     # ------------------------------------------------------------------
+
+    def _escape(self):
+        """Esc stops a reply that is being written; otherwise it minimises."""
+        if self._busy and self.assistant_page.streaming():
+            self._stop_generation()
+        else:
+            self.showMinimized()
+
+    def _go_to(self, name):
+        self._select_page(str(name).upper())
 
     def _select_page(self, name):
         if name not in PAGE_ORDER:
@@ -429,15 +459,67 @@ class NexusWindow(QMainWindow):
         self.settings_page.set_info("VOICE MODEL", voice)
         self._refresh_fact_count()
         self._sync_controls()
+        # Show the stored conversation that is already current.
+        self.switch_conversation_requested.emit("")
+
+    def _on_stream_started(self):
+        self.assistant_page.begin_stream()
+        self.command_bar.set_generating(True)
+
+    def _on_stream_text(self, text):
+        self.assistant_page.append_stream(text)
+        current = self.assistant_page.log.current()
+        if current is not None:
+            self.home_page.set_response(current.text)
 
     def _on_response(self, text):
-        self.assistant_page.add_assistant(text)
-        self.home_page.set_response(text)
+        self.assistant_page.finish_stream(text)
+        last = self.assistant_page.log.last_assistant()
+        self.home_page.set_response(last.text if last is not None and last.text else text)
+        self.command_bar.set_generating(False)
         self._refresh_fact_count()
+
+    def _stop_generation(self):
+        """Stop button / Esc: cut the reply and any speech. Safe while generating."""
+        if self._busy:
+            self.worker.request_stop()
+
+    def _regenerate(self, question):
+        if self._busy or not self._usable():
+            return
+        self._busy = True
+        self._sync_controls()
+        self.regenerate_to_worker.emit(question)
+
+    def _switch_conversation(self, conversation_id):
+        if not self._busy:
+            self.switch_conversation_requested.emit(conversation_id)
+
+    def _new_conversation(self):
+        if not self._busy:
+            self.new_conversation_requested.emit()
+
+    def _on_conversations_listed(self, conversations, current_id):
+        self.assistant_page.show_history(conversations, current_id)
+
+    def _on_conversation_loaded(self, rows, subtitle):
+        self.assistant_page.load_transcript(rows, subtitle)
+        self.home_page.set_response("")
+
+    def _on_page_action(self, action, payload):
+        """A generative-UI button. genui has already limited what it can be."""
+        if action == "ask":
+            self._submit(payload)
+        elif action == "open_page":
+            self._go_to(payload)
 
     def _on_failed(self, message):
         self._error_until = time.monotonic() + ERROR_SECONDS
-        self.assistant_page.add_error(message)
+        if self.assistant_page.streaming():
+            self.assistant_page.finish_stream(message, failed=True)
+        else:
+            self.assistant_page.add_error(message)
+        self.command_bar.set_generating(False)
         self.home_page.set_response(f"SYSTEM ERROR\n{message}")
         # A failed start-up leaves the controls disabled; a failed command does not.
         self._sync_controls()

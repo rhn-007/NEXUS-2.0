@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from desktop import startup_checks
 from desktop.audio_levels import rms_level, wav_envelope
+from desktop.chat_model import PieceCoalescer
 from desktop.git_status import read_git_status
 from desktop.startup_model import FAILED, OK, RUNNING, WARNING, install_log_capture, remove_log_capture
 
@@ -43,6 +44,12 @@ class AssistantWorker(QObject):
     checks_done = Signal()
     announced = Signal(bool)                                # True if playback really started
 
+    # Live reply (real pieces from the Ollama stream) and conversations.
+    stream_started = Signal()
+    stream_text = Signal(str)                               # a short run of new text
+    conversations_listed = Signal(object, str)              # [dict], current conversation id
+    conversation_loaded = Signal(object, str)               # [stored messages], subtitle
+
     def __init__(self, checked_target=None):
         super().__init__()
         self.assistant = None
@@ -50,6 +57,7 @@ class AssistantWorker(QObject):
         self._busy = False
         self._announced = False
         self._playback_seen = False
+        self._pieces = PieceCoalescer(0.05)
         # (base_url, model) the Ollama health checks used.
         self.checked_target = checked_target or ("", "")
 
@@ -189,12 +197,97 @@ class AssistantWorker(QObject):
     def _run_command(self, command):
         try:
             self.state_changed.emit("thinking")
+            self._pieces.reset()
+            self.stream_started.emit()
+            self.assistant.stream_hook = self._on_piece
             result = self.assistant.process_input(command)
+            rest = self._pieces.flush()
+            if rest:
+                self.stream_text.emit(rest)
             self.response.emit(str(result or ""))
             self.state_changed.emit("idle")
         except Exception as error:
             self.state_changed.emit("error")
             self.failed.emit(str(error))
+        finally:
+            if self.assistant is not None:
+                self.assistant.stream_hook = None
+
+    def _on_piece(self, piece):
+        """Called on this worker's thread for every real piece Ollama sends."""
+        text = self._pieces.add(piece)
+        if text:
+            self.stream_text.emit(text)
+
+    def request_stop(self):
+        """
+        Stop the reply being written and any speech. Called directly from the
+        UI thread (not queued) because this thread is busy generating.
+        """
+        assistant = self.assistant
+        if assistant is not None:
+            assistant.stop_generation()
+
+    @Slot(str)
+    def regenerate(self, command):
+        """Ask the last question again without showing it to the model twice."""
+        if self.assistant is None or self._busy:
+            return
+        command = str(command or "").strip()
+        if not command:
+            return
+        try:
+            self.assistant.conversation.drop_last_exchange_from_context()
+        except Exception as error:
+            logger.warning("Could not prepare regenerate: %s", error)
+        self._set_busy(True)
+        try:
+            self._mark_input_source(voice=False)
+            self._run_command(command)
+        finally:
+            self._set_busy(False)
+
+    # ------------------------------------------------------------------
+    # Conversations (the existing ConversationManager and its database)
+    # ------------------------------------------------------------------
+
+    def _conversation(self):
+        assistant = self.assistant
+        return getattr(assistant, "conversation", None) if assistant is not None else None
+
+    @Slot()
+    def new_conversation(self):
+        manager = self._conversation()
+        if manager is None or self._busy:
+            return
+        try:
+            manager.new_conversation()
+            self.conversation_loaded.emit([], "NEW CONVERSATION")
+        except Exception as error:
+            self.failed.emit(f"Could not start a new conversation: {error}")
+
+    @Slot()
+    def list_conversations(self):
+        manager = self._conversation()
+        if manager is None:
+            return
+        try:
+            self.conversations_listed.emit(manager.list_conversations(), manager.conversation_id)
+        except Exception as error:
+            self.failed.emit(f"Could not read conversation history: {error}")
+
+    @Slot(str)
+    def switch_conversation(self, conversation_id):
+        manager = self._conversation()
+        if manager is None or self._busy:
+            return
+        try:
+            if conversation_id:
+                manager.switch_conversation(conversation_id)
+            rows = manager.get_transcript()
+            self.conversation_loaded.emit(rows, "CONVERSATION")
+        except Exception as error:
+            self.failed.emit(f"Could not open that conversation: {error}")
 
     def _mark_input_source(self, voice):
         manager = getattr(self.assistant, "input_manager", None)

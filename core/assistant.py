@@ -347,6 +347,22 @@ class NexusAssistant:
 
         return "conversation"
 
+    # Optional callable(piece) set by the desktop window; see _process_input.
+    stream_hook = None
+
+    def stop_generation(self):
+        """Stop the reply being written and any speech (safe from any thread)."""
+
+        try:
+            self.llm.request_cancel()
+        except Exception as error:
+            logger.warning(f"Could not cancel generation: {error}")
+
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
+
     def process_input(self, user_input):
         started_at = time.perf_counter()
         request_type = self._classify_observation_request(user_input)
@@ -611,14 +627,37 @@ class NexusAssistant:
                 else None
             )
 
+            # Optional observer (the desktop window): gets each piece of the
+            # reply as it is written, in addition to the console presenter.
+            on_text = presenter.feed if presenter else None
+            hook = self.stream_hook
+
+            if hook is not None and on_text is not None:
+
+                console_feed = on_text
+
+                def on_text(piece):
+                    console_feed(piece)
+                    hook(piece)
+
             response = self.llm.generate_response(
                 user_input,
                 context,
-                on_text=presenter.feed if presenter else None
+                on_text=on_text
             )
 
             if presenter:
                 presenter.finish()
+
+            stats = getattr(self.llm, "last_stats", None)
+
+            if isinstance(stats, dict) and stats.get("cancelled"):
+
+                # The user pressed Stop. Keep the partial text out of memory
+                # and speech; the window shows what had arrived.
+                self.speaker.stop()
+                self.response_displayed = True
+                return "(Generation stopped.)"
 
             response = self.response_style.refine(
                 response

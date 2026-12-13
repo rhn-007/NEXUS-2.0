@@ -329,6 +329,14 @@ class Speaker:
         with activity("Preparing speech"):
             self._speak(text)
 
+    def stop(self):
+        """Cut off speech that is playing right now (used by Stop in the UI)."""
+
+        try:
+            winsound.PlaySound(None, winsound.SND_PURGE)
+        except Exception as error:
+            logger.debug(f"Could not stop speech: {error}")
+
     def _notify_playback(self, event, path):
 
         hook = self.playback_hook
