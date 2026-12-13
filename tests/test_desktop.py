@@ -404,7 +404,7 @@ class DesktopCommandTests(unittest.TestCase):
             ("Insert text Hello NEXUS!", "Hello NEXUS!"),
             ("Insert the text — this was added by NEXUS.", "this was added by NEXUS."),
             ("Insert this text: Keep ALL Case!", "Keep ALL Case!"),
-            ("Enter the following text: Line one\\nLine two", "Line one\\nLine two"),
+            ("Enter the following text: Line one\nLine two", "Line one\nLine two"),
             ("Type Hello, world!", "Hello, world!"),
         )
         for command, expected in cases:
@@ -667,16 +667,16 @@ class DesktopCommandTests(unittest.TestCase):
         window = MagicMock()
         control = MagicMock()
         text_pattern = MagicMock()
-        candidate = (0, control, text_pattern, MagicMock(), "first\\nsecond\\nthird")
+        candidate = (0, control, text_pattern, MagicMock(), "first\nsecond\nthird")
         keyboard = types.ModuleType("pywinauto.keyboard")
         keyboard.send_keys = MagicMock()
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
-             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \\
-             patch.object(self.tool, "_selected_texts", return_value=["second"]), \\
-             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \
+             patch.object(self.tool, "_selected_texts", return_value=["second"]), \
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \
              patch("tools.desktop.time.sleep"):
             result = self.tool._execute_action("Delete the current line")
 
@@ -691,16 +691,16 @@ class DesktopCommandTests(unittest.TestCase):
         window = MagicMock()
         control = MagicMock()
         text_pattern = MagicMock()
-        candidate = (0, control, text_pattern, MagicMock(), "first\\nsecond")
+        candidate = (0, control, text_pattern, MagicMock(), "first\nsecond")
         keyboard = types.ModuleType("pywinauto.keyboard")
         keyboard.send_keys = MagicMock()
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
-             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \\
-             patch.object(self.tool, "_selected_texts", return_value=["second\\nthird"]), \\
-             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \
+             patch.object(self.tool, "_selected_texts", return_value=["second\nthird"]), \
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \
              patch("tools.desktop.time.sleep"):
             result = self.tool._execute_action("Delete the current line")
 
