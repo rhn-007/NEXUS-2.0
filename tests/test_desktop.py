@@ -1092,7 +1092,7 @@ class DesktopCommandTests(unittest.TestCase):
             document = documents / "NEXUS Phase 2 Test.txt"
             document.write_text("NEXUS file lookup test", encoding="utf-8")
 
-            with patch.object(Path, "home", return_value=home), \\
+            with patch.object(Path, "home", return_value=home), \
                  patch.object(Path, "cwd", return_value=work):
                 resolved = self.tool._resolve_document_path(
                     "NEXUS Phase 2 Test.txt"
