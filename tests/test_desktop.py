@@ -1079,6 +1079,29 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertTrue(result.success)
         control.click_input.assert_called_once()
 
+    def test_document_filename_resolves_from_documents_folder(self):
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            home = root / "home"
+            work = root / "work"
+            documents = home / "Documents"
+            documents.mkdir(parents=True)
+            work.mkdir()
+            document = documents / "NEXUS Phase 2 Test.txt"
+            document.write_text("NEXUS file lookup test", encoding="utf-8")
+
+            with patch.object(Path, "home", return_value=home), \\
+                 patch.object(Path, "cwd", return_value=work):
+                resolved = self.tool._resolve_document_path(
+                    "NEXUS Phase 2 Test.txt"
+                )
+
+            self.assertEqual(resolved, document.resolve())
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
