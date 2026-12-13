@@ -651,6 +651,65 @@ class DesktopCommandTests(unittest.TestCase):
                 with patch("tools.desktop.sys.platform", "win32"):
                     self.assertTrue(self.tool.can_handle(command))
 
+    def test_current_line_deletion_commands_are_routed_to_desktop(self):
+        commands = (
+            "Delete the current line",
+            "Please remove current line.",
+            "Delete the line at the cursor",
+            "Remove the line under the cursor",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+
+    def test_current_line_deletion_verifies_selection_before_deleting(self):
+        window = MagicMock()
+        control = MagicMock()
+        text_pattern = MagicMock()
+        candidate = (0, control, text_pattern, MagicMock(), "first\\nsecond\\nthird")
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \\
+             patch.object(self.tool, "_selected_texts", return_value=["second"]), \\
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+             patch("tools.desktop.time.sleep"):
+            result = self.tool._execute_action("Delete the current line")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["deleted_text"], "second")
+        self.assertEqual(
+            [call.args[0] for call in keyboard.send_keys.call_args_list],
+            ["{HOME}", "+{END}", "{DELETE}", "{DELETE}"],
+        )
+
+    def test_current_line_deletion_does_not_delete_unverified_selection(self):
+        window = MagicMock()
+        control = MagicMock()
+        text_pattern = MagicMock()
+        candidate = (0, control, text_pattern, MagicMock(), "first\\nsecond")
+        keyboard = types.ModuleType("pywinauto.keyboard")
+        keyboard.send_keys = MagicMock()
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+             patch.object(self.tool, "_text_control", return_value=(candidate, candidate[4], None)), \\
+             patch.object(self.tool, "_selected_texts", return_value=["second\\nthird"]), \\
+             patch.dict(sys.modules, {"pywinauto.keyboard": keyboard}), \\
+             patch("tools.desktop.time.sleep"):
+            result = self.tool._execute_action("Delete the current line")
+
+        self.assertFalse(result.success)
+        self.assertEqual(
+            [call.args[0] for call in keyboard.send_keys.call_args_list],
+            ["{HOME}", "+{END}", "{RIGHT}"],
+        )
+
     def test_current_word_deletion_commands_are_routed_to_desktop(self):
         commands = (
             "Delete the current word",
