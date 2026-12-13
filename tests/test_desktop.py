@@ -860,6 +860,31 @@ class DesktopCommandTests(unittest.TestCase):
                     self.assertTrue(self.tool.can_handle(command))
                     self.assertEqual(self.tool._shortcut_for(command), "^s")
 
+    def test_new_document_commands_are_routed_to_desktop(self):
+        commands = (
+            "Create a new blank document",
+            "Create a blank document",
+            "Make a new document",
+            "Start a blank document",
+            "Open a new document",
+            "New document",
+            "New blank document",
+            "Please create a new document.",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+                    self.assertEqual(self.tool._shortcut_for(command), "^n")
+
+    def test_new_document_command_sends_standard_new_shortcut(self):
+        result = ToolResponse.success("New document shortcut sent.")
+        with patch.object(self.tool, "send_shortcut", return_value=result) as send:
+            actual = self.tool._execute_action("Create a new blank document")
+
+        self.assertIs(actual, result)
+        send.assert_called_once_with("^n", "create a new blank document")
+
     def test_cut_all_selects_document_and_verifies_clipboard(self):
         window = MagicMock()
         self.tool._last_window_info = {"handle": 123, "title": "Notepad"}
