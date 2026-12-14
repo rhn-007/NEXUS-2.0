@@ -76,6 +76,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         "Button", "Menu", "MenuItem", "TabItem", "Hyperlink",
         "CheckBox", "RadioButton", "SplitButton",
     }
+    MOUSE_TARGET_TYPES = CLICKABLE_TYPES | {
+        "ListItem", "TreeItem", "DataItem", "Text",
+    }
 
     TRANSIENT_WINDOW_TITLES = {"task switching", "task view", "program manager"}
 
@@ -1451,7 +1454,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                             and control.is_enabled()
                         ):
                             kind = str(control.element_info.control_type or "")
-                            if action == "scroll" or kind in self.CLICKABLE_TYPES:
+                            if action == "scroll" or kind in self.MOUSE_TARGET_TYPES:
                                 matches.append(control)
                     except Exception:
                         continue
