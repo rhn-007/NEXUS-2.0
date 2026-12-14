@@ -464,3 +464,7 @@ class SettingsPage(QWidget):
 
     def set_info(self, key, text):
         self.info.set_value(key, text)
+
+
+# The neural memory workspace replaces the earlier list-only implementation.
+from desktop.memory_network import MemoryPage as MemoryPage  # noqa: E402,F401
