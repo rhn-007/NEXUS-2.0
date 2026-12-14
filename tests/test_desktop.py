@@ -1230,6 +1230,30 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertFalse(result.data["verified"])
         control.click_input.assert_called_once_with(button="right")
 
+    def test_right_click_verifies_a_visible_ui_change(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.window_text.return_value = "Open"
+        control.element_info.name = "Open"
+        control.element_info.control_type = "MenuItem"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(
+            self.tool, "_active_window",
+            side_effect=[(window, None), (window, None)],
+        ), patch.object(self.tool, "_window_title", return_value="Editor"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(self.tool, "_visible_ui_snapshot", side_effect=[("before",), ("after",)]):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="Open"
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        self.assertIn("visible UI", result.message)
+
     def test_double_click_uses_accessible_target(self):
         window = MagicMock()
         control = MagicMock()
