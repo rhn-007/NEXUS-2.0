@@ -1218,8 +1218,8 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.perform_mouse_action(
                 action="right_click", target="File"
@@ -1240,8 +1240,8 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="File Explorer"), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="File Explorer"), \
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.perform_mouse_action(
                 action="double_click", target="NEXUS Phase 2 Test.txt"
@@ -1264,7 +1264,7 @@ class DesktopCommandTests(unittest.TestCase):
             controls.append(control)
         window.descendants.return_value = controls
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
              patch.object(self.tool, "_window_title", return_value="Editor"):
             result = self.tool.perform_mouse_action(
                 action="double_click", target="Open"
@@ -1290,9 +1290,9 @@ class DesktopCommandTests(unittest.TestCase):
         with patch.dict(sys.modules, {
             "pywinauto": pywinauto,
             "pywinauto.mouse": mouse,
-        }), patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Document"), \\
-             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+        }), patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Document"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
              patch.object(self.tool, "_vertical_scroll_percent", side_effect=[20.0, 35.0]):
             result = self.tool.perform_mouse_action(
                 action="scroll", direction="down", amount=3
