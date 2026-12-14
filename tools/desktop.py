@@ -242,6 +242,66 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             self._monitor_thread_id = None
             logger.info("Windows foreground-window monitoring stopped.")
 
+    @staticmethod
+    def _is_new_document_command(query):
+        text = DesktopControlTool._clean(query)
+        return bool(re.fullmatch(
+            r"^(?:please\s+)?(?:(?:create|make|start|open)\s+"
+            r"(?:(?:a|the)\s+)?(?:new\s+)?(?:blank\s+)?document|"
+            r"new\s+(?:blank\s+)?document)$",
+            text,
+        ))
+
+    def create_new_document(self):
+        """Create a document from Word's start screen or an open document."""
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+        title = self._window_title(window) or "the active window"
+        if "word" not in title.casefold():
+            return ToolResponse.failure(
+                f"The active application is {title}, not Microsoft Word. "
+                "I did not send a new-document command."
+            )
+
+        shortcut_result = self.send_shortcut("^n", "new document")
+        if not getattr(shortcut_result, "success", False):
+            return shortcut_result
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            try:
+                current_window, current_error = self._active_window()
+                if current_error:
+                    current_window = window
+                matches = []
+                for control in current_window.descendants():
+                    try:
+                        name = self._normalize_control_name(self._read_control_name(control))
+                        control_type = str(control.element_info.control_type or "")
+                        if name == "blank document" and control_type in self.CLICKABLE_TYPES and control.is_visible() and control.is_enabled():
+                            matches.append(control)
+                    except Exception:
+                        continue
+                if len(matches) == 1:
+                    matches[0].click_input()
+                    time.sleep(0.25)
+                    return ToolResponse.success(
+                        "I selected Blank document from Word's New screen.",
+                        {"window_title": title, "action": "select_blank_document", "verified": False},
+                    )
+                if len(matches) > 1:
+                    return ToolResponse.failure("Word displayed more than one Blank document control. I did not choose one because the target is ambiguous.")
+                current_title = self._window_title(current_window) or ""
+                if current_title.casefold() != title.casefold() and "word" in current_title.casefold() and "document" in current_title.casefold():
+                    return ToolResponse.success(
+                        f"Word opened a new document: {current_title}.",
+                        {"window_title": current_title, "action": "new_document", "verified": True},
+                    )
+            except Exception:
+                logger.debug("Waiting for Word's new-document screen.", exc_info=True)
+            time.sleep(0.1)
+        return ToolResponse.failure("I sent Ctrl+N to Word, but couldn't identify the Blank document control on its New screen or verify that a new document opened. I did not guess at another control.")
     def can_handle(self, query):
         if sys.platform != "win32" or not query:
             return False
@@ -251,6 +311,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             text in self.ACTIVE_QUERIES
             or text in self.FOREGROUND_QUERIES
             or self._shortcut_for(text) is not None
+            or self._is_new_document_command(text)
             or self._selection_target(query) is not None
             or self._paragraph_selection_index(query) is not None
             or self._line_selection_index(query) is not None
@@ -439,7 +500,6 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             (r"^(?:please\s+)?save\s+(?:(?:the|this|current)\s+)?(?:document|file|copy)\s+as$", "^+s"),
             (r"^(?:please\s+)?save\s+as(?:\s+(?:(?:the|this|current|a)\s+)?(?:document|file|copy))?$", "^+s"),
             (r"^(?:please\s+)?save(?:\s+(?:(?:the|this|my)\s+)?(?:(?:current|open)\s+)?(?:document|file|work|changes))?$", "^s"),
-            (r"^(?:please\s+)?(?:(?:create|make|start|open)\s+(?:(?:a|the)\s+)?(?:new\s+)?(?:blank\s+)?document|new\s+(?:blank\s+)?document)$", "^n"),
             (r"^(?:select|highlight)\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|items?))?$", "^a"),
             (r"^copy\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^c"),
             (r"^copy(?:\s+(?:(?:the\s+)?selected))?(?:\s+(?:text|content|selection))?$", "^c"),
@@ -510,6 +570,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
 
             if text == "confirm":
                 return self.confirm_pending_click()
+
+            if self._is_new_document_command(text):
+                return self.create_new_document()
 
             shortcut = self._shortcut_for(text)
             if shortcut:
