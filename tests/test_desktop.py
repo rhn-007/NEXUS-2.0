@@ -860,6 +860,29 @@ class DesktopCommandTests(unittest.TestCase):
                     self.assertTrue(self.tool.can_handle(command))
                     self.assertEqual(self.tool._shortcut_for(command), "^s")
 
+    def test_paste_copied_or_clipboard_text_commands_are_routed_to_desktop(self):
+        commands = (
+            "Paste the copied text",
+            "Paste copied text",
+            "Paste the clipboard contents",
+            "Paste my copied content",
+            "Paste what I copied",
+            "Paste from the clipboard",
+        )
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+                    self.assertEqual(self.tool._shortcut_for(command), "^v")
+
+    def test_paste_copied_text_sends_paste_shortcut(self):
+        result = ToolResponse.success("Paste shortcut sent.")
+        with patch.object(self.tool, "send_shortcut", return_value=result) as send:
+            actual = self.tool._execute_action("Paste the copied text")
+
+        self.assertIs(actual, result)
+        send.assert_called_once_with("^v", "paste the copied text")
+
     def test_new_document_commands_are_routed_to_desktop(self):
         commands = (
             "Create a new blank document",
