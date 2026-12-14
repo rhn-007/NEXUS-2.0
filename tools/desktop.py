@@ -306,6 +306,42 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 logger.debug("Waiting for Word's new-document screen.", exc_info=True)
             time.sleep(0.1)
         return ToolResponse.failure("I sent Ctrl+N to Word, but couldn't identify the Blank document control on its New screen or verify that a new document opened. I did not guess at another control.")
+    @staticmethod
+    def _mouse_action_request(query):
+        """Parse named mouse actions without accepting arbitrary coordinates."""
+        raw = re.sub(r"\\s+", " ", str(query or "").strip())
+        match = re.fullmatch(
+            r"(?:please\\s+)?right[- ]click(?:\\s+on)?\\s+(.+?)",
+            raw, re.IGNORECASE,
+        )
+        if match:
+            return {"action": "right_click", "target": match.group(1).strip()}
+
+        match = re.fullmatch(
+            r"(?:please\\s+)?double[- ]click(?:\\s+on)?\\s+(.+?)",
+            raw, re.IGNORECASE,
+        )
+        if match:
+            return {"action": "double_click", "target": match.group(1).strip()}
+
+        match = re.fullmatch(
+            r"(?:please\\s+)?scroll\\s+(up|down)"
+            r"(?:\\s+(?:in|over|on)\\s+(.+?))?"
+            r"(?:\\s+by\\s+(\\d+)(?:\\s+(?:notches|ticks|steps))?)?",
+            raw, re.IGNORECASE,
+        )
+        if match:
+            amount = int(match.group(3) or 3)
+            if not 1 <= amount <= 20:
+                return None
+            return {
+                "action": "scroll",
+                "direction": match.group(1).casefold(),
+                "target": (match.group(2) or "").strip() or None,
+                "amount": amount,
+            }
+        return None
+
     def can_handle(self, query):
         if sys.platform != "win32" or not query:
             return False
@@ -316,6 +352,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             or text in self.FOREGROUND_QUERIES
             or self._shortcut_for(text) is not None
             or self._is_new_document_command(text)
+            or self._mouse_action_request(query) is not None
             or self._selection_target(query) is not None
             or self._paragraph_selection_index(query) is not None
             or self._line_selection_index(query) is not None
@@ -574,6 +611,10 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
 
             if text == "confirm":
                 return self.confirm_pending_click()
+
+            mouse_request = self._mouse_action_request(query)
+            if mouse_request:
+                return self.perform_mouse_action(**mouse_request)
 
             if self._is_new_document_command(text):
                 return self.create_new_document()
@@ -1371,6 +1412,127 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if str(candidate or "").strip():
                 return str(candidate).strip()
         return ""
+
+    @staticmethod
+    def _control_center(control):
+        """Return the center of an accessible control's bounding rectangle."""
+        rectangle = control.rectangle()
+        return (
+            int((rectangle.left + rectangle.right) / 2),
+            int((rectangle.top + rectangle.bottom) / 2),
+        )
+
+    @staticmethod
+    def _vertical_scroll_percent(control):
+        """Read UIA ScrollPattern state when the provider exposes it."""
+        try:
+            value = float(control.iface_scroll.VerticalScrollPercent)
+            return value if value >= 0 else None
+        except Exception:
+            return None
+
+    def perform_mouse_action(self, action, target=None, direction=None, amount=3):
+        """Perform a named, focus-checked mouse action in the active application."""
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+        title = self._window_title(window) or "the active window"
+
+        try:
+            target_control = None
+            if target:
+                normalized = self._normalize_control_name(target)
+                matches = []
+                for control in window.descendants():
+                    try:
+                        if (
+                            self._normalize_control_name(self._read_control_name(control)) == normalized
+                            and control.is_visible()
+                            and control.is_enabled()
+                        ):
+                            kind = str(control.element_info.control_type or "")
+                            if action == "scroll" or kind in self.CLICKABLE_TYPES:
+                                matches.append(control)
+                    except Exception:
+                        continue
+                if not matches:
+                    return ToolResponse.failure(
+                        f"I couldn't find an enabled, visible control named '{normalized}' in {title}."
+                    )
+                if len(matches) != 1:
+                    return ToolResponse.failure(
+                        f"I found {len(matches)} visible controls named '{normalized}' in {title}. "
+                        "Please identify the target more precisely."
+                    )
+                target_control = matches[0]
+
+            if action == "double_click" and target:
+                normalized = self._normalize_control_name(target)
+                if normalized in self.SENSITIVE_LABELS or any(
+                    normalized.startswith(label + " ") for label in self.SENSITIVE_LABELS
+                ):
+                    return ToolResponse.failure(
+                        "I won't double-click a control that may submit, delete, purchase, or otherwise "
+                        "perform a sensitive action. Use the normal confirmation-protected workflow."
+                    )
+
+            focused, focus_error = self._focus_target_window(window, title)
+            if not focused:
+                return ToolResponse.failure(focus_error)
+
+            if action == "scroll":
+                anchor = target_control or window
+                before = self._vertical_scroll_percent(anchor)
+                point = self._control_center(anchor)
+                from pywinauto import mouse
+                wheel_distance = int(amount) * (1 if direction == "up" else -1)
+                mouse.scroll(coords=point, wheel_dist=wheel_distance)
+                time.sleep(0.2)
+                after = self._vertical_scroll_percent(anchor)
+                verified = before is not None and after is not None and before != after
+                message = (
+                    f"I scrolled {direction} {amount} notches"
+                    + (f" over '{self._normalize_control_name(target)}'" if target else f" in {title}")
+                    + (" and verified that the vertical scroll position changed."
+                       if verified else ". The scroll input was sent, but this control did not expose "
+                       "enough state to verify the resulting position.")
+                )
+                return ToolResponse.success(message, {
+                    "window_title": title,
+                    "action": "scroll",
+                    "direction": direction,
+                    "amount": int(amount),
+                    "target": self._normalize_control_name(target) if target else None,
+                    "verified": verified,
+                    "interaction_dispatched": True,
+                })
+
+            if target_control is None:
+                return ToolResponse.failure("A named visible control is required for this mouse action.")
+
+            if action == "right_click":
+                target_control.click_input(button="right")
+            elif action == "double_click":
+                target_control.double_click_input()
+            else:
+                return ToolResponse.failure(f"Unsupported mouse action: {action}")
+
+            time.sleep(0.2)
+            return ToolResponse.success(
+                f"I sent a {action.replace('_', ' ')} to '{self._normalize_control_name(target)}' "
+                f"in {title}. The mouse input was dispatched, but the application's resulting "
+                "state still needs visual confirmation.",
+                {
+                    "window_title": title,
+                    "action": action,
+                    "control": self._normalize_control_name(target),
+                    "verified": False,
+                    "interaction_dispatched": True,
+                },
+            )
+        except Exception as error:
+            logger.exception("Desktop mouse interaction failed")
+            return ToolResponse.failure(f"I couldn't complete the mouse action in {title}: {error}")
 
     def click_control(self, requested_name):
         requested_name = requested_name.strip()
