@@ -278,8 +278,12 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 for control in current_window.descendants():
                     try:
                         name = self._normalize_control_name(self._read_control_name(control))
-                        control_type = str(control.element_info.control_type or "")
-                        if name == "blank document" and control_type in self.CLICKABLE_TYPES and control.is_visible() and control.is_enabled():
+                        if (
+                            name == "blank document"
+                            and control.is_visible()
+                            and control.is_enabled()
+                            and callable(getattr(control, "click_input", None))
+                        ):
                             matches.append(control)
                     except Exception:
                         continue
