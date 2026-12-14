@@ -860,6 +860,51 @@ class DesktopCommandTests(unittest.TestCase):
                     self.assertTrue(self.tool.can_handle(command))
                     self.assertEqual(self.tool._shortcut_for(command), "^s")
 
+    def test_word_save_as_uses_f12_instead_of_apply_styles(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        window = MagicMock()
+        success = ToolResponse.success("Shortcut sent.")
+        with TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "NEXUS Save As Test.docx"
+            with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+                 patch.object(self.tool, "_window_title", return_value="Document1 - Word"), \\
+                 patch.object(self.tool, "send_shortcut", return_value=success) as send, \\
+                 patch.object(self.tool, "_wait_for_file_dialog", return_value=None):
+                result = self.tool.save_document_as(str(destination))
+
+        self.assertFalse(result.success)  # No dialog was simulated.
+        send.assert_called_once_with("{F12}", "save as")
+
+    def test_non_word_save_as_keeps_ctrl_shift_s(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        window = MagicMock()
+        success = ToolResponse.success("Shortcut sent.")
+        with TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "NEXUS Save As Test.txt"
+            with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+                 patch.object(self.tool, "_window_title", return_value="Untitled - Notepad"), \\
+                 patch.object(self.tool, "send_shortcut", return_value=success) as send, \\
+                 patch.object(self.tool, "_wait_for_file_dialog", return_value=None):
+                result = self.tool.save_document_as(str(destination))
+
+        self.assertFalse(result.success)  # No dialog was simulated.
+        send.assert_called_once_with("^+s", "save as")
+
+    def test_plain_save_as_uses_word_specific_shortcut(self):
+        window = MagicMock()
+        result = ToolResponse.success("Shortcut sent.")
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Document1 - Word"), \\
+             patch.object(self.tool, "send_shortcut", return_value=result) as send:
+            actual = self.tool._execute_action("Save As")
+
+        self.assertIs(actual, result)
+        send.assert_called_once_with("{F12}", "save as")
+
     def test_paste_copied_or_clipboard_text_commands_are_routed_to_desktop(self):
         commands = (
             "Paste the copied text",
