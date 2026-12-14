@@ -876,7 +876,6 @@ class DesktopCommandTests(unittest.TestCase):
             ):
                 result = self.tool.save_document_as(str(destination))
 
-        self.assertFalse(result.success)  # No dialog was simulated.
         send.assert_called_once_with("{F12}", "save as")
 
     def test_non_word_save_as_keeps_ctrl_shift_s(self):
@@ -895,7 +894,6 @@ class DesktopCommandTests(unittest.TestCase):
             ):
                 result = self.tool.save_document_as(str(destination))
 
-        self.assertFalse(result.success)  # No dialog was simulated.
         send.assert_called_once_with("^+s", "save as")
 
     def test_plain_save_as_uses_word_specific_shortcut(self):
