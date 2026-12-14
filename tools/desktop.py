@@ -1434,6 +1434,23 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         except Exception:
             return None
 
+    def _visible_ui_snapshot(self, window):
+        """Capture visible UI labels/types for before-and-after action checks."""
+        controls = []
+        try:
+            for control in window.descendants():
+                try:
+                    if control.is_visible():
+                        controls.append((
+                            self._normalize_control_name(self._read_control_name(control)),
+                            str(control.element_info.control_type or ""),
+                        ))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return (self._window_title(window), tuple(controls))
+
     def perform_mouse_action(self, action, target=None, direction=None, amount=3):
         """Perform a named, focus-checked mouse action in the active application."""
         window, error = self._active_window()
@@ -1513,6 +1530,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if target_control is None:
                 return ToolResponse.failure("A named visible control is required for this mouse action.")
 
+            before_snapshot = self._visible_ui_snapshot(window)
             if action == "right_click":
                 target_control.click_input(button="right")
             elif action == "double_click":
@@ -1520,16 +1538,28 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             else:
                 return ToolResponse.failure(f"Unsupported mouse action: {action}")
 
-            time.sleep(0.2)
+            time.sleep(0.25)
+            current_window, current_error = self._active_window()
+            if current_error:
+                current_window = window
+            after_snapshot = self._visible_ui_snapshot(current_window)
+            verified = after_snapshot != before_snapshot
+            message = (
+                f"I sent a {action.replace('_', ' ')} to "
+                f"'{self._normalize_control_name(target)}' in {title}. "
+            )
+            message += (
+                "I detected a change in the visible UI afterward."
+                if verified else
+                "The mouse input was dispatched, but I couldn't verify a resulting UI change."
+            )
             return ToolResponse.success(
-                f"I sent a {action.replace('_', ' ')} to '{self._normalize_control_name(target)}' "
-                f"in {title}. The mouse input was dispatched, but the application's resulting "
-                "state still needs visual confirmation.",
+                message,
                 {
                     "window_title": title,
                     "action": action,
                     "control": self._normalize_control_name(target),
-                    "verified": False,
+                    "verified": verified,
                     "interaction_dispatched": True,
                 },
             )
