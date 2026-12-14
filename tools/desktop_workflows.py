@@ -651,38 +651,3 @@ class DesktopWorkflowMixin:
             return ToolResponse.failure(
                 f"I couldn't switch to '{requested_title}': {error}"
             )
-
-    def save_document_as(self, file_path):
-        from pathlib import Path
-        path = Path(str(file_path).strip().strip('"')).expanduser()
-        if path.exists():
-            return ToolResponse.failure(
-                f"The destination already exists: {path}. I won't overwrite it "
-                "without a separate confirmation workflow."
-            )
-        if not path.parent.exists():
-            return ToolResponse.failure(
-                f"The destination folder doesn't exist: {path.parent}"
-            )
-        result = self.send_shortcut("^+s", "save as")
-        if not result.success:
-            return result
-        time.sleep(0.4)
-        try:
-            from pywinauto.keyboard import send_keys
-            previous = self._paste_text_via_clipboard(str(path))
-            send_keys("^v")
-            time.sleep(0.15)
-            send_keys("{ENTER}")
-            if previous is not None:
-                self._set_clipboard_text(previous)
-            time.sleep(0.25)
-            saved = path.is_file()
-            return ToolResponse.success(
-                f"I submitted the Save As path {path}."
-                + (" The file now exists." if saved else
-                   " Check the dialog to confirm the save completed."),
-                {"file_path": str(path), "verified": saved},
-            )
-        except Exception as error:
-            return ToolResponse.failure(f"I couldn't enter the Save As path: {error}")
