@@ -446,7 +446,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             (r"^cut\s+(?:all(?:\s+of)?(?:\s+the)?|everything)(?:\s+(?:text|content|selection))?$", "^a^x"),
             (r"^cut(?:\s+(?:(?:the\s+)?selected))?(?:\s+(?:text|content|selection))?$", "^x"),
             (r"^paste(?:\s+(?:(?:the|my)\s+)?(?:(?:copied|clipboard)\s+)?(?:text|content|contents))?$", "^v"),
-            (r"^paste\s+(?:what\s+I\s+copied|from\s+the\s+clipboard)$", "^v"),
+            (r"^paste\s+(?:what\s+i\s+copied|from\s+the\s+clipboard)$", "^v"),
         )
         for pattern, shortcut in patterns:
             if re.fullmatch(pattern, text):
