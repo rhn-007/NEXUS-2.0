@@ -309,25 +309,25 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     @staticmethod
     def _mouse_action_request(query):
         """Parse named mouse actions without accepting arbitrary coordinates."""
-        raw = re.sub(r"\\s+", " ", str(query or "").strip())
+        raw = re.sub(r"\s+", " ", str(query or "").strip())
         match = re.fullmatch(
-            r"(?:please\\s+)?right[- ]click(?:\\s+on)?\\s+(.+?)",
+            r"(?:please\s+)?right[- ]click(?:\s+on)?\s+(.+?)",
             raw, re.IGNORECASE,
         )
         if match:
             return {"action": "right_click", "target": match.group(1).strip()}
 
         match = re.fullmatch(
-            r"(?:please\\s+)?double[- ]click(?:\\s+on)?\\s+(.+?)",
+            r"(?:please\s+)?double[- ]click(?:\s+on)?\s+(.+?)",
             raw, re.IGNORECASE,
         )
         if match:
             return {"action": "double_click", "target": match.group(1).strip()}
 
         match = re.fullmatch(
-            r"(?:please\\s+)?scroll\\s+(up|down)"
-            r"(?:\\s+(?:in|over|on)\\s+(.+?))?"
-            r"(?:\\s+by\\s+(\\d+)(?:\\s+(?:notches|ticks|steps))?)?",
+            r"(?:please\s+)?scroll\s+(up|down)"
+            r"(?:\s+(?:in|over|on)\s+(.+?))?"
+            r"(?:\s+by\s+(\d+)(?:\s+(?:notches|ticks|steps))?)?",
             raw, re.IGNORECASE,
         )
         if match:
