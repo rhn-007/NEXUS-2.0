@@ -139,7 +139,6 @@ class MemoryNetworkCanvas(QWidget):
         self._phase = 0.0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._animate)
-        self._timer.start(50)
 
     def set_graph(self, nodes, edges):
         self.nodes, self.edges = nodes, edges
@@ -157,7 +156,19 @@ class MemoryNetworkCanvas(QWidget):
         self.query = str(query or "").strip().lower()
         self.update()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.selected_id:
+            self._timer.start(50)
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
     def _animate(self):
+        if not self.isVisible() or not self.selected_id:
+            self._timer.stop()
+            return
         self._phase = (self._phase + 0.09) % (2 * math.pi)
         self.update()
 
@@ -296,6 +307,10 @@ class MemoryNetworkCanvas(QWidget):
                 hit = self._hit(event.position().toPoint())
                 self.selected_id = hit["id"] if hit else None
                 self.node_selected = self.selected_id
+                if self.selected_id:
+                    self._timer.start(50)
+                else:
+                    self._timer.stop()
                 self.update()
                 self.parent()._show_selected(self.selected_id)
             event.accept()
@@ -447,6 +462,7 @@ class MemoryPage(QWidget):
             return
         node = matches[0]
         self.canvas.selected_id = node["id"]
+        self.canvas._timer.start(50)
         base = min(self.canvas.width() / 1000.0, self.canvas.height() / 700.0)
         factor = base * self.canvas.scale
         self.canvas.offset = QPointF(
