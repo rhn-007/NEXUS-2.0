@@ -868,10 +868,12 @@ class DesktopCommandTests(unittest.TestCase):
         success = ToolResponse.success("Shortcut sent.")
         with TemporaryDirectory() as temporary:
             destination = Path(temporary) / "NEXUS Save As Test.docx"
-            with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-                 patch.object(self.tool, "_window_title", return_value="Document1 - Word"), \\
-                 patch.object(self.tool, "send_shortcut", return_value=success) as send, \\
-                 patch.object(self.tool, "_wait_for_file_dialog", return_value=None):
+            with (
+                patch.object(self.tool, "_active_window", return_value=(window, None)),
+                patch.object(self.tool, "_window_title", return_value="Document1 - Word"),
+                patch.object(self.tool, "send_shortcut", return_value=success) as send,
+                patch.object(self.tool, "_wait_for_file_dialog", return_value=None),
+            ):
                 result = self.tool.save_document_as(str(destination))
 
         self.assertFalse(result.success)  # No dialog was simulated.
@@ -884,11 +886,13 @@ class DesktopCommandTests(unittest.TestCase):
         window = MagicMock()
         success = ToolResponse.success("Shortcut sent.")
         with TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "NEXUS Save As Test.txt"
-            with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-                 patch.object(self.tool, "_window_title", return_value="Untitled - Notepad"), \\
-                 patch.object(self.tool, "send_shortcut", return_value=success) as send, \\
-                 patch.object(self.tool, "_wait_for_file_dialog", return_value=None):
+            with (
+                patch.object(self.tool, "_active_window", return_value=(window, None)),
+                patch.object(self.tool, "_window_title", return_value="Untitled - Notepad"),
+                patch.object(self.tool, "send_shortcut", return_value=success) as send,
+                patch.object(self.tool, "_wait_for_file_dialog", return_value=None),
+            ):
+                result = self.tool.save_document_as(str(destination))
                 result = self.tool.save_document_as(str(destination))
 
         self.assertFalse(result.success)  # No dialog was simulated.
@@ -898,8 +902,11 @@ class DesktopCommandTests(unittest.TestCase):
         window = MagicMock()
         result = ToolResponse.success("Shortcut sent.")
         with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
-             patch.object(self.tool, "_window_title", return_value="Document1 - Word"), \\
-             patch.object(self.tool, "send_shortcut", return_value=result) as send:
+        with (
+            patch.object(self.tool, "_active_window", return_value=(window, None)),
+            patch.object(self.tool, "_window_title", return_value="Document1 - Word"),
+            patch.object(self.tool, "send_shortcut", return_value=result) as send,
+        ):
             actual = self.tool._execute_action("Save As")
 
         self.assertIs(actual, result)
