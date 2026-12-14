@@ -883,7 +883,7 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertIs(actual, result)
         send.assert_called_once_with("^v", "paste the copied text")
 
-    def test_new_document_commands_are_routed_to_desktop(self):
+    def test_new_document_commands_are_routed_to_desktop_workflow(self):
         commands = (
             "Create a new blank document",
             "Create a blank document",
@@ -898,15 +898,15 @@ class DesktopCommandTests(unittest.TestCase):
             for command in commands:
                 with self.subTest(command=command):
                     self.assertTrue(self.tool.can_handle(command))
-                    self.assertEqual(self.tool._shortcut_for(command), "^n")
+                    self.assertIsNone(self.tool._shortcut_for(command))
 
-    def test_new_document_command_sends_standard_new_shortcut(self):
-        result = ToolResponse.success("New document shortcut sent.")
-        with patch.object(self.tool, "send_shortcut", return_value=result) as send:
+    def test_new_document_command_uses_context_aware_workflow(self):
+        result = ToolResponse.success("New document workflow started.")
+        with patch.object(self.tool, "create_new_document", return_value=result) as create:
             actual = self.tool._execute_action("Create a new blank document")
 
         self.assertIs(actual, result)
-        send.assert_called_once_with("^n", "create a new blank document")
+        create.assert_called_once_with()
 
     def test_cut_all_selects_document_and_verifies_clipboard(self):
         window = MagicMock()
