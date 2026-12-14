@@ -580,6 +580,13 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
 
             shortcut = self._shortcut_for(text)
             if shortcut:
+                if shortcut == "^+s":
+                    window, error = self._active_window()
+                    if error:
+                        return ToolResponse.failure(error)
+                    title = self._window_title(window) or ""
+                    if "word" in title.casefold():
+                        shortcut = "{F12}"
                 return self.send_shortcut(shortcut, text)
 
             paragraph_index = self._paragraph_selection_index(query)
