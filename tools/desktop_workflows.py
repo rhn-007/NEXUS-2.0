@@ -570,7 +570,14 @@ class DesktopWorkflowMixin:
             return ToolResponse.failure(
                 f"The destination folder doesn't exist: {path.parent}"
             )
-        result = self.send_shortcut("^+s", "save as")
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+        title = self._window_title(window) or ""
+        # Word assigns Ctrl+Shift+S to Apply Styles. F12 is its Save As
+        # command; other applications retain the conventional Ctrl+Shift+S.
+        shortcut = "{F12}" if "word" in title.casefold() else "^+s"
+        result = self.send_shortcut(shortcut, "save as")
         if not result.success:
             return result
         dialog = self._wait_for_file_dialog("save")
