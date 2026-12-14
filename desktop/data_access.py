@@ -100,3 +100,36 @@ def summary_counts():
         "knowledge": count("SELECT COUNT(*) AS n FROM knowledge"),
         "research": count("SELECT COUNT(*) AS n FROM research_sessions"),
     }
+
+
+def memory_network_records(fact_limit=300, knowledge_limit=250, research_limit=100):
+    """Read real memory, learned-knowledge and research records for the graph.
+
+    A missing database/table returns None for that collection; callers must not
+    replace missing records with demo content.
+    """
+    facts = _query(
+        "SELECT id, key, value, created_at FROM memories "
+        "WHERE type = 'fact' ORDER BY id DESC LIMIT ?", (fact_limit,))
+    knowledge = _query(
+        "SELECT id, topic, title, content, source_url, source_name, confidence, "
+        "verification_status, tags, learned_at FROM knowledge "
+        "ORDER BY id DESC LIMIT ?", (knowledge_limit,))
+    research = _query(
+        "SELECT id, topic, original_query, summary, status, created_at, completed_at "
+        "FROM research_sessions ORDER BY id DESC LIMIT ?", (research_limit,))
+
+    # A database may legitimately have one subsystem but not another. Keep
+    # unavailable collections distinct from empty collections for the UI.
+    if facts is None and knowledge is None and research is None:
+        return None
+    return {
+        "facts": facts or [],
+        "knowledge": knowledge or [],
+        "research": research or [],
+        "availability": {
+            "facts": facts is not None,
+            "knowledge": knowledge is not None,
+            "research": research is not None,
+        },
+    }
