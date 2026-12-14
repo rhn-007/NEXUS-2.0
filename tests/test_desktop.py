@@ -1177,6 +1177,131 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertTrue(result.success)
         control.click_input.assert_called_once()
 
+    def test_mouse_action_commands_are_recognized_and_parsed(self):
+        cases = {
+            "Right-click on the File menu": {
+                "action": "right_click", "target": "the File menu"
+            },
+            "Double-click the Save button": {
+                "action": "double_click", "target": "the Save button"
+            },
+            "Scroll down in the document by 4 notches": {
+                "action": "scroll", "direction": "down",
+                "target": "the document", "amount": 4
+            },
+            "Please scroll up": {
+                "action": "scroll", "direction": "up",
+                "target": None, "amount": 3
+            },
+        }
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command, expected in cases.items():
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+                    self.assertEqual(
+                        self.tool._mouse_action_request(command), expected
+                    )
+
+    def test_scroll_rejects_unbounded_notch_counts(self):
+        self.assertIsNone(
+            self.tool._mouse_action_request("scroll down by 100 notches")
+        )
+
+    def test_right_click_targets_one_accessible_control(self):
+        window = MagicMock()
+        window.window_text.return_value = "Notepad"
+        control = MagicMock()
+        control.window_text.return_value = "File"
+        control.element_info.name = "File"
+        control.element_info.control_type = "MenuItem"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="File"
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["interaction_dispatched"])
+        self.assertFalse(result.data["verified"])
+        control.click_input.assert_called_once_with(button="right")
+
+    def test_double_click_uses_accessible_target(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.window_text.return_value = "NEXUS Phase 2 Test.txt"
+        control.element_info.name = "NEXUS Phase 2 Test.txt"
+        control.element_info.control_type = "ListItem"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="File Explorer"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.perform_mouse_action(
+                action="double_click", target="NEXUS Phase 2 Test.txt"
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["interaction_dispatched"])
+        control.double_click_input.assert_called_once_with()
+
+    def test_mouse_targeting_rejects_ambiguous_controls(self):
+        window = MagicMock()
+        controls = []
+        for _ in range(2):
+            control = MagicMock()
+            control.window_text.return_value = "Open"
+            control.element_info.name = "Open"
+            control.element_info.control_type = "Button"
+            control.is_visible.return_value = True
+            control.is_enabled.return_value = True
+            controls.append(control)
+        window.descendants.return_value = controls
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Editor"):
+            result = self.tool.perform_mouse_action(
+                action="double_click", target="Open"
+            )
+
+        self.assertFalse(result.success)
+        self.assertIn("2 visible controls", result.message)
+        for control in controls:
+            control.double_click_input.assert_not_called()
+
+    def test_scroll_reports_verified_position_change(self):
+        from types import SimpleNamespace
+
+        window = MagicMock()
+        window.rectangle.return_value = SimpleNamespace(
+            left=0, top=0, right=800, bottom=600
+        )
+        mouse = types.ModuleType("pywinauto.mouse")
+        mouse.scroll = MagicMock()
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.__path__ = []
+
+        with patch.dict(sys.modules, {
+            "pywinauto": pywinauto,
+            "pywinauto.mouse": mouse,
+        }), patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Document"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \\
+             patch.object(self.tool, "_vertical_scroll_percent", side_effect=[20.0, 35.0]):
+            result = self.tool.perform_mouse_action(
+                action="scroll", direction="down", amount=3
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        mouse.scroll.assert_called_once_with(coords=(400, 300), wheel_dist=-3)
+
     def test_document_filename_resolves_from_documents_folder(self):
         from pathlib import Path
 
