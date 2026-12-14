@@ -216,7 +216,7 @@ class MemoryNetworkCanvas(QWidget):
             if selected_edge:
                 t = (self._phase / (2 * math.pi)) % 1.0
                 pulse = p1 + (p2 - p1) * t
-                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setPen(QPen(Qt.PenStyle.NoPen))
                 painter.setBrush(QColor(255, 198, 112, 220))
                 painter.drawEllipse(pulse, 2.2, 2.2)
 
@@ -238,7 +238,7 @@ class MemoryNetworkCanvas(QWidget):
                 QColor(91, 204, 255) if is_fact else QColor(54, 151, 255))
             radius = (7.0 if selected else 4.5 if hovered or neighbour else 3.0)
             color.setAlpha(alpha)
-            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setPen(QPen(Qt.PenStyle.NoPen))
             painter.setBrush(color)
             painter.drawEllipse(point, radius, radius)
             if selected or hovered:
@@ -345,6 +345,7 @@ class MemoryPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search memories, topics or content...")
         self.search.textChanged.connect(self._search)
+        self.search.returnPressed.connect(self._focus_search_result)
         toolbar.addWidget(self.search, 1)
         self.filter = QComboBox()
         self.filter.addItem("All")
@@ -436,6 +437,25 @@ class MemoryPage(QWidget):
 
     def _filter(self, category):
         self.canvas.set_filter(category)
+
+    def _focus_search_result(self):
+        query = self.search.text().strip().lower()
+        matches = [n for n in self._nodes if query and query in
+                   (n["title"] + " " + n["content"] + " " + n["cluster"]).lower()]
+        if not matches:
+            self.note.setText("NO MATCHING MEMORIES FOUND.")
+            return
+        node = matches[0]
+        self.canvas.selected_id = node["id"]
+        base = min(self.canvas.width() / 1000.0, self.canvas.height() / 700.0)
+        factor = base * self.canvas.scale
+        self.canvas.offset = QPointF(
+            -(node["x"] - 500) * factor,
+            -(node["y"] - 350) * factor,
+        )
+        self.canvas.update()
+        self._show_selected(node["id"])
+        self.note.setText(f"FOCUSED: {node['title']}")
 
     def _search(self, query):
         self.canvas.set_query(query)
