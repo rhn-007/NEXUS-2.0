@@ -77,7 +77,12 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         "CheckBox", "RadioButton", "SplitButton",
     }
     MOUSE_TARGET_TYPES = CLICKABLE_TYPES | {
-        "ListItem", "TreeItem", "DataItem", "Text",
+        "ListItem", "TreeItem", "DataItem", "Text", "Edit", "Document",
+    }
+    EDITABLE_SURFACE_TYPES = {"Edit", "Document"}
+    EDITABLE_SURFACE_ALIASES = {
+        "text area", "text editor", "editing area", "editor",
+        "document area", "document", "document text",
     }
 
     TRANSIENT_WINDOW_TITLES = {"task switching", "task view", "program manager"}
@@ -1463,7 +1468,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if target:
                 normalized = self._normalize_control_name(target)
                 matches = []
-                for control in window.descendants():
+                descendants = window.descendants()
+                for control in descendants:
                     try:
                         if (
                             self._normalize_control_name(self._read_control_name(control)) == normalized
@@ -1475,7 +1481,30 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                                 matches.append(control)
                     except Exception:
                         continue
+
+                # Generic descriptions such as "text area" refer to the
+                # application's editable document surface, not necessarily
+                # to a control whose accessible Name literally says "text area".
+                # Resolve these aliases by UIA control type across applications.
+                if not matches and normalized in self.EDITABLE_SURFACE_ALIASES:
+                    for control in descendants:
+                        try:
+                            kind = str(control.element_info.control_type or "")
+                            if (
+                                kind in self.EDITABLE_SURFACE_TYPES
+                                and control.is_visible()
+                                and control.is_enabled()
+                            ):
+                                matches.append(control)
+                        except Exception:
+                            continue
+
                 if not matches:
+                    if normalized in self.EDITABLE_SURFACE_ALIASES:
+                        return ToolResponse.failure(
+                            f"I couldn't identify a visible, enabled editable text surface in {title}. "
+                            "The application may not expose its editing area through Windows UI Automation."
+                        )
                     return ToolResponse.failure(
                         f"I couldn't find an enabled, visible control named '{normalized}' in {title}."
                     )
