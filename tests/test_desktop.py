@@ -1230,6 +1230,51 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertFalse(result.data["verified"])
         control.click_input.assert_called_once_with(button="right")
 
+    def test_right_click_resolves_generic_text_area_to_edit_control(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.window_text.return_value = "Text Editor"
+        control.element_info.name = "Text Editor"
+        control.element_info.control_type = "Edit"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="the text area"
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["interaction_dispatched"])
+        control.click_input.assert_called_once_with(button="right")
+
+    def test_generic_text_area_target_rejects_multiple_edit_controls(self):
+        window = MagicMock()
+        controls = []
+        for name in ("Editor one", "Editor two"):
+            control = MagicMock()
+            control.window_text.return_value = name
+            control.element_info.name = name
+            control.element_info.control_type = "Edit"
+            control.is_visible.return_value = True
+            control.is_enabled.return_value = True
+            controls.append(control)
+        window.descendants.return_value = controls
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+             patch.object(self.tool, "_window_title", return_value="Editor"):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="text area"
+            )
+
+        self.assertFalse(result.success)
+        self.assertIn("2 visible controls", result.message)
+        for control in controls:
+            control.click_input.assert_not_called()
+
     def test_right_click_verifies_a_visible_ui_change(self):
         window = MagicMock()
         control = MagicMock()
