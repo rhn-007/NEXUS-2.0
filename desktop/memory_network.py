@@ -11,7 +11,7 @@ import re
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QBrush, QFont, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QBrush, QFont, QPainter, QPen, QRadialGradient, QPainterPath
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QTextBrowser, QVBoxLayout, QWidget, QSizePolicy,
@@ -300,15 +300,24 @@ class MemoryNetworkCanvas(QWidget):
             color = QColor(255, 157, 57, 205) if selected_edge else QColor(31, 166, 245, 125)
             if dim:
                 color.setAlpha(17)
+            # A gentle deterministic bow gives filaments an organic spatial
+            # feel while preserving the exact endpoints on the memory spheres.
+            bend_seed = hashlib.sha1((edge["source"] + edge["target"]).encode("utf-8")).digest()[0]
+            bend = (bend_seed / 255.0 - 0.5) * min(22.0, length * 0.10)
+            control = QPointF((start.x() + end.x()) * 0.5 - uy * bend,
+                              (start.y() + end.y()) * 0.5 + ux * bend)
+            filament = QPainterPath(start)
+            filament.quadTo(control, end)
+
             # Soft filament halo followed by a crisp luminous core.
             halo = QColor(color)
             halo.setAlpha(max(5, color.alpha() // 3))
             painter.setPen(QPen(halo, 4.2 if selected_edge else 2.8, Qt.PenStyle.SolidLine,
                                 Qt.PenCapStyle.RoundCap))
-            painter.drawLine(start, end)
+            painter.drawPath(filament)
             painter.setPen(QPen(color, 1.45 if selected_edge else .9,
                                 Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(start, end)
+            painter.drawPath(filament)
 
             if not dim and length > 18:
                 # A travelling light gives every real association a subtle pulse.
