@@ -51,6 +51,20 @@ class MemoryGraphTests(unittest.TestCase):
         self.assertEqual((first[0]["x"], first[0]["y"], first[0]["z"]),
                          (second[0]["x"], second[0]["y"], second[0]["z"]))
 
+    def test_cluster_members_occupy_a_three_dimensional_volume(self):
+        records = {
+            "facts": [
+                {"id": index, "key": f"topic {index}", "value": "robotics artificial intelligence"}
+                for index in range(1, 9)
+            ],
+            "knowledge": [],
+            "research": [],
+        }
+        nodes, _ = build_memory_graph(records)
+        self.assertGreater(max(node["x"] for node in nodes) - min(node["x"] for node in nodes), 1.0)
+        self.assertGreater(max(node["y"] for node in nodes) - min(node["y"] for node in nodes), 1.0)
+        self.assertGreater(max(node["z"] for node in nodes) - min(node["z"] for node in nodes), 1.0)
+
     def test_empty_database_records_produce_empty_network(self):
         nodes, edges = build_memory_graph({"facts": [], "knowledge": [], "research": []})
         self.assertEqual(nodes, [])
