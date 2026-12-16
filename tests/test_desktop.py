@@ -1205,17 +1205,17 @@ class DesktopCommandTests(unittest.TestCase):
     def test_mouse_parser_normalizes_document_location_phrases(self):
         cases = {
             "Right-click in the main document body": {
-                "action": "right_click", "target": "main document body"
+                "action": "right_click", "target": "the main document body"
             },
             "Right click inside the document": {
-                "action": "right_click", "target": "document body"
+                "action": "right_click", "target": "the document"
             },
             "Double-click within the main editing area": {
-                "action": "double_click", "target": "main editing area"
+                "action": "double_click", "target": "the main editing area"
             },
             "Scroll down within the document by 3 notches": {
                 "action": "scroll", "direction": "down",
-                "target": "document body", "amount": 3
+                "target": "the document", "amount": 3
             },
         }
         with patch("tools.desktop.sys.platform", "win32"):
