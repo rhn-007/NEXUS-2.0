@@ -13,7 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QBrush, QFont, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QTextBrowser, QVBoxLayout, QWidget,
+    QTextBrowser, QVBoxLayout, QWidget, QSizePolicy,
 )
 
 from desktop import data_access
@@ -135,7 +135,7 @@ class MemoryNetworkCanvas(QWidget):
         self.query = ""
         self.selected_id = None
         self.hover_id = None
-        self.scale = 0.78
+        self.scale = 1.12
         self.offset = QPointF(0, 0)
         self._drag = None
         self._phase = 0.0
@@ -181,14 +181,17 @@ class MemoryNetworkCanvas(QWidget):
         base = min(self.width() / 1000.0, self.height() / 700.0)
         factor = base * self.scale * self._perspective(node)
         cx, cy = self.width() / 2.0, self.height() / 2.0
+        # A small depth-dependent parallax offset makes the stable graph read
+        # as a volume instead of a flat plane, without moving records randomly.
+        depth = float(node.get("z", 0.0))
         return QPointF(
-            cx + (node["x"] - 500) * factor + self.offset.x(),
-            cy + (node["y"] - 350) * factor + self.offset.y(),
+            cx + (node["x"] - 500) * factor + depth * 0.045 + self.offset.x(),
+            cy + (node["y"] - 350) * factor - depth * 0.018 + self.offset.y(),
         )
 
     def _radius(self, node, selected=False, hovered=False, neighbour=False):
         perspective = self._perspective(node)
-        base = 8.2 if selected else 6.0 if hovered or neighbour else 4.7
+        base = 10.2 if selected else 7.8 if hovered or neighbour else 6.4
         return max(2.4, base * (0.72 + perspective * 0.38) * min(1.5, self.scale ** 0.18))
 
     def _shown(self, node):
@@ -231,6 +234,30 @@ class MemoryNetworkCanvas(QWidget):
 
         by_id = {node["id"]: node for node in self.nodes}
         active = self._neighbours(self.selected_id) if self.selected_id else set()
+
+        # Soft spatial fields distinguish real memory clusters without adding fake nodes.
+        cluster_points = {}
+        for node in self.nodes:
+            if self._shown(node):
+                cluster_points.setdefault(node["cluster"], []).append(self._point(node))
+        for cluster_name, points in cluster_points.items():
+            if not points:
+                continue
+            centre = QPointF(
+                sum(point.x() for point in points) / len(points),
+                sum(point.y() for point in points) / len(points),
+            )
+            spread = max((math.hypot(point.x() - centre.x(), point.y() - centre.y()) for point in points), default=36.0)
+            field_radius = max(42.0, min(150.0, spread + 34.0))
+            hue = int(hashlib.sha1(str(cluster_name).encode("utf-8")).hexdigest()[:4], 16) % 360
+            field_color = QColor.fromHsv(hue, 175, 245, 24)
+            field = QRadialGradient(centre, field_radius)
+            field.setColorAt(0.0, field_color)
+            field.setColorAt(0.72, QColor(field_color.red(), field_color.green(), field_color.blue(), 8))
+            field.setColorAt(1.0, QColor(field_color.red(), field_color.green(), field_color.blue(), 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(field))
+            painter.drawEllipse(centre, field_radius, field_radius)
 
         # Draw distant edges first. Their endpoints stop at the spherical surfaces.
         for edge in self.edges:
@@ -445,8 +472,11 @@ class MemoryPage(QWidget):
         self.search.setPlaceholderText("Search memories, topics or content...")
         self.search.textChanged.connect(self._search)
         self.search.returnPressed.connect(self._focus_search_result)
+        self.search.setMinimumWidth(260)
+        self.search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         toolbar.addWidget(self.search, 1)
         self.filter = QComboBox()
+        self.filter.setFixedWidth(190)
         self.filter.addItem("All")
         self.filter.currentTextChanged.connect(self._filter)
         toolbar.addWidget(self.filter)
@@ -527,6 +557,23 @@ class MemoryPage(QWidget):
         self.stats.setText(
             f"{len(self._nodes)} MEMORIES  •  {len(self._edges)} ASSOCIATIONS  •  {len(categories)} CLUSTERS"
         )
+        if not self.canvas.selected_id:
+            cluster_counts = {}
+            for memory in self._nodes:
+                cluster_counts[memory["cluster"]] = cluster_counts.get(memory["cluster"], 0) + 1
+            overview = [
+                "<h3>NETWORK OVERVIEW</h3>",
+                f"<p><b>{len(self._nodes)}</b> stored memories</p>",
+                f"<p><b>{len(self._edges)}</b> evidence-based associations</p>",
+                f"<p><b>{len(categories)}</b> memory clusters</p>",
+                "<h3>CLUSTERS</h3><ul>",
+            ]
+            for name, count in sorted(cluster_counts.items(), key=lambda item: (-item[1], item[0]))[:12]:
+                overview.append(f"<li>{html.escape(str(name))} — {count} memories</li>")
+            overview.append("</ul><p>Select a sphere to inspect its content, source and related memories. Scroll to zoom; drag to move through the network.</p>")
+            self.detail_title.setText("MEMORY NETWORK OVERVIEW")
+            self.detail_kind.setText("Live map of stored NEXUS knowledge")
+            self.detail_text.setHtml("".join(overview))
         self.network_count.setText(f"{len(self._nodes)} NODES / {len(self._edges)} LINKS")
         if not self._nodes:
             self.note.setText("NO MEMORY RECORDS FOUND — THE NETWORK WILL APPEAR AS NEXUS LEARNS.")
