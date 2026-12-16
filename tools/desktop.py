@@ -83,6 +83,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     EDITABLE_SURFACE_ALIASES = {
         "text area", "text editor", "editing area", "editor",
         "document area", "document", "document text",
+        "document body", "main document body", "main editing area",
     }
 
     TRANSIENT_WINDOW_TITLES = {"task switching", "task view", "program manager"}
@@ -1482,10 +1483,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     except Exception:
                         continue
 
-                # Generic descriptions such as "text area" refer to the
-                # application's editable document surface, not necessarily
-                # to a control whose accessible Name literally says "text area".
-                # Resolve these aliases by UIA control type across applications.
+                # Generic descriptions refer to editable surfaces, not
+                # necessarily controls literally named by the user.
                 if not matches and normalized in self.EDITABLE_SURFACE_ALIASES:
                     for control in descendants:
                         try:
@@ -1498,6 +1497,31 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                                 matches.append(control)
                         except Exception:
                             continue
+
+                    # For an explicitly requested main document body, select
+                    # the uniquely dominant editable surface by accessible
+                    # bounding area. This avoids choosing among smaller
+                    # auxiliary editors such as headers, footers, or comments.
+                    if normalized in {
+                        "main document body", "document body", "main editing area"
+                    } and len(matches) > 1:
+                        measured = []
+                        for control in matches:
+                            try:
+                                rect = control.rectangle()
+                                area = max(0, rect.right - rect.left) * max(
+                                    0, rect.bottom - rect.top
+                                )
+                                measured.append((area, control))
+                            except Exception:
+                                measured = []
+                                break
+                        measured.sort(key=lambda item: item[0], reverse=True)
+                        if (
+                            len(measured) > 1
+                            and measured[0][0] > measured[1][0] * 1.25
+                        ):
+                            matches = [measured[0][1]]
 
                 if not matches:
                     if normalized in self.EDITABLE_SURFACE_ALIASES:
