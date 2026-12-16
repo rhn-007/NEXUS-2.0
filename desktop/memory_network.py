@@ -91,6 +91,8 @@ def build_memory_graph(records):
             radius = 28 + 25 * math.sqrt(index + 1)
             node["x"] = cx + math.cos(angle) * radius
             node["y"] = cy + math.sin(angle) * radius
+            # Stable depth gives the graph a real perspective without reshuffling.
+            node["z"] = (digest[2] / 255.0 - 0.5) * 420.0
 
     edges = []
     # Use explicit shared topic/tag tokens only; limit degree to keep the map
@@ -158,28 +160,36 @@ class MemoryNetworkCanvas(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self.selected_id:
-            self._timer.start(50)
+        self._timer.start(40)
 
     def hideEvent(self, event):
         self._timer.stop()
         super().hideEvent(event)
 
     def _animate(self):
-        if not self.isVisible() or not self.selected_id:
+        if not self.isVisible():
             self._timer.stop()
             return
-        self._phase = (self._phase + 0.09) % (2 * math.pi)
+        self._phase = (self._phase + 0.055) % (2 * math.pi)
         self.update()
+
+    def _perspective(self, node):
+        # Negative z is closer to the camera; positive z recedes into depth.
+        return 700.0 / (700.0 + float(node.get("z", 0.0)))
 
     def _point(self, node):
         base = min(self.width() / 1000.0, self.height() / 700.0)
-        factor = base * self.scale
+        factor = base * self.scale * self._perspective(node)
         cx, cy = self.width() / 2.0, self.height() / 2.0
         return QPointF(
             cx + (node["x"] - 500) * factor + self.offset.x(),
             cy + (node["y"] - 350) * factor + self.offset.y(),
         )
+
+    def _radius(self, node, selected=False, hovered=False, neighbour=False):
+        perspective = self._perspective(node)
+        base = 8.2 if selected else 6.0 if hovered or neighbour else 4.7
+        return max(2.4, base * (0.72 + perspective * 0.38) * min(1.5, self.scale ** 0.18))
 
     def _shown(self, node):
         return self.visible_ids is None or node["id"] in self.visible_ids
@@ -201,66 +211,140 @@ class MemoryNetworkCanvas(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor(3, 9, 22))
-        # Quiet radial atmosphere, similar to the supplied neural-network reference.
-        glow = QRadialGradient(self.width() * .52, self.height() * .48,
-                               max(self.width(), self.height()) * .72)
-        glow.setColorAt(0, QColor(10, 43, 88, 105))
-        glow.setColorAt(1, QColor(2, 7, 18, 0))
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.fillRect(self.rect(), QColor(2, 7, 18))
+
+        # Deep blue atmospheric field and faint distant stars.
+        glow = QRadialGradient(self.width() * .52, self.height() * .46,
+                               max(self.width(), self.height()) * .78)
+        glow.setColorAt(0, QColor(7, 48, 91, 145))
+        glow.setColorAt(.55, QColor(4, 23, 49, 75))
+        glow.setColorAt(1, QColor(1, 5, 14, 0))
         painter.fillRect(self.rect(), QBrush(glow))
+        for index in range(54):
+            x = (index * 173 + 37) % max(1, self.width())
+            y = (index * 97 + 19) % max(1, self.height())
+            alpha = 28 + int(18 * (0.5 + 0.5 * math.sin(self._phase + index)))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(73, 173, 232, alpha))
+            painter.drawEllipse(QPointF(x, y), 1.0, 1.0)
 
         by_id = {node["id"]: node for node in self.nodes}
         active = self._neighbours(self.selected_id) if self.selected_id else set()
+
+        # Draw distant edges first. Their endpoints stop at the spherical surfaces.
         for edge in self.edges:
             a, b = by_id.get(edge["source"]), by_id.get(edge["target"])
             if not a or not b or not self._shown(a) or not self._shown(b):
                 continue
             selected_edge = self.selected_id in (edge["source"], edge["target"])
             dim = self.selected_id and not selected_edge
-            color = QColor(255, 157, 57, 190) if selected_edge else QColor(45, 151, 226, 105)
-            if dim:
-                color.setAlpha(24)
-            pen = QPen(color, 1.45 if selected_edge else 0.85)
-            painter.setPen(pen)
             p1, p2 = self._point(a), self._point(b)
-            painter.drawLine(p1, p2)
-            if selected_edge:
-                t = (self._phase / (2 * math.pi)) % 1.0
-                pulse = p1 + (p2 - p1) * t
-                painter.setPen(QPen(Qt.PenStyle.NoPen))
-                painter.setBrush(QColor(255, 198, 112, 220))
-                painter.drawEllipse(pulse, 2.2, 2.2)
+            dx, dy = p2.x() - p1.x(), p2.y() - p1.y()
+            length = max(1.0, math.hypot(dx, dy))
+            ux, uy = dx / length, dy / length
+            r1 = self._radius(a, selected=(a["id"] == self.selected_id))
+            r2 = self._radius(b, selected=(b["id"] == self.selected_id))
+            start = QPointF(p1.x() + ux * r1 * .82, p1.y() + uy * r1 * .82)
+            end = QPointF(p2.x() - ux * r2 * .82, p2.y() - uy * r2 * .82)
 
-        for node in self.nodes:
+            color = QColor(255, 157, 57, 205) if selected_edge else QColor(31, 166, 245, 125)
+            if dim:
+                color.setAlpha(17)
+            # Soft filament halo followed by a crisp luminous core.
+            halo = QColor(color)
+            halo.setAlpha(max(5, color.alpha() // 3))
+            painter.setPen(QPen(halo, 4.2 if selected_edge else 2.8, Qt.PenStyle.SolidLine,
+                                Qt.PenCapStyle.RoundCap))
+            painter.drawLine(start, end)
+            painter.setPen(QPen(color, 1.45 if selected_edge else .9,
+                                Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(start, end)
+
+            if not dim and length > 18:
+                # A travelling light gives every real association a subtle pulse.
+                phase = (self._phase / (2 * math.pi) + (len(edge["source"]) % 7) / 7.0) % 1.0
+                pulse = QPointF(start.x() + (end.x() - start.x()) * phase,
+                                start.y() + (end.y() - start.y()) * phase)
+                particle_glow = QRadialGradient(pulse, 6.0)
+                particle_glow.setColorAt(0, QColor(210, 245, 255, 210))
+                particle_glow.setColorAt(1, QColor(45, 174, 255, 0))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(particle_glow))
+                painter.drawEllipse(pulse, 6.0, 6.0)
+                painter.setBrush(QColor(190, 237, 255, 225))
+                painter.drawEllipse(pulse, 1.5, 1.5)
+
+        # Spheres are painted back-to-front to strengthen the 3D depth cue.
+        for node in sorted(self.nodes, key=lambda item: item.get("z", 0.0), reverse=True):
             if not self._shown(node):
                 continue
             point = self._point(node)
             selected = node["id"] == self.selected_id
             hovered = node["id"] == self.hover_id
-            matched = self._matches(node)
             neighbour = node["id"] in active
+            matched = self._matches(node)
             if self.selected_id and not (selected or neighbour):
-                alpha = 55
+                alpha = 62
             else:
-                alpha = 255 if matched else 65
+                alpha = 255 if matched else 72
             is_research = node["kind"] == "Research memory"
             is_fact = node["kind"] == "Personal fact"
-            color = QColor(255, 166, 66) if selected or is_research else (
-                QColor(91, 204, 255) if is_fact else QColor(54, 151, 255))
-            radius = (7.0 if selected else 4.5 if hovered or neighbour else 3.0)
-            color.setAlpha(alpha)
-            painter.setPen(QPen(Qt.PenStyle.NoPen))
-            painter.setBrush(color)
+            warm = selected or is_research
+            core = QColor(255, 174, 75) if warm else (
+                QColor(105, 224, 255) if is_fact else QColor(53, 166, 255))
+            core.setAlpha(alpha)
+            radius = self._radius(node, selected, hovered, neighbour)
+
+            # Atmospheric outer glow.
+            halo_radius = radius * (3.4 if selected else 2.7 if hovered or neighbour else 2.15)
+            halo = QRadialGradient(point, halo_radius)
+            halo_color = QColor(core)
+            halo_color.setAlpha(int(alpha * (0.24 if selected or hovered else 0.14)))
+            halo.setColorAt(0, halo_color)
+            halo.setColorAt(.48, QColor(core.red(), core.green(), core.blue(),
+                                        int(alpha * .055)))
+            halo.setColorAt(1, QColor(core.red(), core.green(), core.blue(), 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(halo))
+            painter.drawEllipse(point, halo_radius, halo_radius)
+
+            # A radial gradient and specular highlight make each point read as a sphere.
+            sphere_center = QPointF(point.x() - radius * .28, point.y() - radius * .34)
+            sphere = QRadialGradient(sphere_center, radius * 1.85)
+            if warm:
+                sphere.setColorAt(0, QColor(255, 246, 220, alpha))
+                sphere.setColorAt(.22, QColor(255, 190, 91, alpha))
+                sphere.setColorAt(.66, QColor(255, 112, 25, alpha))
+                sphere.setColorAt(1, QColor(104, 35, 15, alpha))
+            else:
+                sphere.setColorAt(0, QColor(235, 252, 255, alpha))
+                sphere.setColorAt(.2, QColor(111, 225, 255, alpha))
+                sphere.setColorAt(.62, QColor(18, 139, 245, alpha))
+                sphere.setColorAt(1, QColor(5, 39, 112, alpha))
+            painter.setBrush(QBrush(sphere))
+            painter.setPen(QPen(QColor(core.red(), core.green(), core.blue(),
+                                       min(220, alpha)), .7))
             painter.drawEllipse(point, radius, radius)
-            if selected or hovered:
-                halo = QColor(color)
-                halo.setAlpha(50)
-                painter.setBrush(halo)
-                painter.drawEllipse(point, radius * 3.0, radius * 3.0)
-            if self.scale > 0.95 or selected or hovered:
-                painter.setPen(QColor(218, 233, 248, alpha))
-                painter.setFont(QFont("Segoe UI", 8))
-                painter.drawText(QPointF(point.x() + 9, point.y() - 7),
+
+            # Small specular glint and selected-node orbit.
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(255, 255, 255, min(235, alpha)))
+            painter.drawEllipse(QPointF(point.x() - radius * .32,
+                                        point.y() - radius * .38),
+                                max(1.0, radius * .17), max(1.0, radius * .17))
+            if selected:
+                ring_radius = radius * (1.75 + .08 * math.sin(self._phase * 1.7))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(QColor(255, 190, 103, 175), 1.15))
+                painter.drawEllipse(point, ring_radius, ring_radius)
+
+            if self.scale > 1.0 or selected or hovered:
+                label_color = QColor(225, 240, 252, alpha)
+                painter.setPen(label_color)
+                painter.setFont(QFont("Segoe UI", 8 if not selected else 9))
+                painter.drawText(QPointF(point.x() + radius + 5,
+                                         point.y() - radius - 3),
                                  node["title"][:32])
         painter.end()
 
