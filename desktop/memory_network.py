@@ -5,6 +5,7 @@ share explicit topic/tag metadata or meaningful terms. Such edges are labelled
 as inferred associations in the detail panel; no memory content is fabricated.
 """
 import hashlib
+import html
 import math
 import re
 import time
