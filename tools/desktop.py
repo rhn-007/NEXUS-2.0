@@ -345,7 +345,10 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         for pattern, action in click_patterns:
             match = re.fullmatch(pattern, raw, re.IGNORECASE)
             if match:
-                target = cls._normalize_mouse_target(match.group(1))
+                target = re.sub(
+                    r"^(?:(?:in|inside|within|on|over|at)\\s+)+", "",
+                    match.group(1).strip(), flags=re.IGNORECASE,
+                )
                 return {"action": action, "target": target} if target else None
 
         match = re.fullmatch(
@@ -358,7 +361,10 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             amount = int(match.group(3) or 3)
             if not 1 <= amount <= 20:
                 return None
-            target = cls._normalize_mouse_target(match.group(2)) if match.group(2) else None
+            target = re.sub(
+                r"^(?:(?:in|inside|within|on|over|at)\\s+)+", "",
+                match.group(2).strip(), flags=re.IGNORECASE,
+            ) if match.group(2) else None
             return {
                 "action": "scroll",
                 "direction": match.group(1).casefold(),
@@ -1483,7 +1489,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         try:
             target_control = None
             if target:
-                normalized = self._normalize_control_name(target)
+                normalized = self._normalize_control_name(
+                    self._normalize_mouse_target(target)
+                )
                 matches = []
                 descendants = window.descendants()
                 for control in descendants:
@@ -1564,7 +1572,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 target_control = matches[0]
 
             if action == "double_click" and target:
-                normalized = self._normalize_control_name(target)
+                normalized = self._normalize_control_name(
+                    self._normalize_mouse_target(target)
+                )
                 if normalized in self.SENSITIVE_LABELS or any(
                     normalized.startswith(label + " ") for label in self.SENSITIVE_LABELS
                 ):
@@ -1589,7 +1599,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 verified = before is not None and after is not None and before != after
                 message = (
                     f"I scrolled {direction} {amount} notches"
-                    + (f" over '{self._normalize_control_name(target)}'" if target else f" in {title}")
+                    + (f" over '{normalized}'" if target else f" in {title}")
                     + (" and verified that the vertical scroll position changed."
                        if verified else ". The scroll input was sent, but this control did not expose "
                        "enough state to verify the resulting position.")
@@ -1599,7 +1609,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     "action": "scroll",
                     "direction": direction,
                     "amount": int(amount),
-                    "target": self._normalize_control_name(target) if target else None,
+                    "target": normalized if target else None,
                     "verified": verified,
                     "interaction_dispatched": True,
                 })
@@ -1623,7 +1633,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             verified = after_snapshot != before_snapshot
             message = (
                 f"I sent a {action.replace('_', ' ')} to "
-                f"'{self._normalize_control_name(target)}' in {title}. "
+                f"'{normalized}' in {title}. "
             )
             message += (
                 "I detected a change in the visible UI afterward."
