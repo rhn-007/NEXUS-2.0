@@ -315,27 +315,42 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 logger.debug("Waiting for Word's new-document screen.", exc_info=True)
             time.sleep(0.1)
         return ToolResponse.failure("I sent Ctrl+N to Word, but couldn't identify the Blank document control on its New screen or verify that a new document opened. I did not guess at another control.")
-    @staticmethod
-    def _mouse_action_request(query):
-        """Parse named mouse actions without accepting arbitrary coordinates."""
-        raw = re.sub(r"\s+", " ", str(query or "").strip())
-        match = re.fullmatch(
-            r"(?:please\s+)?right[- ]click(?:\s+on)?\s+(.+?)",
-            raw, re.IGNORECASE,
-        )
-        if match:
-            return {"action": "right_click", "target": match.group(1).strip()}
+    @classmethod
+    def _normalize_mouse_target(cls, target):
+        """Normalize conversational location phrases into stable target aliases."""
+        value = re.sub(r"\s+", " ", str(target or "").strip()).casefold()
+        value = re.sub(r"^(?:(?:in|inside|within|on|over|at)\s+)+", "", value)
+        value = re.sub(r"^(?:(?:the|this|that)\s+)+", "", value)
+        value = re.sub(r"[.!?]+$", "", value).strip()
+        aliases = {
+            "main document": "main document body",
+            "document": "document body",
+            "document content": "main document body",
+            "document canvas": "main document body",
+            "page content": "main document body",
+            "main editing surface": "main document body",
+            "main editor": "main document body",
+            "text editing area": "text area",
+        }
+        return aliases.get(value, value)
 
-        match = re.fullmatch(
-            r"(?:please\s+)?double[- ]click(?:\s+on)?\s+(.+?)",
-            raw, re.IGNORECASE,
+    @classmethod
+    def _mouse_action_request(cls, query):
+        """Parse named mouse actions without accepting arbitrary coordinates."""
+        raw = re.sub(r"\s+", " ", str(query or "").strip()).rstrip(" .!?")
+        click_patterns = (
+            (r"(?:please\s+)?right[- ]click(?:\s+(?:on|in|inside|within|at))?\s+(.+)", "right_click"),
+            (r"(?:please\s+)?double[- ]click(?:\s+(?:on|in|inside|within|at))?\s+(.+)", "double_click"),
         )
-        if match:
-            return {"action": "double_click", "target": match.group(1).strip()}
+        for pattern, action in click_patterns:
+            match = re.fullmatch(pattern, raw, re.IGNORECASE)
+            if match:
+                target = cls._normalize_mouse_target(match.group(1))
+                return {"action": action, "target": target} if target else None
 
         match = re.fullmatch(
             r"(?:please\s+)?scroll\s+(up|down)"
-            r"(?:\s+(?:in|over|on)\s+(.+?))?"
+            r"(?:\s+(?:in|over|on|inside|within|at)\s+(.+?))?"
             r"(?:\s+by\s+(\d+)(?:\s+(?:notches|ticks|steps))?)?",
             raw, re.IGNORECASE,
         )
@@ -343,10 +358,11 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             amount = int(match.group(3) or 3)
             if not 1 <= amount <= 20:
                 return None
+            target = cls._normalize_mouse_target(match.group(2)) if match.group(2) else None
             return {
                 "action": "scroll",
                 "direction": match.group(1).casefold(),
-                "target": (match.group(2) or "").strip() or None,
+                "target": target or None,
                 "amount": amount,
             }
         return None
@@ -1498,31 +1514,39 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                         except Exception:
                             continue
 
-                    # For an explicitly requested main document body, select
-                    # the uniquely dominant editable surface by accessible
-                    # bounding area. This avoids choosing among smaller
-                    # auxiliary editors such as headers, footers, or comments.
+                    # A UIA Document element is a stronger semantic match for
+                    # the primary document canvas than a generic Edit element.
+                    # Prefer it only when unique; never guess between peers.
                     if normalized in {
                         "main document body", "document body", "main editing area"
                     } and len(matches) > 1:
-                        measured = []
-                        for control in matches:
-                            try:
-                                rect = control.rectangle()
-                                area = max(0, rect.right - rect.left) * max(
-                                    0, rect.bottom - rect.top
-                                )
-                                measured.append((area, control))
-                            except Exception:
-                                measured = []
-                                break
-                        measured.sort(key=lambda item: item[0], reverse=True)
-                        if (
-                            len(measured) > 1
-                            and measured[0][0] > measured[1][0] * 1.25
-                        ):
-                            matches = [measured[0][1]]
-
+                        document_controls = [
+                            control for control in matches
+                            if str(getattr(control.element_info, "control_type", "")) == "Document"
+                        ]
+                        if len(document_controls) == 1:
+                            matches = document_controls
+                        else:
+                            measured = []
+                            for control in matches:
+                                try:
+                                    rect = control.rectangle()
+                                    area = max(0, rect.right - rect.left) * max(
+                                        0, rect.bottom - rect.top
+                                    )
+                                    measured.append((area, control))
+                                except Exception:
+                                    measured = []
+                                    break
+                            measured.sort(key=lambda item: item[0], reverse=True)
+                            # Geometry is used only when the primary surface is
+                            # clearly dominant. Similar-sized editors remain
+                            # ambiguous and are deliberately not clicked.
+                            if (
+                                len(measured) > 1
+                                and measured[0][0] > measured[1][0] * 1.25
+                            ):
+                                matches = [measured[0][1]]
                 if not matches:
                     if normalized in self.EDITABLE_SURFACE_ALIASES:
                         return ToolResponse.failure(
