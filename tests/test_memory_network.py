@@ -48,8 +48,8 @@ class MemoryGraphTests(unittest.TestCase):
         }
         first, _ = build_memory_graph(records)
         second, _ = build_memory_graph(records)
-        self.assertEqual((first[0]["x"], first[0]["y"]),
-                         (second[0]["x"], second[0]["y"]))
+        self.assertEqual((first[0]["x"], first[0]["y"], first[0]["z"]),
+                         (second[0]["x"], second[0]["y"], second[0]["z"]))
 
     def test_empty_database_records_produce_empty_network(self):
         nodes, edges = build_memory_graph({"facts": [], "knowledge": [], "research": []})
