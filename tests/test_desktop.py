@@ -1488,6 +1488,72 @@ class DesktopCommandTests(unittest.TestCase):
         self.assertTrue(result.data["verified"])
         mouse.scroll.assert_called_once_with(coords=(400, 300), wheel_dist=-3)
 
+    def test_window_switch_verifies_the_requested_application(self):
+        window = MagicMock()
+        window.handle = 456
+        window.window_text.return_value = "Notepad - Notes"
+        window.is_visible.return_value = True
+        desktop = MagicMock()
+        desktop.windows.return_value = [window]
+
+        with patch.object(self.tool, "_desktop", return_value=desktop), \
+             patch.object(self.tool, "_foreground_window_handle", return_value=456), \
+             patch.object(
+                 self.tool, "_native_foreground_details",
+                 return_value=("Notepad - Notes", 4321)
+             ):
+            result = self.tool.switch_to_window("Notepad")
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["verified"])
+        self.assertEqual(result.data["process_id"], 4321)
+        window.set_focus.assert_called_once()
+
+    def test_window_switch_refuses_ambiguous_application_titles(self):
+        windows = []
+        for title in ("Notes - Notepad", "Draft - Notepad"):
+            window = MagicMock()
+            window.window_text.return_value = title
+            window.is_visible.return_value = True
+            windows.append(window)
+        desktop = MagicMock()
+        desktop.windows.return_value = windows
+
+        with patch.object(self.tool, "_desktop", return_value=desktop):
+            result = self.tool.switch_to_window("Notepad")
+
+        self.assertFalse(result.success)
+        self.assertIn("More than one open window", result.message)
+        for window in windows:
+            window.set_focus.assert_not_called()
+
+    def test_mouse_dispatch_without_observable_change_is_not_marked_verified(self):
+        window = MagicMock()
+        control = MagicMock()
+        control.window_text.return_value = "Open"
+        control.element_info.name = "Open"
+        control.element_info.control_type = "MenuItem"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        window.descendants.return_value = [control]
+
+        with patch.object(
+            self.tool, "_active_window", side_effect=[(window, None), (window, None)]
+        ), patch.object(self.tool, "_window_title", return_value="Editor"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)), \
+             patch.object(
+                 self.tool, "_visible_ui_snapshot",
+                 side_effect=[("same",), ("same",)]
+             ):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="Open"
+            )
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.data["interaction_dispatched"])
+        self.assertFalse(result.data["verified"])
+        self.assertIn("couldn't verify", result.message.lower())
+
     def test_document_filename_resolves_from_documents_folder(self):
         from pathlib import Path
 
