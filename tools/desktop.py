@@ -346,7 +346,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             match = re.fullmatch(pattern, raw, re.IGNORECASE)
             if match:
                 target = re.sub(
-                    r"^(?:(?:in|inside|within|on|over|at)\\s+)+", "",
+                    r"^(?:(?:in|inside|within|on|over|at)\s+)+", "",
                     match.group(1).strip(), flags=re.IGNORECASE,
                 )
                 return {"action": action, "target": target} if target else None
@@ -362,7 +362,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             if not 1 <= amount <= 20:
                 return None
             target = re.sub(
-                r"^(?:(?:in|inside|within|on|over|at)\\s+)+", "",
+                r"^(?:(?:in|inside|within|on|over|at)\s+)+", "",
                 match.group(2).strip(), flags=re.IGNORECASE,
             ) if match.group(2) else None
             return {
