@@ -1202,6 +1202,123 @@ class DesktopCommandTests(unittest.TestCase):
                         self.tool._mouse_action_request(command), expected
                     )
 
+    def test_mouse_parser_normalizes_document_location_phrases(self):
+        cases = {
+            "Right-click in the main document body": {
+                "action": "right_click", "target": "main document body"
+            },
+            "Right click inside the document": {
+                "action": "right_click", "target": "document body"
+            },
+            "Double-click within the main editing area": {
+                "action": "double_click", "target": "main editing area"
+            },
+            "Scroll down within the document by 3 notches": {
+                "action": "scroll", "direction": "down",
+                "target": "document body", "amount": 3
+            },
+        }
+        with patch("tools.desktop.sys.platform", "win32"):
+            for command, expected in cases.items():
+                with self.subTest(command=command):
+                    self.assertTrue(self.tool.can_handle(command))
+                    self.assertEqual(
+                        self.tool._mouse_action_request(command), expected
+                    )
+
+    def test_main_document_body_prefers_unique_uia_document_control(self):
+        from types import SimpleNamespace
+
+        window = MagicMock()
+        controls = []
+        for name, kind in (
+            ("Header editor", "Edit"),
+            ("Primary page", "Document"),
+            ("Comment editor", "Edit"),
+        ):
+            control = MagicMock()
+            control.window_text.return_value = name
+            control.element_info.name = name
+            control.element_info.control_type = kind
+            control.is_visible.return_value = True
+            control.is_enabled.return_value = True
+            control.rectangle.return_value = SimpleNamespace(
+                left=0, top=0, right=100, bottom=100
+            )
+            controls.append(control)
+        window.descendants.return_value = controls
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Word"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="main document body"
+            )
+
+        self.assertTrue(result.success)
+        controls[1].click_input.assert_called_once_with(button="right")
+        controls[0].click_input.assert_not_called()
+        controls[2].click_input.assert_not_called()
+
+    def test_main_document_body_uses_only_clearly_dominant_edit_surface(self):
+        from types import SimpleNamespace
+
+        window = MagicMock()
+        controls = []
+        for name, rect in (
+            ("Primary editor", SimpleNamespace(left=0, top=0, right=1000, bottom=800)),
+            ("Auxiliary editor", SimpleNamespace(left=0, top=0, right=200, bottom=100)),
+        ):
+            control = MagicMock()
+            control.window_text.return_value = name
+            control.element_info.name = name
+            control.element_info.control_type = "Edit"
+            control.is_visible.return_value = True
+            control.is_enabled.return_value = True
+            control.rectangle.return_value = rect
+            controls.append(control)
+        window.descendants.return_value = controls
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Word"), \
+             patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="main document body"
+            )
+
+        self.assertTrue(result.success)
+        controls[0].click_input.assert_called_once_with(button="right")
+        controls[1].click_input.assert_not_called()
+
+    def test_main_document_body_does_not_guess_between_similar_edit_surfaces(self):
+        from types import SimpleNamespace
+
+        window = MagicMock()
+        controls = []
+        for name in ("Editor one", "Editor two"):
+            control = MagicMock()
+            control.window_text.return_value = name
+            control.element_info.name = name
+            control.element_info.control_type = "Edit"
+            control.is_visible.return_value = True
+            control.is_enabled.return_value = True
+            control.rectangle.return_value = SimpleNamespace(
+                left=0, top=0, right=500, bottom=400
+            )
+            controls.append(control)
+        window.descendants.return_value = controls
+
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
+             patch.object(self.tool, "_window_title", return_value="Word"):
+            result = self.tool.perform_mouse_action(
+                action="right_click", target="main document body"
+            )
+
+        self.assertFalse(result.success)
+        self.assertIn("2 visible controls", result.message)
+        for control in controls:
+            control.click_input.assert_not_called()
+
     def test_scroll_rejects_unbounded_notch_counts(self):
         self.assertIsNone(
             self.tool._mouse_action_request("scroll down by 100 notches")
