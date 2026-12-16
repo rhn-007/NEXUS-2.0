@@ -73,27 +73,38 @@ def build_memory_graph(records):
             "meta": f"Status: {row.get('status') or 'unknown'}",
         })
 
-    # Deterministic cluster layout; the hash prevents the network reshuffling
-    # every time the page is refreshed.
+    # Distribute cluster centres over a 3D shell using a Fibonacci sphere.
+    # Each cluster then occupies a compact 3D volume around its own centre.
+    # All coordinates are deterministic so refreshes never reshuffle memories.
     cluster_names = sorted({node["cluster"] for node in nodes})
     cluster_centres = {}
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+    cluster_count = max(1, len(cluster_names))
     for index, name in enumerate(cluster_names):
-        angle = -math.pi / 2 + (2 * math.pi * index / max(1, len(cluster_names)))
-        cluster_centres[name] = (500 + 300 * math.cos(angle), 350 + 235 * math.sin(angle))
+        y_unit = 1.0 - (2.0 * (index + 0.5) / cluster_count)
+        ring = math.sqrt(max(0.0, 1.0 - y_unit * y_unit))
+        angle = golden_angle * index
+        cluster_centres[name] = (
+            265.0 * ring * math.cos(angle),
+            205.0 * y_unit,
+            265.0 * ring * math.sin(angle),
+        )
     grouped = {}
     for node in nodes:
         grouped.setdefault(node["cluster"], []).append(node)
     for name, members in grouped.items():
-        cx, cy = cluster_centres[name]
+        cx, cy, cz = cluster_centres[name]
         for index, node in enumerate(members):
             digest = hashlib.sha1(node["id"].encode("utf-8")).digest()
-            jitter = int.from_bytes(digest[:2], "big") / 65535 * 0.22
-            angle = index * 2.399963229728653 + jitter
-            radius = 28 + 25 * math.sqrt(index + 1)
-            node["x"] = cx + math.cos(angle) * radius
-            node["y"] = cy + math.sin(angle) * radius
-            # Stable depth gives the graph a real perspective without reshuffling.
-            node["z"] = (digest[2] / 255.0 - 0.5) * 420.0
+            # A second Fibonacci distribution fills a genuinely volumetric
+            # cluster instead of placing every record on a 2D spiral.
+            phase = index * golden_angle + (digest[0] / 255.0) * 0.35
+            vertical = 1.0 - 2.0 * ((index + 0.5) / max(1, len(members)))
+            radial = math.sqrt(max(0.0, 1.0 - vertical * vertical))
+            distance = 34.0 + 76.0 * math.sqrt((index + 0.5) / max(1, len(members)))
+            node["x"] = cx + math.cos(phase) * radial * distance
+            node["y"] = cy + vertical * distance
+            node["z"] = cz + math.sin(phase) * radial * distance
 
     edges = []
     # Use explicit shared topic/tag tokens only; limit degree to keep the map
@@ -136,7 +147,7 @@ class MemoryNetworkCanvas(QWidget):
         self.query = ""
         self.selected_id = None
         self.hover_id = None
-        self.scale = 1.12
+        self.scale = 1.38
         self.offset = QPointF(0, 0)
         self._drag = None
         self._phase = 0.0
@@ -174,25 +185,35 @@ class MemoryNetworkCanvas(QWidget):
         self._phase = (self._phase + 0.055) % (2 * math.pi)
         self.update()
 
+    def _camera_space(self, node):
+        # Slow camera orbit exposes the volume from changing angles. The
+        # underlying memory coordinates remain fixed and deterministic.
+        yaw = 0.16 * math.sin(self._phase * 0.22)
+        pitch = 0.10 * math.cos(self._phase * 0.18)
+        x, y, z = float(node["x"]), float(node["y"]), float(node["z"])
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        x, z = x * cy + z * sy, -x * sy + z * cy
+        cp, sp = math.cos(pitch), math.sin(pitch)
+        y, z = y * cp - z * sp, y * sp + z * cp
+        return x, y, z
+
     def _perspective(self, node):
-        # Negative z is closer to the camera; positive z recedes into depth.
-        return 700.0 / (700.0 + float(node.get("z", 0.0)))
+        _, _, depth = self._camera_space(node)
+        return 980.0 / max(420.0, 1120.0 - depth)
 
     def _point(self, node):
         base = min(self.width() / 1000.0, self.height() / 700.0)
+        x, y, _ = self._camera_space(node)
         factor = base * self.scale * self._perspective(node)
         cx, cy = self.width() / 2.0, self.height() / 2.0
-        # A small depth-dependent parallax offset makes the stable graph read
-        # as a volume instead of a flat plane, without moving records randomly.
-        depth = float(node.get("z", 0.0))
         return QPointF(
-            cx + (node["x"] - 500) * factor + depth * 0.045 + self.offset.x(),
-            cy + (node["y"] - 350) * factor - depth * 0.018 + self.offset.y(),
+            cx + x * factor + self.offset.x(),
+            cy + y * factor + self.offset.y(),
         )
 
     def _radius(self, node, selected=False, hovered=False, neighbour=False):
         perspective = self._perspective(node)
-        base = 10.2 if selected else 7.8 if hovered or neighbour else 6.4
+        base = 11.8 if selected else 9.0 if hovered or neighbour else 7.2
         return max(2.4, base * (0.72 + perspective * 0.38) * min(1.5, self.scale ** 0.18))
 
     def _shown(self, node):
@@ -325,7 +346,7 @@ class MemoryNetworkCanvas(QWidget):
             radius = self._radius(node, selected, hovered, neighbour)
 
             # Atmospheric outer glow.
-            halo_radius = radius * (3.4 if selected else 2.7 if hovered or neighbour else 2.15)
+            halo_radius = radius * (3.8 if selected else 3.0 if hovered or neighbour else 2.35)
             halo = QRadialGradient(point, halo_radius)
             halo_color = QColor(core)
             halo_color.setAlpha(int(alpha * (0.24 if selected or hovered else 0.14)))
