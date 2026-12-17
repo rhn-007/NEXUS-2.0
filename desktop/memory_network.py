@@ -449,7 +449,7 @@ class MemoryNetworkCanvas(QWidget):
         family, _, tone = kind.partition(":")
         if family == "sphere":
             stops = {
-                "blue": ((225, 252, 255), (75, 205, 255), (10, 100, 220), (2, 22, 75)),
+                "blue": ((210, 248, 250), (50, 175, 200), (8, 105, 145), (2, 30, 50)),
                 "amber": ((255, 248, 225), (255, 185, 85), (215, 85, 15), (85, 25, 5)),
                 "gold": ((255, 255, 248), (255, 232, 168), (245, 165, 55), (125, 58, 8)),
             }[tone]
@@ -457,8 +457,8 @@ class MemoryNetworkCanvas(QWidget):
             for stop, rgb in zip((0.0, 0.2, 0.6, 1.0), stops):
                 gradient.setColorAt(stop, QColor(*rgb))
         else:
-            rgb = {"blue": (25, 150, 255), "amber": (255, 135, 35),
-                   "gold": (255, 196, 105), "light": (190, 240, 255)}[tone]
+            rgb = {"blue": (15, 145, 180), "amber": (255, 135, 35),
+                   "gold": (255, 196, 105), "light": (175, 235, 240)}[tone]
             curve = (((0, .75), (.45, .35), (1, 0)) if family == "soft"
                      else ((0, 1), (.3, .35), (.65, .08), (1, 0)))
             gradient = QRadialGradient(c, c, radius)
@@ -486,8 +486,8 @@ class MemoryNetworkCanvas(QWidget):
             painter = QPainter(pixmap)
             w, h = self.width(), self.height()
             gradient = QRadialGradient(w * 0.55, h * 0.45, max(w, h) * 0.65)
-            gradient.setColorAt(0, QColor(8, 42, 84))
-            gradient.setColorAt(0.5, QColor(3, 16, 38))
+            gradient.setColorAt(0, QColor(6, 46, 62))
+            gradient.setColorAt(0.5, QColor(2, 18, 28))
             gradient.setColorAt(1, QColor(1, 4, 12))
             painter.fillRect(0, 0, w, h, QBrush(gradient))
             painter.end()
@@ -571,8 +571,8 @@ class MemoryNetworkCanvas(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         for level, bucket in enumerate(self._buckets):
             if bucket:
-                alpha = int((14 + 150 * (level / top) ** 1.3) * subdued)
-                painter.setPen(QPen(QColor(105, 200, 255, alpha), 0))
+                alpha = int((10 + 100 * (level / top) ** 1.3) * subdued)
+                painter.setPen(QPen(QColor(85, 190, 210, alpha), 0))
                 painter.drawLines(bucket)
         if self._hot_lines:
             painter.setPen(QPen(QColor(255, 165, 70, 55), 4.0))
@@ -615,7 +615,7 @@ class MemoryNetworkCanvas(QWidget):
                 self._blit(painter, "soft:" + tone, x, y, r * 1.8 * breathe, opacity)
                 continue
             self._blit(painter, "glow:" + tone, x, y, r * (4.2 if selected else 3.6) * breathe,
-                       opacity * (0.75 if selected else 0.42))
+                       opacity * (0.6 if selected else 0.27))
             painter.setCompositionMode(normal)
             self._blit(painter, "sphere:" + tone, x, y, r, opacity)
 
