@@ -7,11 +7,12 @@ as inferred associations in the detail panel; no memory content is fabricated.
 import hashlib
 import html
 import math
+import random
 import re
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QBrush, QFont, QPainter, QPen, QRadialGradient, QPainterPath
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QBrush, QFont, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QTextBrowser, QVBoxLayout, QWidget, QSizePolicy,
@@ -131,90 +132,179 @@ def build_memory_graph(records):
     return nodes, edges
 
 
+def _clamp(value, low, high):
+    return low if value < low else high if value > high else value
+
+
 class MemoryNetworkCanvas(QWidget):
-    """GPU-light custom-painted graph with zoom-to-cursor, pan and selection."""
+    """Perspective-projected neural view of the memory graph, drawn with QPainter.
+
+    Spheres and glows are cached as pixmaps and filaments are drawn in a few
+    batched passes, so a frame costs blits and thin lines rather than hundreds
+    of gradients. Only the display positions are computed here; the records and
+    associations come unchanged from build_memory_graph().
+    """
 
     node_selected = None
+
+    FOCAL = 900.0
+    VIEW_SCALE = 1.15
+    MIN_ZOOM, MAX_ZOOM = 0.35, 3.2
+    HOME_YAW, HOME_PITCH, HOME_ZOOM = 0.55, 0.22, 1.0
+    PARTICLES = 90
+    EDGE_STEPS = 6
+    EDGE_BUCKETS = 6
+    MAX_PULSES = 70
+    MAX_SEARCH_LABELS = 12
+    MAX_SPRITES = 900
+    FRAME_MS = 33
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumSize(420, 360)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.nodes = []
         self.edges = []
         self.visible_ids = None
+        self.category = "All"
         self.query = ""
         self.selected_id = None
+        self.selected_edge = None
         self.hover_id = None
-        self.scale = 1.38
+
+        self.yaw, self.pitch = self.HOME_YAW, self.HOME_PITCH
+        self.scale = self.HOME_ZOOM
         self.offset = QPointF(0, 0)
+        self.target = [0.0, 0.0, 0.0]
+        self._flight = None
+        self._parallax = [0.0, 0.0]
+        self._parallax_goal = [0.0, 0.0]
+        self._focus_mix = 0.0
+
         self._drag = None
-        self._phase = 0.0
+        self._time = 0.0
+        self._last_tick = None
+
+        # Per-node buffers, allocated once per graph and updated in place.
+        self._index = {}
+        self._world = []
+        self._sx, self._sy, self._sf, self._sz = [], [], [], []
+        self._depth, self._sr = [], []
+        self._size, self._amber, self._match, self._visible = [], [], [], []
+        self._order = []
+        self._links = []  # (source index, target index, bend, edge)
+        self._adjacent = []
+        self._buckets = [[] for _ in range(self.EDGE_BUCKETS)]
+        self._hot_lines = []
+        self._pulses = []
+
+        self._sprites = {}
+        self._background = None
+        self._label_font = QFont("Segoe UI", 8)
+        self._label_bold = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+        rng = random.Random(8)
+        self._particles = [
+            (rng.random(), rng.random(), rng.uniform(2.0, 6.0),
+             rng.random() < 0.1, rng.uniform(0, 2 * math.pi), rng.uniform(0.04, 0.12))
+            for _ in range(self.PARTICLES)
+        ]
+
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._animate)
 
+    # ------------------------------------------------------------------ data
+
+    @staticmethod
+    def _display_position(node):
+        """Stable world position: the graph layout, spread into a deeper volume."""
+        d = hashlib.sha1(node["id"].encode("utf-8")).digest()
+
+        def jitter(i):  # roughly normal, in about [-2, 2]
+            return (d[i] + d[i + 1] + d[i + 2] - 382.5) / 190.0
+
+        return (node["x"] * 1.55 + jitter(1) * 75.0,
+                node["y"] * 1.05 + jitter(4) * 65.0,
+                node["z"] * 1.70 + jitter(7) * 100.0)
+
     def set_graph(self, nodes, edges):
         self.nodes, self.edges = nodes, edges
-        self.selected_id = self.selected_id if any(n["id"] == self.selected_id for n in nodes) else None
+        count = len(nodes)
+        self._index = {node["id"]: i for i, node in enumerate(nodes)}
+        self._world = [self._display_position(node) for node in nodes]
+        for name in ("_sx", "_sy", "_sf", "_sz", "_depth", "_sr"):
+            setattr(self, name, [0.0] * count)
+        self._order = list(range(count))
+        self._adjacent = [set() for _ in range(count)]
+        self._links = []
+        degree = [0] * count
+        for edge in edges:
+            a, b = self._index.get(edge["source"]), self._index.get(edge["target"])
+            if a is None or b is None:
+                continue
+            seed = hashlib.sha1((edge["source"] + edge["target"]).encode("utf-8")).digest()[0]
+            self._links.append((a, b, (seed / 255.0 - 0.5) * 0.24, edge))
+            self._adjacent[a].add(b)
+            self._adjacent[b].add(a)
+            degree[a] += 1
+            degree[b] += 1
+        importance = []
+        for i, node in enumerate(nodes):
+            try:
+                confidence = float(node.get("confidence") or 0.0)
+            except (TypeError, ValueError):
+                confidence = 0.0
+            if confidence > 1.0:
+                confidence /= 100.0
+            importance.append(degree[i] + 1.5 * _clamp(confidence, 0.0, 1.0))
+        self._size = [2.6 + 0.6 * value for value in importance]
+        # Amber is reserved for roughly the most important 6% of connected memories.
+        ranked = sorted((i for i in range(count) if degree[i]),
+                        key=lambda i: (-importance[i],
+                                       hashlib.sha1(nodes[i]["id"].encode("utf-8")).digest()))
+        self._amber = [False] * count
+        for i in ranked[:math.ceil(count * 0.06) if count >= 12 else 0]:
+            self._amber[i] = True
+        if self.selected_id not in self._index:
+            self.selected_id = None
+        if self.selected_edge is not None:
+            key = (self.selected_edge["source"], self.selected_edge["target"])
+            self.selected_edge = next(
+                (e for e in edges if (e["source"], e["target"]) == key), None)
+        self.hover_id = None
+        self._apply_filter()
+        self._apply_query()
         self.update()
 
-    def set_filter(self, category):
+    def _apply_filter(self):
+        category = self.category
+        self._visible = [
+            category == "All" or n["cluster"] == category or n["kind"] == category
+            for n in self.nodes
+        ]
         self.visible_ids = None if category == "All" else {
-            n["id"] for n in self.nodes
-            if n["cluster"] == category or n["kind"] == category
+            n["id"] for n, shown in zip(self.nodes, self._visible) if shown
         }
+        if self.visible_ids is not None:
+            if self.selected_id and self.selected_id not in self.visible_ids:
+                self.selected_id = None
+            edge = self.selected_edge
+            if edge and not {edge["source"], edge["target"]} <= self.visible_ids:
+                self.selected_edge = None
+
+    def _apply_query(self):
+        self._match = [self._matches(node) for node in self.nodes]
+
+    def set_filter(self, category):
+        self.category = category or "All"
+        self._apply_filter()
         self.update()
 
     def set_query(self, query):
         self.query = str(query or "").strip().lower()
+        self._apply_query()
         self.update()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._timer.start(40)
-
-    def hideEvent(self, event):
-        self._timer.stop()
-        super().hideEvent(event)
-
-    def _animate(self):
-        if not self.isVisible():
-            self._timer.stop()
-            return
-        self._phase = (self._phase + 0.055) % (2 * math.pi)
-        self.update()
-
-    def _camera_space(self, node):
-        # Slow camera orbit exposes the volume from changing angles. The
-        # underlying memory coordinates remain fixed and deterministic.
-        yaw = 0.16 * math.sin(self._phase * 0.22)
-        pitch = 0.10 * math.cos(self._phase * 0.18)
-        x, y, z = float(node["x"]), float(node["y"]), float(node["z"])
-        cy, sy = math.cos(yaw), math.sin(yaw)
-        x, z = x * cy + z * sy, -x * sy + z * cy
-        cp, sp = math.cos(pitch), math.sin(pitch)
-        y, z = y * cp - z * sp, y * sp + z * cp
-        return x, y, z
-
-    def _perspective(self, node):
-        _, _, depth = self._camera_space(node)
-        return 980.0 / max(420.0, 1120.0 - depth)
-
-    def _point(self, node):
-        base = min(self.width() / 1000.0, self.height() / 700.0)
-        x, y, _ = self._camera_space(node)
-        factor = base * self.scale * self._perspective(node)
-        cx, cy = self.width() / 2.0, self.height() / 2.0
-        return QPointF(
-            cx + x * factor + self.offset.x(),
-            cy + y * factor + self.offset.y(),
-        )
-
-    def _radius(self, node, selected=False, hovered=False, neighbour=False):
-        perspective = self._perspective(node)
-        base = 11.8 if selected else 9.0 if hovered or neighbour else 7.2
-        return max(2.4, base * (0.72 + perspective * 0.38) * min(1.5, self.scale ** 0.18))
 
     def _shown(self, node):
         return self.visible_ids is None or node["id"] in self.visible_ids
@@ -225,216 +315,439 @@ class MemoryNetworkCanvas(QWidget):
         ).lower()
 
     def _neighbours(self, node_id):
-        result = set()
-        for edge in self.edges:
-            if edge["source"] == node_id:
-                result.add(edge["target"])
-            elif edge["target"] == node_id:
-                result.add(edge["source"])
-        return result
+        i = self._index.get(node_id)
+        if i is None:
+            return set()
+        return {self.nodes[j]["id"] for j in self._adjacent[i]}
+
+    # ------------------------------------------------------- camera, timing
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._last_tick = None
+        self._timer.start(self.FRAME_MS)
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _animate(self):
+        if not self.isVisible():
+            self._timer.stop()
+            return
+        now = time.monotonic()
+        dt = 0.033 if self._last_tick is None else min(0.1, now - self._last_tick)
+        self._last_tick = now
+        self.advance(dt)
+        self.update()
+
+    def advance(self, dt):
+        """Move animation and camera transitions forward by dt seconds."""
+        self._time += dt
+        blend = 1.0 - math.exp(-6.0 * dt)
+        for axis in (0, 1):
+            self._parallax[axis] += (self._parallax_goal[axis] - self._parallax[axis]) * blend
+        focused = self.selected_id is not None or self.selected_edge is not None
+        self._focus_mix += ((1.0 if focused else 0.0) - self._focus_mix) * (1.0 - math.exp(-8.0 * dt))
+        flight = self._flight
+        if flight:
+            flight["t"] = min(1.0, flight["t"] + dt / 0.7)
+            t = flight["t"]
+            k = t * t * (3.0 - 2.0 * t)
+            a, b = flight["from"], flight["to"]
+            self.target = [a[i] + (b[i] - a[i]) * k for i in range(3)]
+            self.offset = QPointF(a[3] * (1 - k), a[4] * (1 - k))
+            self.scale = a[5] + (b[5] - a[5]) * k
+            if t >= 1.0:
+                self._flight = None
+
+    def focus_on(self, node_id):
+        """Select a memory and glide the camera until it is centred."""
+        i = self._index.get(node_id)
+        if i is None or not self._visible[i]:
+            return False
+        self.selected_id, self.selected_edge = node_id, None
+        self._flight = {
+            "t": 0.0,
+            "from": (*self.target, self.offset.x(), self.offset.y(), self.scale),
+            "to": (*self._world[i], 0.0, 0.0, max(self.scale, 1.25)),
+        }
+        self.update()
+        return True
+
+    def reset_view(self):
+        self.yaw, self.pitch = self.HOME_YAW, self.HOME_PITCH
+        self._flight = {
+            "t": 0.0,
+            "from": (*self.target, self.offset.x(), self.offset.y(), self.scale),
+            "to": (0.0, 0.0, 0.0, 0.0, 0.0, self.HOME_ZOOM),
+        }
+        self.update()
+
+    def _project_all(self):
+        yaw = self.yaw + 0.07 * math.sin(self._time * 0.11) + self._parallax[0]
+        pitch = self.pitch + 0.035 * math.cos(self._time * 0.09) + self._parallax[1]
+        cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+        tx, ty, tz = self.target
+        unit = min(self.width() / 1300.0, self.height() / 780.0) * self.VIEW_SCALE * self.scale
+        ox = self.width() / 2.0 + self.offset.x()
+        oy = self.height() / 2.0 + self.offset.y()
+        focal = self.FOCAL
+        zoom_size = self.scale ** 0.5 * _clamp(unit / self.scale, 0.55, 1.3)
+        for i, (wx, wy, wz) in enumerate(self._world):
+            x, y, z = wx - tx, wy - ty, wz - tz
+            x, z = x * cy + z * sy, z * cy - x * sy
+            y, z = y * cp - z * sp, y * sp + z * cp
+            f = focal / max(260.0, focal - z)
+            self._sx[i] = ox + x * f * unit
+            self._sy[i] = oy + y * f * unit
+            self._sf[i] = f
+            self._sz[i] = z
+            self._depth[i] = _clamp((z + 520.0) / 1040.0, 0.0, 1.0)
+            self._sr[i] = min(46.0, self._size[i] * f ** 1.5 * zoom_size)
+        # Painter's algorithm: farthest (smallest z) first, nearest last.
+        self._order.sort(key=self._sz.__getitem__)
+
+    def _point(self, node):
+        self._project_all()
+        i = self._index[node["id"]]
+        return QPointF(self._sx[i], self._sy[i])
+
+    def _curve(self, a, b, bend):
+        """Quadratic filament between two sphere surfaces, or None if they overlap."""
+        x1, y1, x2, y2 = self._sx[a], self._sy[a], self._sx[b], self._sy[b]
+        dx, dy = x2 - x1, y2 - y1
+        length = math.hypot(dx, dy)
+        r1, r2 = self._sr[a], self._sr[b]
+        if length <= r1 + r2 + 1.0:
+            return None
+        cx, cy = (x1 + x2) * 0.5 - dy * bend, (y1 + y2) * 0.5 + dx * bend
+        # Trim along the curve's own end tangents so it meets each surface.
+        d1 = math.hypot(cx - x1, cy - y1)
+        d2 = math.hypot(cx - x2, cy - y2)
+        return (x1 + (cx - x1) / d1 * r1, y1 + (cy - y1) / d1 * r1, cx, cy,
+                x2 + (cx - x2) / d2 * r2, y2 + (cy - y2) / d2 * r2)
+
+    # -------------------------------------------------------------- sprites
+
+    def _sprite(self, kind, radius):
+        ratio = self.devicePixelRatioF()
+        key = (kind, radius, ratio)
+        cached = self._sprites.get(key)
+        if cached is not None:
+            return cached
+        if len(self._sprites) >= self.MAX_SPRITES:
+            self._sprites.clear()
+        side = radius * 2 + 2
+        pixmap = QPixmap(math.ceil(side * ratio), math.ceil(side * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        c = side / 2.0
+        family, _, tone = kind.partition(":")
+        if family == "sphere":
+            stops = {
+                "blue": ((225, 252, 255), (75, 205, 255), (10, 100, 220), (2, 22, 75)),
+                "amber": ((255, 248, 225), (255, 185, 85), (215, 85, 15), (85, 25, 5)),
+                "gold": ((255, 255, 248), (255, 232, 168), (245, 165, 55), (125, 58, 8)),
+            }[tone]
+            gradient = QRadialGradient(c - radius * 0.28, c - radius * 0.32, radius * 1.55)
+            for stop, rgb in zip((0.0, 0.2, 0.6, 1.0), stops):
+                gradient.setColorAt(stop, QColor(*rgb))
+        else:
+            rgb = {"blue": (25, 150, 255), "amber": (255, 135, 35),
+                   "gold": (255, 196, 105), "light": (190, 240, 255)}[tone]
+            curve = (((0, .75), (.45, .35), (1, 0)) if family == "soft"
+                     else ((0, 1), (.3, .35), (.65, .08), (1, 0)))
+            gradient = QRadialGradient(c, c, radius)
+            for stop, k in curve:
+                gradient.setColorAt(stop, QColor(*rgb, int(255 * k)))
+        painter.setBrush(QBrush(gradient))
+        painter.drawEllipse(QPointF(c, c), radius, radius)
+        painter.end()
+        self._sprites[key] = pixmap
+        return pixmap
+
+    def _blit(self, painter, kind, x, y, radius, opacity):
+        step = 1 if radius < 24 else 4 if radius < 80 else 12
+        r = max(1, int(radius / step + 0.5) * step)
+        painter.setOpacity(opacity)
+        painter.drawPixmap(int(x) - r - 1, int(y) - r - 1, self._sprite(kind, r))
+
+    def _backdrop(self):
+        ratio = self.devicePixelRatioF()
+        size = self.size() * ratio
+        if self._background is None or self._background.size() != size:
+            pixmap = QPixmap(size)
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(QColor(1, 4, 12))
+            painter = QPainter(pixmap)
+            w, h = self.width(), self.height()
+            gradient = QRadialGradient(w * 0.55, h * 0.45, max(w, h) * 0.65)
+            gradient.setColorAt(0, QColor(8, 42, 84))
+            gradient.setColorAt(0.5, QColor(3, 16, 38))
+            gradient.setColorAt(1, QColor(1, 4, 12))
+            painter.fillRect(0, 0, w, h, QBrush(gradient))
+            painter.end()
+            self._background = pixmap
+        return self._background
+
+    # ------------------------------------------------------------- painting
+
+    def _edge_state(self, a, b, edge):
+        """'hot' if the current selection highlights this filament, else 'normal'."""
+        if self.selected_edge is not None:
+            return "hot" if edge is self.selected_edge else "normal"
+        if self.selected_id and self.selected_id in (edge["source"], edge["target"]):
+            return "hot"
+        return "normal"
+
+    def _highlighted(self):
+        if self.selected_edge is not None:
+            return {self._index[self.selected_edge["source"]],
+                    self._index[self.selected_edge["target"]]}
+        i = self._index.get(self.selected_id)
+        return set() if i is None else self._adjacent[i] | {i}
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._backdrop())
+        self._project_all()
+        w, h, t = self.width(), self.height(), self._time
+        highlighted = self._highlighted()
+        subdued = 1.0 - 0.72 * self._focus_mix
+        plus = QPainter.CompositionMode.CompositionMode_Plus
+        normal = QPainter.CompositionMode.CompositionMode_SourceOver
+
+        painter.setCompositionMode(plus)
+        for px, py, size, warm, phase, speed in self._particles:
+            x = (px * w + 26 * math.sin(t * speed + phase)) % w
+            y = (py * h + 20 * math.cos(t * speed * 0.8 + phase)) % h
+            self._blit(painter, "glow:amber" if warm else "glow:blue", x, y, size,
+                       0.28 + 0.14 * math.sin(t * 0.5 + phase))
+
+        # Filaments: bucketed by brightness, one drawLines call per bucket.
+        for bucket in self._buckets:
+            bucket.clear()
+        self._hot_lines.clear()
+        self._pulses.clear()
+        sx, sy, depth, visible = self._sx, self._sy, self._depth, self._visible
+        steps, top = self.EDGE_STEPS, self.EDGE_BUCKETS - 1
+        for n, (a, b, bend, edge) in enumerate(self._links):
+            if not (visible[a] and visible[b]):
+                continue
+            if ((sx[a] < 0 and sx[b] < 0) or (sx[a] > w and sx[b] > w)
+                    or (sy[a] < 0 and sy[b] < 0) or (sy[a] > h and sy[b] > h)):
+                continue
+            curve = self._curve(a, b, bend)
+            if curve is None:
+                continue
+            x0, y0, cx, cy, x2, y2 = curve
+            hot = self._edge_state(a, b, edge) == "hot"
+            if hot:
+                out = self._hot_lines
+            else:
+                d = (depth[a] + depth[b]) * 0.5
+                length = abs(x2 - x0) + abs(y2 - y0)
+                level = (0.1 + 0.9 * d * d) * edge["strength"] * min(1.0, 260.0 / length) * 1.5
+                out = self._buckets[min(top, int(level * self.EDGE_BUCKETS))]
+            lx, ly = x0, y0
+            for s in range(1, steps + 1):
+                u = s / steps
+                v = 1.0 - u
+                nx = v * v * x0 + 2 * v * u * cx + u * u * x2
+                ny = v * v * y0 + 2 * v * u * cy + u * u * y2
+                out.append(QLineF(lx, ly, nx, ny))
+                lx, ly = nx, ny
+            if (hot or n % 5 == 0) and len(self._pulses) < self.MAX_PULSES:
+                u = (t * (0.11 + 0.05 * edge["strength"]) + n * 0.618) % 1.0
+                v = 1.0 - u
+                self._pulses.append((v * v * x0 + 2 * v * u * cx + u * u * x2,
+                                     v * v * y0 + 2 * v * u * cy + u * u * y2,
+                                     math.sin(u * math.pi), hot))
+        painter.setOpacity(1.0)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.fillRect(self.rect(), QColor(2, 7, 18))
+        for level, bucket in enumerate(self._buckets):
+            if bucket:
+                alpha = int((14 + 150 * (level / top) ** 1.3) * subdued)
+                painter.setPen(QPen(QColor(105, 200, 255, alpha), 0))
+                painter.drawLines(bucket)
+        if self._hot_lines:
+            painter.setPen(QPen(QColor(255, 165, 70, 55), 4.0))
+            painter.drawLines(self._hot_lines)
+            painter.setPen(QPen(QColor(255, 218, 155, 225), 1.4))
+            painter.drawLines(self._hot_lines)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        for x, y, fade, hot in self._pulses:
+            self._blit(painter, "glow:gold" if hot else "glow:light", x, y, 7,
+                       fade * (0.95 if hot else 0.75 * subdued))
 
-        # Deep blue atmospheric field and faint distant stars.
-        glow = QRadialGradient(self.width() * .52, self.height() * .46,
-                               max(self.width(), self.height()) * .78)
-        glow.setColorAt(0, QColor(7, 48, 91, 145))
-        glow.setColorAt(.55, QColor(4, 23, 49, 75))
-        glow.setColorAt(1, QColor(1, 5, 14, 0))
-        painter.fillRect(self.rect(), QBrush(glow))
-        for index in range(54):
-            x = (index * 173 + 37) % max(1, self.width())
-            y = (index * 97 + 19) % max(1, self.height())
-            alpha = 28 + int(18 * (0.5 + 0.5 * math.sin(self._phase + index)))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(73, 173, 232, alpha))
-            painter.drawEllipse(QPointF(x, y), 1.0, 1.0)
-
-        by_id = {node["id"]: node for node in self.nodes}
-        active = self._neighbours(self.selected_id) if self.selected_id else set()
-
-        # Soft spatial fields distinguish real memory clusters without adding fake nodes.
-        cluster_points = {}
-        for node in self.nodes:
-            if self._shown(node):
-                cluster_points.setdefault(node["cluster"], []).append(self._point(node))
-        for cluster_name, points in cluster_points.items():
-            if not points:
+        # Spheres, back to front.
+        focused = self.selected_id is not None or self.selected_edge is not None
+        for i in self._order:
+            if not visible[i]:
                 continue
-            centre = QPointF(
-                sum(point.x() for point in points) / len(points),
-                sum(point.y() for point in points) / len(points),
-            )
-            spread = max((math.hypot(point.x() - centre.x(), point.y() - centre.y()) for point in points), default=36.0)
-            field_radius = max(42.0, min(150.0, spread + 34.0))
-            hue = int(hashlib.sha1(str(cluster_name).encode("utf-8")).hexdigest()[:4], 16) % 360
-            field_color = QColor.fromHsv(hue, 175, 245, 24)
-            field = QRadialGradient(centre, field_radius)
-            field.setColorAt(0.0, field_color)
-            field.setColorAt(0.72, QColor(field_color.red(), field_color.green(), field_color.blue(), 8))
-            field.setColorAt(1.0, QColor(field_color.red(), field_color.green(), field_color.blue(), 0))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(field))
-            painter.drawEllipse(centre, field_radius, field_radius)
-
-        # Draw distant edges first. Their endpoints stop at the spherical surfaces.
-        for edge in self.edges:
-            a, b = by_id.get(edge["source"]), by_id.get(edge["target"])
-            if not a or not b or not self._shown(a) or not self._shown(b):
+            x, y, r, d = sx[i], sy[i], self._sr[i], depth[i]
+            reach = r * 5
+            if x < -reach or y < -reach or x > w + reach or y > h + reach:
                 continue
-            selected_edge = self.selected_id in (edge["source"], edge["target"])
-            dim = self.selected_id and not selected_edge
-            p1, p2 = self._point(a), self._point(b)
-            dx, dy = p2.x() - p1.x(), p2.y() - p1.y()
-            length = max(1.0, math.hypot(dx, dy))
-            ux, uy = dx / length, dy / length
-            r1 = self._radius(a, selected=(a["id"] == self.selected_id))
-            r2 = self._radius(b, selected=(b["id"] == self.selected_id))
-            start = QPointF(p1.x() + ux * r1 * .82, p1.y() + uy * r1 * .82)
-            end = QPointF(p2.x() - ux * r2 * .82, p2.y() - uy * r2 * .82)
-
-            color = QColor(255, 157, 57, 205) if selected_edge else QColor(31, 166, 245, 125)
-            if dim:
-                color.setAlpha(17)
-            # A gentle deterministic bow gives filaments an organic spatial
-            # feel while preserving the exact endpoints on the memory spheres.
-            bend_seed = hashlib.sha1((edge["source"] + edge["target"]).encode("utf-8")).digest()[0]
-            bend = (bend_seed / 255.0 - 0.5) * min(22.0, length * 0.10)
-            control = QPointF((start.x() + end.x()) * 0.5 - uy * bend,
-                              (start.y() + end.y()) * 0.5 + ux * bend)
-            filament = QPainterPath(start)
-            filament.quadTo(control, end)
-
-            # Soft filament halo followed by a crisp luminous core.
-            halo = QColor(color)
-            halo.setAlpha(max(5, color.alpha() // 3))
-            painter.setPen(QPen(halo, 4.2 if selected_edge else 2.8, Qt.PenStyle.SolidLine,
-                                Qt.PenCapStyle.RoundCap))
-            painter.drawPath(filament)
-            painter.setPen(QPen(color, 1.45 if selected_edge else .9,
-                                Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawPath(filament)
-
-            if not dim and length > 18:
-                # A travelling light gives every real association a subtle pulse.
-                phase = (self._phase / (2 * math.pi) + (len(edge["source"]) % 7) / 7.0) % 1.0
-                pulse = QPointF(start.x() + (end.x() - start.x()) * phase,
-                                start.y() + (end.y() - start.y()) * phase)
-                particle_glow = QRadialGradient(pulse, 6.0)
-                particle_glow.setColorAt(0, QColor(210, 245, 255, 210))
-                particle_glow.setColorAt(1, QColor(45, 174, 255, 0))
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QBrush(particle_glow))
-                painter.drawEllipse(pulse, 6.0, 6.0)
-                painter.setBrush(QColor(190, 237, 255, 225))
-                painter.drawEllipse(pulse, 1.5, 1.5)
-
-        # Spheres are painted back-to-front to strengthen the 3D depth cue.
-        for node in sorted(self.nodes, key=lambda item: item.get("z", 0.0), reverse=True):
-            if not self._shown(node):
-                continue
-            point = self._point(node)
-            selected = node["id"] == self.selected_id
-            hovered = node["id"] == self.hover_id
-            neighbour = node["id"] in active
-            matched = self._matches(node)
-            if self.selected_id and not (selected or neighbour):
-                alpha = 62
-            else:
-                alpha = 255 if matched else 72
-            is_research = node["kind"] == "Research memory"
-            is_fact = node["kind"] == "Personal fact"
-            warm = selected or is_research
-            core = QColor(255, 174, 75) if warm else (
-                QColor(105, 224, 255) if is_fact else QColor(53, 166, 255))
-            core.setAlpha(alpha)
-            radius = self._radius(node, selected, hovered, neighbour)
-
-            # Atmospheric outer glow.
-            halo_radius = radius * (3.8 if selected else 3.0 if hovered or neighbour else 2.35)
-            halo = QRadialGradient(point, halo_radius)
-            halo_color = QColor(core)
-            halo_color.setAlpha(int(alpha * (0.24 if selected or hovered else 0.14)))
-            halo.setColorAt(0, halo_color)
-            halo.setColorAt(.48, QColor(core.red(), core.green(), core.blue(),
-                                        int(alpha * .055)))
-            halo.setColorAt(1, QColor(core.red(), core.green(), core.blue(), 0))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(halo))
-            painter.drawEllipse(point, halo_radius, halo_radius)
-
-            # A radial gradient and specular highlight make each point read as a sphere.
-            sphere_center = QPointF(point.x() - radius * .28, point.y() - radius * .34)
-            sphere = QRadialGradient(sphere_center, radius * 1.85)
-            if warm:
-                sphere.setColorAt(0, QColor(255, 246, 220, alpha))
-                sphere.setColorAt(.22, QColor(255, 190, 91, alpha))
-                sphere.setColorAt(.66, QColor(255, 112, 25, alpha))
-                sphere.setColorAt(1, QColor(104, 35, 15, alpha))
-            else:
-                sphere.setColorAt(0, QColor(235, 252, 255, alpha))
-                sphere.setColorAt(.2, QColor(111, 225, 255, alpha))
-                sphere.setColorAt(.62, QColor(18, 139, 245, alpha))
-                sphere.setColorAt(1, QColor(5, 39, 112, alpha))
-            painter.setBrush(QBrush(sphere))
-            painter.setPen(QPen(QColor(core.red(), core.green(), core.blue(),
-                                       min(220, alpha)), .7))
-            painter.drawEllipse(point, radius, radius)
-
-            # Small specular glint and selected-node orbit.
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(255, 255, 255, min(235, alpha)))
-            painter.drawEllipse(QPointF(point.x() - radius * .32,
-                                        point.y() - radius * .38),
-                                max(1.0, radius * .17), max(1.0, radius * .17))
+            node_id = self.nodes[i]["id"]
+            selected = node_id == self.selected_id or (
+                self.selected_edge is not None and i in highlighted)
+            tone = "gold" if selected else "amber" if self._amber[i] else "blue"
+            opacity = 0.25 + 0.75 * d
+            if not self._match[i]:
+                opacity *= 0.25
+            if focused and i not in highlighted:
+                opacity *= subdued
+            elif i in highlighted:
+                opacity += (1.0 - opacity) * self._focus_mix
             if selected:
-                ring_radius = radius * (1.75 + .08 * math.sin(self._phase * 1.7))
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.setPen(QPen(QColor(255, 190, 103, 175), 1.15))
-                painter.drawEllipse(point, ring_radius, ring_radius)
+                r *= 1.0 + 0.35 * self._focus_mix
+            elif node_id == self.hover_id:
+                r *= 1.2
+                opacity = 1.0
+            breathe = 1.0 + 0.09 * math.sin(t * 1.1 + i * 1.7)
+            painter.setCompositionMode(plus)
+            if d < 0.30 and not (selected or i in highlighted):
+                self._blit(painter, "soft:" + tone, x, y, r * 1.8 * breathe, opacity)
+                continue
+            self._blit(painter, "glow:" + tone, x, y, r * (4.2 if selected else 3.6) * breathe,
+                       opacity * (0.75 if selected else 0.42))
+            painter.setCompositionMode(normal)
+            self._blit(painter, "sphere:" + tone, x, y, r, opacity)
 
-            if self.scale > 1.0 or selected or hovered:
-                label_color = QColor(225, 240, 252, alpha)
-                painter.setPen(label_color)
-                painter.setFont(QFont("Segoe UI", 8 if not selected else 9))
-                painter.drawText(QPointF(point.x() + radius + 5,
-                                         point.y() - radius - 3),
-                                 node["title"][:32])
+        painter.setCompositionMode(normal)
+        painter.setOpacity(1.0)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        selected_index = self._index.get(self.selected_id)
+        if selected_index is not None:
+            i = selected_index
+            ring = self._sr[i] * (1.35 + 0.6 * self._focus_mix + 0.06 * math.sin(t * 1.8))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(255, 215, 150, 175), 1.15))
+            painter.drawEllipse(QPointF(sx[i], sy[i]), ring, ring)
+        self._draw_labels(painter, highlighted)
         painter.end()
 
+    def _labelled(self, highlighted):
+        labels = [i for i in highlighted if self._visible[i]]
+        hover = self._index.get(self.hover_id)
+        if hover is not None and hover not in highlighted:
+            labels.append(hover)
+        if self.query:
+            found = 0
+            for i in reversed(self._order):
+                if found >= self.MAX_SEARCH_LABELS:
+                    break
+                if self._match[i] and self._visible[i] and i not in labels:
+                    labels.append(i)
+                    found += 1
+        return labels
+
+    def _draw_labels(self, painter, highlighted):
+        for i in self._labelled(highlighted):
+            node = self.nodes[i]
+            strong = node["id"] in (self.selected_id, self.hover_id)
+            painter.setFont(self._label_bold if strong else self._label_font)
+            text = node["title"][:32]
+            box = QRectF(painter.fontMetrics().boundingRect(text))
+            x = self._sx[i] + self._sr[i] + 8
+            y = self._sy[i] - self._sr[i] - 5
+            box.moveLeft(x)
+            box.moveTop(y - painter.fontMetrics().ascent())
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(2, 9, 22, 185))
+            painter.drawRoundedRect(box.adjusted(-5, -2, 5, 2), 5, 5)
+            painter.setPen(QColor(255, 226, 180) if strong else QColor(215, 235, 252))
+            painter.drawText(QPointF(x, y), text)
+
+    # ---------------------------------------------------------- interaction
+
     def _hit(self, point):
-        best, best_dist = None, 15.0
-        for node in self.nodes:
-            if not self._shown(node):
+        """Nearest-to-camera visible sphere under the point."""
+        self._project_all()
+        px, py = point.x(), point.y()
+        for i in reversed(self._order):
+            if self._visible[i] and math.hypot(self._sx[i] - px, self._sy[i] - py) <= max(7.0, self._sr[i] + 2):
+                return self.nodes[i]
+        return None
+
+    def _hit_edge(self, point, tolerance=6.0):
+        """Association whose drawn filament passes closest to the point."""
+        self._project_all()
+        px, py = point.x(), point.y()
+        best, best_distance = None, tolerance
+        for a, b, bend, edge in self._links:
+            if not (self._visible[a] and self._visible[b]):
                 continue
-            p = self._point(node)
-            distance = math.hypot(p.x() - point.x(), p.y() - point.y())
-            if distance < best_dist:
-                best, best_dist = node, distance
+            curve = self._curve(a, b, bend)
+            if curve is None:
+                continue
+            x0, y0, cx, cy, x2, y2 = curve
+            if (px < min(x0, cx, x2) - tolerance or px > max(x0, cx, x2) + tolerance
+                    or py < min(y0, cy, y2) - tolerance or py > max(y0, cy, y2) + tolerance):
+                continue
+            lx, ly = x0, y0
+            for s in range(1, 13):
+                u = s / 12
+                v = 1.0 - u
+                nx = v * v * x0 + 2 * v * u * cx + u * u * x2
+                ny = v * v * y0 + 2 * v * u * cy + u * u * y2
+                dx, dy = nx - lx, ny - ly
+                k = _clamp(((px - lx) * dx + (py - ly) * dy) / (dx * dx + dy * dy or 1.0), 0.0, 1.0)
+                distance = math.hypot(lx + k * dx - px, ly + k * dy - py)
+                if distance < best_distance:
+                    best, best_distance = edge, distance
+                lx, ly = nx, ny
         return best
 
+    def select_at(self, point):
+        node = self._hit(point)
+        edge = None if node else self._hit_edge(point)
+        if node:
+            self.focus_on(node["id"])
+        else:
+            self.selected_id, self.selected_edge = None, edge
+        self.node_selected = self.selected_id
+        page = self.parent()
+        if edge is not None:
+            page._show_edge(edge)
+        else:
+            page._show_selected(self.selected_id)
+        self.update()
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag = (event.position().toPoint(), False)
+        button = event.button()
+        if self._drag is None and button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton,
+                                             Qt.MouseButton.MiddleButton):
+            pan = button != Qt.MouseButton.LeftButton or bool(
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            self._drag = [event.position(), False, pan, button]
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        point = event.position().toPoint()
+        position = event.position()
         if self._drag:
-            origin, moved = self._drag
-            delta = point - origin
+            last, moved, pan, _ = self._drag
+            delta = position - last
             if moved or delta.manhattanLength() > 4:
-                self.offset += QPointF(delta)
-                self._drag = (point, True)
+                self._flight = None
+                if pan:
+                    self.offset += delta
+                else:
+                    self.yaw -= delta.x() * 0.006
+                    self.pitch = _clamp(self.pitch + delta.y() * 0.005, -1.25, 1.25)
+                self._drag[0], self._drag[1] = position, True
                 self.update()
         else:
-            hit = self._hit(point)
+            self._parallax_goal[0] = -(position.x() / max(1, self.width()) - 0.5) * 0.08
+            self._parallax_goal[1] = (position.y() / max(1, self.height()) - 0.5) * 0.05
+            hit = self._hit(position)
             new_id = hit["id"] if hit else None
             if new_id != self.hover_id:
                 self.hover_id = new_id
@@ -442,28 +755,40 @@ class MemoryNetworkCanvas(QWidget):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self._drag:
-            _, moved = self._drag
+        if self._drag and event.button() == self._drag[3]:
+            moved = self._drag[1]
             self._drag = None
-            if not moved:
-                hit = self._hit(event.position().toPoint())
-                self.selected_id = hit["id"] if hit else None
-                self.node_selected = self.selected_id
-                if self.selected_id:
-                    self._timer.start(50)
-                else:
-                    self._timer.stop()
-                self.update()
-                self.parent()._show_selected(self.selected_id)
+            if not moved and event.button() == Qt.MouseButton.LeftButton:
+                self.select_at(event.position())
             event.accept()
             return
         super().mouseReleaseEvent(event)
 
+    def mouseDoubleClickEvent(self, event):
+        position = event.position()
+        if (event.button() == Qt.MouseButton.LeftButton
+                and self._hit(position) is None and self._hit_edge(position) is None):
+            self.reset_view()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def leaveEvent(self, event):
+        self._parallax_goal[0] = self._parallax_goal[1] = 0.0
+        self.hover_id = None
+        super().leaveEvent(event)
+
     def wheelEvent(self, event):
+        delta = event.angleDelta().y()
+        if not delta:
+            event.ignore()
+            return
+        self._flight = None
         old = self.scale
-        self.scale = max(0.35, min(3.2, self.scale * (1.15 if event.angleDelta().y() > 0 else 1 / 1.15)))
-        cursor = event.position()
+        self.scale = _clamp(self.scale * 1.15 ** _clamp(delta / 120.0, -3.0, 3.0),
+                            self.MIN_ZOOM, self.MAX_ZOOM)
         ratio = self.scale / old
+        cursor = event.position()
         centre = QPointF(self.width() / 2, self.height() / 2)
         self.offset = cursor - centre - (cursor - centre - self.offset) * ratio
         self.update()
@@ -547,7 +872,7 @@ class MemoryPage(QWidget):
         root.addLayout(body, 1)
 
         footer = QHBoxLayout()
-        self.note = QLabel("SCROLL TO ZOOM  •  DRAG TO PAN  •  SELECT A NODE TO EXPLORE")
+        self.note = QLabel("SCROLL TO ZOOM  •  DRAG TO ROTATE  •  RIGHT-DRAG TO PAN  •  CLICK A MEMORY OR CONNECTION")
         self.note.setStyleSheet("color:#7791AE;")
         footer.addWidget(self.note, 1)
         self.network_count = QLabel("")
@@ -585,6 +910,7 @@ class MemoryPage(QWidget):
         self.filter.blockSignals(False)
         if current in categories:
             self.filter.setCurrentText(current)
+        self.canvas.set_filter(self.filter.currentText())
         self.stats.setText(
             f"{len(self._nodes)} MEMORIES  •  {len(self._edges)} ASSOCIATIONS  •  {len(categories)} CLUSTERS"
         )
@@ -601,7 +927,7 @@ class MemoryPage(QWidget):
             ]
             for name, count in sorted(cluster_counts.items(), key=lambda item: (-item[1], item[0]))[:12]:
                 overview.append(f"<li>{html.escape(str(name))} — {count} memories</li>")
-            overview.append("</ul><p>Select a sphere to inspect its content, source and related memories. Scroll to zoom; drag to move through the network.</p>")
+            overview.append("</ul><p>Select a sphere to inspect its content, source and related memories. Scroll to zoom; drag to rotate; right-drag to pan; double-click empty space to reset the view.</p>")
             self.detail_title.setText("MEMORY NETWORK OVERVIEW")
             self.detail_kind.setText("Live map of stored NEXUS knowledge")
             self.detail_text.setHtml("".join(overview))
@@ -609,7 +935,7 @@ class MemoryPage(QWidget):
         if not self._nodes:
             self.note.setText("NO MEMORY RECORDS FOUND — THE NETWORK WILL APPEAR AS NEXUS LEARNS.")
         else:
-            self.note.setText("SCROLL TO ZOOM  •  DRAG TO PAN  •  SELECT A NODE TO EXPLORE")
+            self.note.setText("SCROLL TO ZOOM  •  DRAG TO ROTATE  •  RIGHT-DRAG TO PAN  •  CLICK A MEMORY OR CONNECTION")
         self._search(self.search.text())
 
     def _filter(self, category):
@@ -622,16 +948,11 @@ class MemoryPage(QWidget):
         if not matches:
             self.note.setText("NO MATCHING MEMORIES FOUND.")
             return
-        node = matches[0]
-        self.canvas.selected_id = node["id"]
-        self.canvas._timer.start(50)
-        base = min(self.canvas.width() / 1000.0, self.canvas.height() / 700.0)
-        factor = base * self.canvas.scale
-        self.canvas.offset = QPointF(
-            -(node["x"] - 500) * factor,
-            -(node["y"] - 350) * factor,
-        )
-        self.canvas.update()
+        node = next((n for n in matches if self.canvas._shown(n)), None)
+        if node is None:
+            self.note.setText("MATCHING MEMORIES ARE HIDDEN BY THE CATEGORY FILTER.")
+            return
+        self.canvas.focus_on(node["id"])
         self._show_selected(node["id"])
         self.note.setText(f"FOCUSED: {node['title']}")
 
@@ -641,6 +962,22 @@ class MemoryPage(QWidget):
                    (n["title"] + " " + n["content"] + " " + n["cluster"]).lower()]
         if query.strip():
             self.note.setText(f"{len(matches)} MATCHING MEMORIES — SELECT A HIGHLIGHTED NODE.")
+
+    def _show_edge(self, edge):
+        """Explain one association: both memories and the stored reason."""
+        titles = {item["id"]: item["title"] for item in self._nodes}
+        left = titles.get(edge["source"], edge["source"])
+        right = titles.get(edge["target"], edge["target"])
+        self.detail_title.setText("MEMORY CONNECTION")
+        self.detail_kind.setText(f"Association strength: {round(edge['strength'] * 100)}%")
+        self.detail_text.setHtml("".join([
+            "<h3>CONNECTED MEMORIES</h3>",
+            f"<p>{html.escape(left)}</p><p>{html.escape(right)}</p>",
+            "<h3>WHY THEY ARE LINKED</h3>",
+            f"<p>{html.escape(edge['reason'])}</p>",
+            "<p>Connections are inferred from shared stored terms or metadata; "
+            "they are not asserted as facts.</p>",
+        ]))
 
     def _show_selected(self, node_id):
         node = next((item for item in self._nodes if item["id"] == node_id), None)
