@@ -151,10 +151,10 @@ class MemoryNetworkCanvas(QWidget):
     VIEW_SCALE = 1.15
     MIN_ZOOM, MAX_ZOOM = 0.35, 3.2
     HOME_YAW, HOME_PITCH, HOME_ZOOM = 0.55, 0.22, 1.0
-    PARTICLES = 90
+    PARTICLES = 0
     EDGE_STEPS = 6
     EDGE_BUCKETS = 6
-    MAX_PULSES = 70
+    MAX_PULSES = 0
     MAX_SEARCH_LABELS = 12
     MAX_SPRITES = 900
     FRAME_MS = 33
