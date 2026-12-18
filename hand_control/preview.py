@@ -99,7 +99,7 @@ def main():
         print("Live gesture recognition ready. Hold a pose briefly.")
         print("Right-hand PEACE for 2 seconds: activate hand-control mode.")
         print("Right-hand FIST for 2 seconds: deactivate hand-control mode.")
-        print("Losing the right hand for 1.5 seconds also deactivates it.")
+        print("Losing the right hand for 5 seconds also deactivates it.")
         print("Preview only: desktop actions are not connected.")
         print("Press Q or Escape to exit.")
 
