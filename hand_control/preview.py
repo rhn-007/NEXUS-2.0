@@ -11,6 +11,7 @@ import time
 import cv2
 
 from . import config
+from .activation import GestureActivation
 from .gesture_recognizer import GestureRecognizer, Gesture
 from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
@@ -88,6 +89,7 @@ def main():
     previous_time = time.perf_counter()
     recognizer = GestureRecognizer()
     stabilizer = GestureStabilizer(required_frames=4)
+    activation = GestureActivation()
 
     try:
         print("Opening NEXUS hand-recognition camera...")
@@ -95,8 +97,10 @@ def main():
         tracker = HandTracker()
 
         print("Live gesture recognition ready. Hold a pose briefly.")
-        print("Recognized gestures: open palm, fist, point, peace, pinch, thumbs up.")
-        print("This is preview-only; no desktop actions will be triggered.")
+        print("Right-hand PEACE for 2 seconds: activate hand-control mode.")
+        print("Right-hand FIST for 2 seconds: deactivate hand-control mode.")
+        print("Losing the right hand for 1.5 seconds also deactivates it.")
+        print("Preview only: desktop actions are not connected.")
         print("Press Q or Escape to exit.")
 
         while True:
@@ -114,6 +118,7 @@ def main():
                 (hand, detection)
                 for (hand, _), detection in zip(raw_pairs, stable_detections)
             ]
+            status = activation.update(stable_detections)
             draw_hands(frame, visible_pairs)
 
             now = time.perf_counter()
@@ -126,6 +131,7 @@ def main():
                     else 0.9 * fps + 0.1 * instantaneous_fps
                 )
 
+            state_color = (50, 220, 100) if status.active else (0, 170, 255)
             cv2.putText(
                 frame, f"FPS: {fps:.1f}", (15, 30),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (245, 245, 245), 2, cv2.LINE_AA,
@@ -137,7 +143,17 @@ def main():
                 (245, 245, 245), 2, cv2.LINE_AA,
             )
             cv2.putText(
-                frame, "PREVIEW ONLY - DESKTOP CONTROL DISABLED", (15, 90),
+                frame, status.prompt, (15, 95),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.55, state_color, 2, cv2.LINE_AA,
+            )
+            if status.hold_progress > 0:
+                bar_width = int(220 * status.hold_progress)
+                cv2.rectangle(frame, (15, 108), (235, 118), (65, 65, 65), 1)
+                cv2.rectangle(frame, (16, 109), (16 + bar_width, 117),
+                              state_color, -1)
+
+            cv2.putText(
+                frame, "PREVIEW ONLY - NO DESKTOP ACTIONS", (15, 145),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 190, 255), 2, cv2.LINE_AA,
             )
 
@@ -147,12 +163,14 @@ def main():
                 break
 
     finally:
+        activation.reset()
+        stabilizer.reset()
         if tracker is not None:
             tracker.close()
         if camera is not None:
             camera.release()
         cv2.destroyAllWindows()
-        print("Hand recognition stopped; camera resources released.")
+        print("Hand recognition stopped; activation disabled and camera released.")
 
 
 if __name__ == "__main__":
