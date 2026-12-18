@@ -4,35 +4,90 @@ from hand_control.gesture_recognizer import Gesture, GestureRecognizer
 from hand_control.landmarks import HandLandmarks
 
 
-class GestureRecognizerTests(unittest.TestCase):
-    def make_hand(self):
-        points = [(0.4 + (i % 5) * 0.02, 0.3 + (i // 5) * 0.04, 0.0)
-                  for i in range(21)]
-        objects = [
-            type("Point", (), {"x": x, "y": y, "z": z})()
-            for x, y, z in points
-        ]
-        return HandLandmarks.from_mediapipe(objects, "Right", 0.95)
+def make_hand(extended=(), pinch=False):
+    """Build a simple upright synthetic hand for deterministic unit tests."""
+    extended = set(extended)
+    points = [(0.5, 0.5, 0.0) for _ in range(21)]
+    points[0] = (0.5, 0.85, 0.0)
 
-    def test_returns_detection_without_side_effects(self):
-        result = GestureRecognizer().recognize(self.make_hand())
-        self.assertIsInstance(result.gesture, Gesture)
+    # Thumb: landmark 2 -> 3 -> 4.
+    points[2] = (0.37, 0.63, 0.0)
+    if "thumb" in extended:
+        points[3], points[4] = (0.31, 0.55, 0.0), (0.25, 0.47, 0.0)
+    else:
+        points[3], points[4] = (0.34, 0.57, 0.0), (0.42, 0.58, 0.0)
+
+    fingers = {
+        "index": (5, 6, 7, 8, 0.39),
+        "middle": (9, 10, 11, 12, 0.46),
+        "ring": (13, 14, 15, 16, 0.53),
+        "pinky": (17, 18, 19, 20, 0.60),
+    }
+    for name, (mcp, pip, dip, tip, x) in fingers.items():
+        points[mcp] = (x, 0.63, 0.0)
+        if name in extended:
+            points[pip] = (x, 0.46, 0.0)
+            points[dip] = (x, 0.29, 0.0)
+            points[tip] = (x, 0.13, 0.0)
+        else:
+            points[pip] = (x, 0.46, 0.0)
+            points[dip] = (x + 0.10, 0.46, 0.0)
+            points[tip] = (x + 0.11, 0.56, 0.0)
+
+    if pinch:
+        points[3] = (0.40, 0.35, 0.0)
+        points[4] = (0.405, 0.15, 0.0)
+        points[8] = (0.40, 0.14, 0.0)
+
+    objects = [
+        type("Point", (), {"x": x, "y": y, "z": z})()
+        for x, y, z in points
+    ]
+    return HandLandmarks.from_mediapipe(objects, "Right", 0.95)
+
+
+class GestureRecognizerTests(unittest.TestCase):
+    def setUp(self):
+        self.recognizer = GestureRecognizer()
+
+    def test_recognizes_open_palm(self):
+        hand = make_hand(("thumb", "index", "middle", "ring", "pinky"))
+        self.assertEqual(self.recognizer.recognize(hand).gesture, Gesture.OPEN_PALM)
+
+    def test_recognizes_fist(self):
+        self.assertEqual(self.recognizer.recognize(make_hand()).gesture, Gesture.FIST)
+
+    def test_recognizes_point(self):
+        self.assertEqual(
+            self.recognizer.recognize(make_hand(("index",))).gesture,
+            Gesture.POINT,
+        )
+
+    def test_recognizes_peace(self):
+        self.assertEqual(
+            self.recognizer.recognize(make_hand(("index", "middle"))).gesture,
+            Gesture.PEACE,
+        )
+
+    def test_recognizes_pinch(self):
+        self.assertEqual(
+            self.recognizer.recognize(make_hand(pinch=True)).gesture,
+            Gesture.PINCH,
+        )
+
+    def test_preserves_handedness_and_confidence_bounds(self):
+        result = self.recognizer.recognize(make_hand())
         self.assertEqual(result.handedness, "Right")
         self.assertGreaterEqual(result.confidence, 0.0)
         self.assertLessEqual(result.confidence, 1.0)
 
     def test_rejects_invalid_input(self):
         with self.assertRaises(TypeError):
-            GestureRecognizer().recognize(object())
+            self.recognizer.recognize(object())
 
     def test_validates_thresholds(self):
         with self.assertRaises(ValueError):
             GestureRecognizer(pinch_ratio_threshold=0.0)
-
-    def test_unknown_pose_is_not_recognized_as_action(self):
-        result = GestureRecognizer().recognize(self.make_hand())
-        self.assertIn(result.gesture, set(Gesture))
-        self.assertFalse(hasattr(result, "execute"))
 
 
 if __name__ == "__main__":
