@@ -45,6 +45,7 @@ class GestureActivation:
         self._hold_gesture: Gesture | None = None
         self._hold_started: float | None = None
         self._last_right_hand_seen: float | None = None
+        self._tracking_lost_since: float | None = None
         self._last_transition: float | None = None
 
     def reset(self):
@@ -53,6 +54,7 @@ class GestureActivation:
         self._hold_gesture = None
         self._hold_started = None
         self._last_right_hand_seen = None
+        self._tracking_lost_since = None
         self._last_transition = None
 
     def update(
@@ -70,17 +72,18 @@ class GestureActivation:
         event = None
         if right_hand is None:
             self._clear_hold()
-            if (
-                self.active
-                and self._last_right_hand_seen is not None
-                and now - self._last_right_hand_seen >= self.tracking_timeout
-            ):
-                self.active = False
-                self._last_transition = now
-                self._last_right_hand_seen = None
-                event = "tracking_lost"
+            if self.active:
+                if self._tracking_lost_since is None:
+                    self._tracking_lost_since = now
+                elif now - self._tracking_lost_since >= self.tracking_timeout:
+                    self.active = False
+                    self._last_transition = now
+                    self._last_right_hand_seen = None
+                    self._tracking_lost_since = None
+                    event = "tracking_lost"
         else:
             self._last_right_hand_seen = now
+            self._tracking_lost_since = None
 
         if right_hand is not None:
             if (
