@@ -3,15 +3,17 @@ import unittest
 from hand_control.landmarks import HandLandmarks
 
 
+def point_objects(points):
+    return [type("Point", (), {"x": x, "y": y, "z": z})()
+            for x, y, z in points]
+
+
 class HandLandmarkTests(unittest.TestCase):
     def make_hand(self):
-        # Twenty-one non-degenerate normalized points.
-        points = [(0.4 + i * 0.001, 0.5 + i * 0.002, 0.0) for i in range(21)]
+        points = [(0.5, 0.5, 0.0) for _ in range(21)]
+        points[0] = (0.5, 0.85, 0.0)
         return HandLandmarks.from_mediapipe(
-            [type("Point", (), {"x": x, "y": y, "z": z})()
-             for x, y, z in points],
-            "Left",
-            0.92,
+            point_objects(points), "Left", 0.92
         )
 
     def test_converts_mediapipe_points_and_metadata(self):
@@ -21,14 +23,15 @@ class HandLandmarkTests(unittest.TestCase):
         self.assertAlmostEqual(hand.handedness_score, 0.92)
 
     def test_distance_is_non_negative(self):
-        hand = self.make_hand()
-        self.assertGreaterEqual(hand.distance(0, 1), 0.0)
+        self.assertGreaterEqual(self.make_hand().distance(0, 1), 0.0)
 
-    def test_joint_angle_is_bounded(self):
-        hand = self.make_hand()
-        angle = hand.joint_angle(0, 1, 2)
-        self.assertGreaterEqual(angle, 0.0)
-        self.assertLessEqual(angle, 180.0)
+    def test_straight_joint_has_180_degree_angle(self):
+        points = [(0.0, 0.0, 0.0) for _ in range(21)]
+        points[5], points[6], points[7] = (
+            (0.2, 0.6, 0.0), (0.2, 0.4, 0.0), (0.2, 0.2, 0.0)
+        )
+        hand = HandLandmarks.from_mediapipe(point_objects(points))
+        self.assertAlmostEqual(hand.joint_angle(5, 6, 7), 180.0)
 
     def test_requires_exactly_21_points(self):
         with self.assertRaises(ValueError):
