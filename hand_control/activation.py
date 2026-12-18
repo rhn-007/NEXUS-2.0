@@ -2,8 +2,8 @@
 
 A right-hand peace sign held for two seconds activates the mode. Once active,
 a right-hand fist held for two seconds deactivates it. Losing the right hand
-for the configured timeout also deactivates it. This module never performs
-desktop, keyboard, or mouse operations.
+for five seconds also deactivates it. This module never performs desktop,
+keyboard, or mouse operations.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class GestureActivation:
     def __init__(
         self,
         hold_seconds: float = 2.0,
-        tracking_timeout: float = 1.5,
+        tracking_timeout: float = 5.0,
         cooldown_seconds: float = 1.0,
     ):
         if hold_seconds <= 0:
@@ -63,10 +63,7 @@ class GestureActivation:
         """Consume one frame of stabilized detections and return UI status."""
         now = time.monotonic() if now is None else float(now)
         right_hand = next(
-            (
-                item for item in detections
-                if item.handedness == "Right"
-            ),
+            (item for item in detections if item.handedness == "Right"),
             None,
         )
 
