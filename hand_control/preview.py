@@ -1,9 +1,9 @@
-"""Standalone webcam preview for validating NEXUS hand tracking.
+"""Standalone webcam preview for validating NEXUS live gesture recognition.
 
 Run from the repository root with:
     D:\\NEXUS_MODELS\\hand_control\\venv\\Scripts\\python.exe -m hand_control.preview
 
-Press Q or Escape to exit.
+Press Q or Escape to exit. This preview does not execute desktop actions.
 """
 
 import time
@@ -11,6 +11,8 @@ import time
 import cv2
 
 from . import config
+from .gesture_recognizer import GestureRecognizer, Gesture
+from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
 
 
@@ -29,40 +31,33 @@ COLORS = {
 }
 
 
-def draw_hands(frame, result):
-    """Draw detected hand skeletons and handedness labels on frame."""
+def draw_hands(frame, recognized_hands):
+    """Draw hand skeletons and stabilized gesture labels."""
     height, width = frame.shape[:2]
 
-    for hand_index, hand in enumerate(result.hand_landmarks):
-        classification = result.handedness[hand_index][0]
-        side = classification.category_name
-        confidence = classification.score
+    for hand, detection in recognized_hands:
+        side = detection.handedness
         color = COLORS.get(side, (235, 235, 235))
-
         points = [
             (int(point.x * width), int(point.y * height))
-            for point in hand
+            for point in hand.points
         ]
 
         for start, end in CONNECTIONS:
-            cv2.line(
-                frame, points[start], points[end], color, 2, cv2.LINE_AA
-            )
-
+            cv2.line(frame, points[start], points[end], color, 2, cv2.LINE_AA)
         for point in points:
             cv2.circle(frame, point, 4, color, -1, cv2.LINE_AA)
 
         wrist_x, wrist_y = points[0]
-        label = f"{side} hand ({confidence:.2f})"
+        gesture_name = (
+            detection.gesture.value.replace("_", " ").upper()
+            if detection.gesture is not Gesture.UNKNOWN
+            else "HOLD POSE..."
+        )
+        label = f"{side}: {gesture_name}  {detection.confidence:.2f}"
         cv2.putText(
-            frame,
-            label,
-            (wrist_x, max(24, wrist_y - 14)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            color,
-            2,
-            cv2.LINE_AA,
+            frame, label, (wrist_x, max(24, wrist_y - 14)),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA,
         )
 
     return frame
@@ -91,13 +86,17 @@ def main():
     tracker = None
     fps = 0.0
     previous_time = time.perf_counter()
+    recognizer = GestureRecognizer()
+    stabilizer = GestureStabilizer(required_frames=4)
 
     try:
-        print("Opening NEXUS hand-tracking camera...")
+        print("Opening NEXUS hand-recognition camera...")
         camera = open_camera()
         tracker = HandTracker()
 
-        print("Hand tracker ready. Show one or both hands.")
+        print("Live gesture recognition ready. Hold a pose briefly.")
+        print("Recognized gestures: open palm, fist, point, peace, pinch, thumbs up.")
+        print("This is preview-only; no desktop actions will be triggered.")
         print("Press Q or Escape to exit.")
 
         while True:
@@ -107,7 +106,15 @@ def main():
                 break
 
             result = tracker.detect(frame)
-            draw_hands(frame, result)
+            raw_pairs = recognize_result(result, recognizer)
+            stable_detections = stabilizer.update(
+                [detection for _, detection in raw_pairs]
+            )
+            visible_pairs = [
+                (hand, detection)
+                for (hand, _), detection in zip(raw_pairs, stable_detections)
+            ]
+            draw_hands(frame, visible_pairs)
 
             now = time.perf_counter()
             elapsed = now - previous_time
@@ -115,31 +122,23 @@ def main():
             if elapsed > 0:
                 instantaneous_fps = 1.0 / elapsed
                 fps = (
-                    instantaneous_fps
-                    if fps == 0.0
+                    instantaneous_fps if fps == 0.0
                     else 0.9 * fps + 0.1 * instantaneous_fps
                 )
 
-            hand_count = len(result.hand_landmarks)
             cv2.putText(
-                frame,
-                f"FPS: {fps:.1f}",
-                (15, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (245, 245, 245),
-                2,
-                cv2.LINE_AA,
+                frame, f"FPS: {fps:.1f}", (15, 30),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (245, 245, 245), 2, cv2.LINE_AA,
             )
             cv2.putText(
                 frame,
-                f"Hands detected: {hand_count}/{config.MAX_HANDS}",
-                (15, 60),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (245, 245, 245),
-                2,
-                cv2.LINE_AA,
+                f"Hands detected: {len(raw_pairs)}/{config.MAX_HANDS}",
+                (15, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                (245, 245, 245), 2, cv2.LINE_AA,
+            )
+            cv2.putText(
+                frame, "PREVIEW ONLY - DESKTOP CONTROL DISABLED", (15, 90),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 190, 255), 2, cv2.LINE_AA,
             )
 
             cv2.imshow(config.WINDOW_NAME, frame)
@@ -153,7 +152,7 @@ def main():
         if camera is not None:
             camera.release()
         cv2.destroyAllWindows()
-        print("Hand tracking stopped; camera resources released.")
+        print("Hand recognition stopped; camera resources released.")
 
 
 if __name__ == "__main__":
