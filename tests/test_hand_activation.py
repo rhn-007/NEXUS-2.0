@@ -12,7 +12,7 @@ class GestureActivationTests(unittest.TestCase):
     def setUp(self):
         self.gate = GestureActivation(
             hold_seconds=2.0,
-            tracking_timeout=1.5,
+            tracking_timeout=5.0,
             cooldown_seconds=1.0,
         )
 
@@ -47,12 +47,14 @@ class GestureActivationTests(unittest.TestCase):
         self.assertFalse(status.active)
         self.assertEqual(status.event, "deactivated")
 
-    def test_tracking_loss_fails_closed(self):
+    def test_tracking_loss_fails_closed_after_five_seconds(self):
         self.gate.update([pose(Gesture.PEACE)], now=0.0)
         self.gate.update([pose(Gesture.PEACE)], now=2.0)
         self.assertTrue(self.gate.active)
         self.gate.update([], now=2.1)
-        status = self.gate.update([], now=3.6)
+        still_active = self.gate.update([], now=7.09)
+        self.assertTrue(still_active.active)
+        status = self.gate.update([], now=7.1)
         self.assertFalse(status.active)
         self.assertEqual(status.event, "tracking_lost")
 
