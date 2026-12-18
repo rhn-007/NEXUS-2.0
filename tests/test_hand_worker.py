@@ -1,6 +1,5 @@
 import threading
 import unittest
-from unittest.mock import patch
 
 from hand_control.worker import HandControlWorker
 
@@ -9,9 +8,11 @@ class FakeCamera:
     def __init__(self, *, block=False):
         self.block = block
         self.release_called = False
+        self.read_called = threading.Event()
         self.allow_read_to_finish = threading.Event()
 
     def read(self):
+        self.read_called.set()
         if self.block:
             self.allow_read_to_finish.wait(2.0)
         return False, None
@@ -42,6 +43,7 @@ class HandControlWorkerTests(unittest.TestCase):
         )
 
         worker.start()
+        self.assertTrue(camera.read_called.wait(1.0))
         self.assertTrue(worker.stop(timeout=2.0))
         self.assertTrue(camera.release_called)
         self.assertTrue(tracker.close_called)
@@ -60,6 +62,7 @@ class HandControlWorkerTests(unittest.TestCase):
         )
 
         worker.start()
+        self.assertTrue(camera.read_called.wait(1.0))
         self.assertFalse(worker.stop(timeout=0.01))
         camera.allow_read_to_finish.set()
         self.assertTrue(worker.stop(timeout=2.0))
@@ -86,6 +89,7 @@ class HandControlWorkerTests(unittest.TestCase):
             tracker_factory=FakeTracker,
         )
         worker.start()
+        self.assertTrue(camera.read_called.wait(1.0))
         try:
             with self.assertRaises(RuntimeError):
                 worker.start()
