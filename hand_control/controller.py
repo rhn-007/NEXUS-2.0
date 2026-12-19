@@ -187,6 +187,7 @@ class HandControlController:
                 self._thumbs_started = None
 
         self._last_gesture = gesture
+        self._last_handedness = action_hand.handedness
 
     def _reset_gesture_state(self, *, disable: bool):
         with self._lock:
