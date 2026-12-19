@@ -13,7 +13,7 @@ import time
 from typing import Callable
 
 from .activation import ActivationStatus, GestureActivation
-from .gesture_recognizer import GestureDetection, GestureRecognizer
+from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
 from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
 
@@ -28,6 +28,7 @@ class HandWorkerSnapshot:
     hands_detected: int
     running: bool
     error: str | None = None
+    pointer_position: tuple[float, float] | None = None
 
 
 def _open_camera():
@@ -171,6 +172,18 @@ class HandControlWorker:
                     [detection for _, detection in raw_pairs]
                 )
                 status = self._activation.update(stable)
+                pointer_position = None
+                for (hand, _), detection in zip(raw_pairs, stable):
+                    if (
+                        detection.handedness == "Right"
+                        and detection.gesture in {Gesture.POINT, Gesture.PINCH}
+                    ):
+                        tip = hand.points[8]
+                        pointer_position = (
+                            min(1.0, max(0.0, tip.x)),
+                            min(1.0, max(0.0, tip.y)),
+                        )
+                        break
 
                 now = time.perf_counter()
                 elapsed = now - previous_time
@@ -188,6 +201,7 @@ class HandControlWorker:
                         fps=fps,
                         hands_detected=len(raw_pairs),
                         running=True,
+                        pointer_position=pointer_position,
                     )
                 )
 
