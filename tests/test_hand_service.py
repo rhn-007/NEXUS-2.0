@@ -102,6 +102,24 @@ class HandControlServiceTests(unittest.TestCase):
         self.assertEqual(commands[0][0][-2:], ["-m", "hand_control.worker_process"])
         self.assertIn("stop", process.stdin.getvalue())
 
+    def test_debug_preview_flag_is_passed_to_worker_process(self):
+        process = FakeProcess([make_snapshot(False, False)])
+        controller = FakeController()
+        service = HandControlService(
+            controller=controller,
+            process_factory=lambda command, **kwargs: (
+                self.assertIn("--preview", command) or process
+            ),
+            debug_preview=True,
+        )
+        service.start()
+        deadline = time.monotonic() + 1.0
+        while service.is_running and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(service.stop(timeout=1.0))
+        self.assertTrue(controller.started)
+        self.assertTrue(controller.stopped)
+
     def test_process_start_failure_stops_controller(self):
         controller = FakeController()
 
