@@ -33,7 +33,7 @@ class HandControlController:
         *,
         confirm_hold_seconds: float = 0.8,
         move_hz: float = 30.0,
-        smoothing_alpha: float = 0.35,
+        smoothing_alpha: float = 0.65,
         clock=time.monotonic,
     ):
         if confirm_hold_seconds < 0:
