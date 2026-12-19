@@ -1,8 +1,4 @@
-"""Subprocess entry point for the dedicated hand-control Python environment.
-
-NEXUS's main process communicates with this process using newline-delimited
-JSON on stdout and a single "stop" command on stdin.
-"""
+"""Subprocess entry point for the dedicated hand-control Python environment."""
 
 from __future__ import annotations
 
@@ -30,7 +26,8 @@ def _listen_for_stop(worker):
 
 
 def main():
-    worker = HandControlWorker()
+    preview = "--preview" in sys.argv[1:]
+    worker = HandControlWorker(debug_preview=preview)
     try:
         worker.start()
     except Exception as error:
@@ -38,13 +35,10 @@ def main():
         return 1
 
     listener = threading.Thread(
-        target=_listen_for_stop,
-        args=(worker,),
-        name="NEXUS-HandWorker-IPC",
-        daemon=True,
+        target=_listen_for_stop, args=(worker,),
+        name="NEXUS-HandWorker-IPC", daemon=True,
     )
     listener.start()
-
     try:
         while worker.is_running:
             _emit(worker.snapshot)
@@ -56,7 +50,6 @@ def main():
     finally:
         if worker.is_running:
             worker.stop(timeout=5.0)
-
     return 0
 
 
