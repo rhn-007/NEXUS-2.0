@@ -161,8 +161,41 @@ class HandControlWorker:
                 0.58, state_color if index == 1 else (245, 245, 245),
                 2, cv2.LINE_AA,
             )
-        cv2.imshow("NEXUS - LIVE HAND CONTROL DEBUG", frame)
+        window_name = "NEXUS - LIVE HAND CONTROL DEBUG"
+        cv2.imshow(window_name, frame)
+        self._make_preview_click_through(cv2, window_name)
         return cv2.waitKey(1) & 0xFF
+
+    @staticmethod
+    def _make_preview_click_through(cv2, window_name):
+        """Keep the debug overlay visible without stealing focus or clicks."""
+        try:
+            import ctypes
+
+            hwnd = cv2.getWindowHandle(window_name)
+            if not hwnd:
+                return
+            user32 = ctypes.windll.user32
+            get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+            set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+            get_long.restype = ctypes.c_ssize_t
+            get_long.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            set_long.restype = ctypes.c_ssize_t
+            set_long.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+            ex_style = get_long(hwnd, -20)
+            ex_style |= 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080
+            set_long(hwnd, -20, ex_style)
+            user32.SetLayeredWindowAttributes(
+                hwnd, 0, 220, 0x00000002
+            )
+            user32.SetWindowPos(
+                hwnd, -1, 0, 0, 0, 0,
+                0x0001 | 0x0002 | 0x0010 | 0x0040,
+            )
+        except Exception:
+            # Preview remains usable if the platform does not support
+            # non-activating click-through window styles.
+            pass
 
     def _run(self) -> None:
         camera = tracker = None
