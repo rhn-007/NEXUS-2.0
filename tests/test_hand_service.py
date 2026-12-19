@@ -1,28 +1,39 @@
+import io
+import json
 import threading
 import time
 import unittest
 from types import SimpleNamespace
 
+from hand_control.activation import ActivationStatus
+from hand_control.protocol import HandWorkerSnapshot, snapshot_to_payload
 from hand_control.service import HandControlService
 
 
-class FakeWorker:
-    def __init__(self, fail_start=False):
-        self.fail_start = fail_start
-        self.snapshot = SimpleNamespace(running=False, activation=None)
-        self.started = False
-        self.stopped = False
+class FakeProcess:
+    def __init__(self, payloads):
+        self.stdin = io.StringIO()
+        self.stdout = io.StringIO(
+            "".join(json.dumps(snapshot_to_payload(item)) + "\n" for item in payloads)
+        )
+        self.returncode = None
+        self.terminated = False
+        self.killed = False
 
-    def start(self):
-        if self.fail_start:
-            raise RuntimeError("camera startup failed")
-        self.started = True
-        self.snapshot = SimpleNamespace(running=True, activation=None)
+    def poll(self):
+        return self.returncode
 
-    def stop(self, timeout=5.0):
-        self.stopped = True
-        self.snapshot = SimpleNamespace(running=False, activation=None)
-        return True
+    def wait(self, timeout=None):
+        self.returncode = 0
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        self.returncode = -15
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
 
 
 class FakeController:
@@ -44,42 +55,89 @@ class FakeController:
         self.updated.set()
 
 
-class HandControlServiceTests(unittest.TestCase):
-    def test_service_starts_bridge_and_stops_all_components(self):
-        worker = FakeWorker()
-        controller = FakeController()
-        service = HandControlService(
-            worker=worker, controller=controller, poll_interval=0.005
-        )
+def make_snapshot(running, active):
+    return HandWorkerSnapshot(
+        detections=(),
+        activation=ActivationStatus(
+            active=active,
+            prompt="active" if active else "disabled",
+            hold_progress=0.0,
+        ),
+        fps=30.0,
+        hands_detected=0,
+        running=running,
+    )
 
+
+class HandControlServiceTests(unittest.TestCase):
+    def test_service_bridges_snapshots_and_stops_subprocess(self):
+        process = FakeProcess([
+            make_snapshot(True, True),
+            make_snapshot(False, False),
+        ])
+        controller = FakeController()
+        commands = []
+
+        def process_factory(command, **kwargs):
+            commands.append((command, kwargs))
+            return process
+
+        service = HandControlService(
+            controller=controller,
+            python_executable=r"D:\NEXUS_MODELS\hand_control\venv\Scripts\python.exe",
+            process_factory=process_factory,
+            repository_root="C:\NEXUS",
+        )
         service.start()
-        self.assertTrue(worker.started)
         self.assertTrue(controller.started)
         self.assertTrue(controller.updated.wait(1.0))
 
+        deadline = time.monotonic() + 1.0
+        while service.is_running and time.monotonic() < deadline:
+            time.sleep(0.005)
+
+        self.assertFalse(service.snapshot.running)
         self.assertTrue(service.stop(timeout=1.0))
-        self.assertTrue(worker.stopped)
         self.assertTrue(controller.stopped)
-        self.assertFalse(service.is_running)
+        self.assertEqual(commands[0][0][-2:], ["-m", "hand_control.worker_process"])
+        self.assertIn("stop", process.stdin.getvalue())
 
-    def test_worker_start_failure_stops_controller(self):
-        worker = FakeWorker(fail_start=True)
+    def test_process_start_failure_stops_controller(self):
         controller = FakeController()
-        service = HandControlService(worker=worker, controller=controller)
 
-        with self.assertRaisesRegex(RuntimeError, "camera startup failed"):
+        def fail_start(*args, **kwargs):
+            raise OSError("hand Python not found")
+
+        service = HandControlService(
+            controller=controller,
+            process_factory=fail_start,
+        )
+        with self.assertRaisesRegex(OSError, "hand Python not found"):
             service.start()
-
         self.assertTrue(controller.started)
         self.assertTrue(controller.stopped)
-        self.assertFalse(service.is_running)
 
-    def test_poll_interval_must_be_positive(self):
+    def test_protocol_round_trip_preserves_activation_and_position(self):
+        original = HandWorkerSnapshot(
+            detections=(),
+            activation=ActivationStatus(True, "active", 0.5, "activated"),
+            fps=28.5,
+            hands_detected=1,
+            running=True,
+            pointer_position=(0.2, 0.7),
+        )
+        from hand_control.protocol import snapshot_from_payload
+        restored = snapshot_from_payload(snapshot_to_payload(original))
+        self.assertEqual(restored.activation, original.activation)
+        self.assertEqual(restored.pointer_position, original.pointer_position)
+        self.assertEqual(restored.fps, original.fps)
+
+    def test_invalid_pointer_payload_is_rejected(self):
+        from hand_control.protocol import snapshot_from_payload
+        payload = snapshot_to_payload(make_snapshot(True, True))
+        payload["pointer_position"] = [1.5, 0.5]
         with self.assertRaises(ValueError):
-            HandControlService(
-                worker=FakeWorker(), controller=FakeController(),
-                poll_interval=0,
-            )
+            snapshot_from_payload(payload)
 
 
 if __name__ == "__main__":
