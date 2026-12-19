@@ -1500,7 +1500,8 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
         width, height = cls._screen_dimensions()
         if width <= 1 or height <= 1:
             return None
-        return round(x * (width - 1)), round(y * (height - 1))
+        # Mirror the horizontal camera axis so hand motion matches the user's view.
+        return round((1.0 - x) * (width - 1)), round(y * (height - 1))
 
     def move_pointer_normalized(self, x, y):
         """Move the pointer from normalized camera coordinates."""
