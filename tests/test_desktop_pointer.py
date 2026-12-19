@@ -15,6 +15,10 @@ class DesktopPointerTests(unittest.TestCase):
         with patch.object(DesktopControlTool, "_screen_dimensions", return_value=(1920, 1080)):
             self.assertEqual(
                 self.tool._normalized_screen_point(1.0, 0.5),
+                (0, 540),
+            )
+            self.assertEqual(
+                self.tool._normalized_screen_point(0.0, 0.5),
                 (1919, 540),
             )
 
