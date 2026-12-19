@@ -125,11 +125,13 @@ class HandControlServiceTests(unittest.TestCase):
             hands_detected=1,
             running=True,
             pointer_position=(0.2, 0.7),
+            pointer_handedness="Left",
         )
         from hand_control.protocol import snapshot_from_payload
         restored = snapshot_from_payload(snapshot_to_payload(original))
         self.assertEqual(restored.activation, original.activation)
         self.assertEqual(restored.pointer_position, original.pointer_position)
+        self.assertEqual(restored.pointer_handedness, original.pointer_handedness)
         self.assertEqual(restored.fps, original.fps)
 
     def test_invalid_pointer_payload_is_rejected(self):
