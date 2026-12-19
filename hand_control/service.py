@@ -1,41 +1,63 @@
-"""Lifecycle coordinator for NEXUS background hand tracking and actions.
+"""Main-process bridge to the dedicated hand-control Python environment.
 
-The service connects the camera worker to the gesture controller without
-running camera inference or desktop operations on the UI thread. A UI can
-start/stop this service and poll its immutable worker snapshot.
+The NEXUS UI can import this module without importing OpenCV or MediaPipe.
+Camera inference runs in the configured D: virtual environment subprocess;
+only small JSON snapshots cross back to the main application.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+import json
+import subprocess
 import threading
 
+from . import config
+from .activation import ActivationStatus
 from .controller import HandControlController
-from .worker import HandControlWorker
+from .protocol import HandWorkerSnapshot, snapshot_from_payload
 
 
 class HandControlService:
-    """Own and coordinate the hand worker, controller and snapshot bridge."""
+    """Own the hand subprocess and route its snapshots to the controller."""
 
     def __init__(
         self,
         *,
-        worker: HandControlWorker | None = None,
         controller: HandControlController | None = None,
-        poll_interval: float = 1.0 / 30.0,
+        python_executable=None,
+        process_factory=subprocess.Popen,
+        repository_root=None,
     ):
-        if poll_interval <= 0:
-            raise ValueError("poll_interval must be positive.")
-        self.worker = worker or HandControlWorker()
         self.controller = controller or HandControlController()
-        self.poll_interval = float(poll_interval)
+        self.python_executable = Path(python_executable or config.HAND_PYTHON)
+        self.process_factory = process_factory
+        self.repository_root = Path(
+            repository_root or Path(__file__).resolve().parents[1]
+        )
+
+        self._lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._process = None
         self._bridge_thread = None
-        self._lifecycle_lock = threading.Lock()
+        self._snapshot = HandWorkerSnapshot(
+            detections=(),
+            activation=ActivationStatus(
+                active=False,
+                prompt="HAND CONTROL DISABLED",
+                hold_progress=0.0,
+            ),
+            fps=0.0,
+            hands_detected=0,
+            running=False,
+        )
+        self.last_error = None
 
     @property
     def snapshot(self):
-        """Return the worker's latest immutable recognition snapshot."""
-        return self.worker.snapshot
+        """Return the latest immutable recognition snapshot."""
+        with self._lock:
+            return self._snapshot
 
     @property
     def is_running(self):
@@ -43,31 +65,66 @@ class HandControlService:
         return thread is not None and thread.is_alive()
 
     def start(self):
-        """Start controller, camera worker and the lightweight snapshot bridge."""
-        with self._lifecycle_lock:
-            if self.is_running:
-                raise RuntimeError("Hand-control service is already running.")
-            self._stop_event.clear()
-            self.controller.start()
-            try:
-                self.worker.start()
-            except Exception:
-                self.controller.stop(timeout=2.0)
-                raise
+        """Launch the dedicated Python process and snapshot bridge."""
+        if self.is_running:
+            raise RuntimeError("Hand-control service is already running.")
 
-            self._bridge_thread = threading.Thread(
-                target=self._bridge_snapshots,
-                name="NEXUS-HandControl-Bridge",
-                daemon=True,
+        self._stop_event.clear()
+        self.controller.start()
+        command = [
+            str(self.python_executable),
+            "-m",
+            "hand_control.worker_process",
+        ]
+        try:
+            self._process = self.process_factory(
+                command,
+                cwd=str(self.repository_root),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
             )
-            self._bridge_thread.start()
+        except Exception:
+            self.controller.stop(timeout=2.0)
+            raise
+
+        self._bridge_thread = threading.Thread(
+            target=self._bridge_snapshots,
+            name="NEXUS-HandControl-IPC",
+            daemon=True,
+        )
+        self._bridge_thread.start()
 
     def stop(self, timeout: float | None = 5.0) -> bool:
-        """Disable gesture actions and stop all owned background threads."""
+        """Ask the camera process to stop, then stop the bridge and controller."""
         if timeout is not None and timeout < 0:
             raise ValueError("timeout cannot be negative.")
         self._stop_event.set()
-        worker_stopped = self.worker.stop(timeout=timeout)
+        process = self._process
+        process_stopped = True
+
+        if process is not None and process.poll() is None:
+            try:
+                if process.stdin:
+                    process.stdin.write("stop\n")
+                    process.stdin.flush()
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=1.0)
+            except (BrokenPipeError, OSError):
+                try:
+                    process.terminate()
+                    process.wait(timeout=1.0)
+                except Exception:
+                    process_stopped = False
 
         bridge = self._bridge_thread
         if bridge is not None and bridge is not threading.current_thread():
@@ -75,16 +132,50 @@ class HandControlService:
 
         controller_stopped = self.controller.stop(timeout=timeout)
         bridge_stopped = bridge is None or not bridge.is_alive()
-        return worker_stopped and bridge_stopped and controller_stopped
+        if process is not None:
+            process_stopped = process.poll() is not None
+        return process_stopped and bridge_stopped and controller_stopped
+
+    def _publish(self, snapshot):
+        with self._lock:
+            self._snapshot = snapshot
 
     def _bridge_snapshots(self):
-        while not self._stop_event.is_set():
-            current = self.worker.snapshot
-            self.controller.update(current)
-            if not current.running:
-                break
-            self._stop_event.wait(self.poll_interval)
+        process = self._process
+        try:
+            while not self._stop_event.is_set():
+                line = process.stdout.readline()
+                if not line:
+                    break
+                try:
+                    payload = json.loads(line)
+                    snapshot = snapshot_from_payload(payload)
+                except (json.JSONDecodeError, TypeError, ValueError) as error:
+                    self.last_error = f"Invalid hand-worker snapshot: {error}"
+                    continue
 
-        # Fail closed if the camera worker exits unexpectedly.
-        self.controller.update(self.worker.snapshot)
+                self._publish(snapshot)
+                self.controller.update(snapshot)
+                if not snapshot.running:
+                    break
+        except (OSError, ValueError) as error:
+            self.last_error = f"Hand-worker bridge failed: {error}"
+
+        current = self.snapshot
+        if current.running:
+            current = HandWorkerSnapshot(
+                detections=(),
+                activation=ActivationStatus(
+                    active=False,
+                    prompt="HAND CONTROL DISABLED",
+                    hold_progress=0.0,
+                ),
+                fps=current.fps,
+                hands_detected=0,
+                running=False,
+                error=self.last_error or "Hand-worker process stopped unexpectedly.",
+            )
+            self._publish(current)
+
+        self.controller.update(current)
         self.controller.stop(timeout=2.0)
