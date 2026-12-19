@@ -1,0 +1,126 @@
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+
+from hand_control.activation import ActivationStatus
+from hand_control.controller import HandControlController
+from hand_control.gesture_recognizer import Gesture, GestureDetection
+from hand_control.worker import HandWorkerSnapshot
+
+
+class FakeDesktop:
+    def __init__(self):
+        self.actions = []
+        self.changed = threading.Event()
+
+    def move_pointer_normalized(self, x, y):
+        self.actions.append(("move", x, y))
+        self.changed.set()
+        return SimpleNamespace(success=True, message="pointer moved")
+
+    def click_pointer_normalized(self, x, y):
+        self.actions.append(("click", x, y))
+        self.changed.set()
+        return SimpleNamespace(success=True, message="clicked")
+
+    def execute(self, query):
+        self.actions.append(("execute", query))
+        self.changed.set()
+        return SimpleNamespace(success=True, message="confirmed")
+
+
+def snapshot(gesture, *, active=True, running=True, side="Right", pointer=(0.4, 0.6)):
+    detections = () if gesture is None else (
+        GestureDetection(gesture, side, 0.9, {}),
+    )
+    return HandWorkerSnapshot(
+        detections=detections,
+        activation=ActivationStatus(active, "active" if active else "disabled", 0.0),
+        fps=30.0,
+        hands_detected=len(detections),
+        running=running,
+        pointer_position=pointer,
+    )
+
+
+class HandControlControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.desktop = FakeDesktop()
+        self.controller = HandControlController(
+            desktop=self.desktop, confirm_hold_seconds=0.5, move_hz=120
+        )
+        self.controller.start()
+        self.addCleanup(lambda: self.controller.stop(timeout=2.0))
+
+    def wait_for_actions(self, count, timeout=1.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if len(self.desktop.actions) >= count:
+                return True
+            time.sleep(0.005)
+        return False
+
+    def test_point_moves_pointer_only_when_active(self):
+        self.controller.update(snapshot(Gesture.POINT, active=False))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+
+        self.controller.update(snapshot(Gesture.POINT))
+        self.assertTrue(self.wait_for_actions(1))
+        self.assertEqual(self.desktop.actions[0], ("move", 0.4, 0.6))
+
+    def test_pinch_clicks_once_until_released(self):
+        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.PINCH))
+        self.controller.update(snapshot(Gesture.PINCH))
+        self.assertTrue(self.wait_for_actions(1))
+        time.sleep(0.03)
+        self.assertEqual(
+            [item[0] for item in self.desktop.actions].count("click"), 1
+        )
+
+        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.PINCH))
+        self.assertTrue(self.wait_for_actions(2))
+        self.assertEqual(
+            [item[0] for item in self.desktop.actions].count("click"), 2
+        )
+
+    def test_left_hand_never_controls_desktop(self):
+        self.controller.update(snapshot(Gesture.POINT, side="Left"))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+
+    def test_open_palm_toggles_pause_and_resume(self):
+        self.controller.update(snapshot(Gesture.OPEN_PALM))
+        self.assertTrue(self.controller.paused)
+        self.controller.update(snapshot(Gesture.POINT))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+
+        self.controller.update(snapshot(Gesture.OPEN_PALM))
+        self.assertFalse(self.controller.paused)
+        self.controller.update(snapshot(Gesture.POINT))
+        self.assertTrue(self.wait_for_actions(1))
+
+    def test_thumbs_up_requires_hold_before_confirm(self):
+        self.controller.update(snapshot(Gesture.POINT), now=1.0)
+        self.controller.update(snapshot(Gesture.THUMBS_UP), now=2.0)
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+        self.controller.update(snapshot(Gesture.THUMBS_UP), now=2.6)
+        self.assertTrue(self.wait_for_actions(1))
+        self.assertEqual(self.desktop.actions[0], ("execute", "confirm"))
+
+    def test_activation_loss_clears_pending_actions_and_disables_controller(self):
+        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.PINCH))
+        self.controller.update(snapshot(Gesture.POINT, active=False))
+        time.sleep(0.05)
+        self.assertFalse(self.controller._enabled)
+        self.assertEqual(self.desktop.actions, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
