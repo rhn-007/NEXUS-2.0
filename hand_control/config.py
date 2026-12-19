@@ -1,8 +1,16 @@
 """Configuration for the standalone NEXUS hand-tracking subsystem."""
 
+import os
 from pathlib import Path
 
 # The model and the hand-control Python environment live outside the repository.
+HAND_PYTHON = Path(
+    os.environ.get(
+        "NEXUS_HAND_PYTHON",
+        r"D:\\NEXUS_MODELS\\hand_control\\venv\\Scripts\\python.exe",
+    )
+)
+
 MODEL_PATH = Path(
     r"D:\NEXUS_MODELS\hand_control\models\hand_landmarker.task"
 )
