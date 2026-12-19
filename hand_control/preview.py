@@ -88,7 +88,7 @@ def main():
     fps = 0.0
     previous_time = time.perf_counter()
     recognizer = GestureRecognizer()
-    stabilizer = GestureStabilizer(required_frames=4)
+    stabilizer = GestureStabilizer(required_frames=2)
     activation = GestureActivation()
 
     try:
