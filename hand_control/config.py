@@ -7,7 +7,7 @@ from pathlib import Path
 HAND_PYTHON = Path(
     os.environ.get(
         "NEXUS_HAND_PYTHON",
-        r"D:\\NEXUS_MODELS\\hand_control\\venv\\Scripts\\python.exe",
+        r"D:\NEXUS_MODELS\hand_control\venv\Scripts\python.exe",
     )
 )
 
