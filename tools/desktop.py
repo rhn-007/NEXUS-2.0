@@ -1479,6 +1479,111 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             pass
         return (self._window_title(window), tuple(controls))
 
+    @staticmethod
+    def _screen_dimensions():
+        """Return the primary display dimensions in physical pixels."""
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        return int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+
+    @classmethod
+    def _normalized_screen_point(cls, x, y):
+        """Convert validated normalized camera coordinates to screen pixels."""
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            return None
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            return None
+        width, height = cls._screen_dimensions()
+        if width <= 1 or height <= 1:
+            return None
+        return round(x * (width - 1)), round(y * (height - 1))
+
+    def move_pointer_normalized(self, x, y):
+        """Move the pointer from normalized camera coordinates."""
+        if sys.platform != "win32":
+            return ToolResponse.failure("Hand pointer control is available only on Windows.")
+        point = self._normalized_screen_point(x, y)
+        if point is None:
+            return ToolResponse.failure("The hand pointer position is invalid or outside the screen.")
+        try:
+            from pywinauto import mouse
+
+            mouse.move(coords=point)
+            return ToolResponse.success(
+                "Moved the pointer using the right index fingertip.",
+                {"action": "move_pointer", "position": point, "verified": False},
+            )
+        except Exception as error:
+            logger.exception("Hand pointer movement failed")
+            return ToolResponse.failure(f"I couldn't move the hand pointer: {error}")
+
+    def click_pointer_normalized(self, x, y):
+        """Click only an accessible, enabled, non-sensitive control under the pointer."""
+        if sys.platform != "win32":
+            return ToolResponse.failure("Hand pointer control is available only on Windows.")
+        point = self._normalized_screen_point(x, y)
+        if point is None:
+            return ToolResponse.failure("The hand click position is invalid or outside the screen.")
+
+        window, error = self._active_window()
+        if error:
+            return ToolResponse.failure(error)
+        title = self._window_title(window) or "the active window"
+
+        try:
+            rect = window.rectangle()
+            if not (rect.left <= point[0] <= rect.right and rect.top <= point[1] <= rect.bottom):
+                return ToolResponse.failure(
+                    "The pointer is outside the active application window; I did not click."
+                )
+
+            control = self._desktop("uia").from_point(*point)
+            if not control.is_visible() or not control.is_enabled():
+                return ToolResponse.failure(
+                    "The control under the pointer is not visible and enabled; I did not click."
+                )
+
+            control_type = str(getattr(control.element_info, "control_type", "") or "")
+            if control_type not in self.MOUSE_TARGET_TYPES:
+                return ToolResponse.failure(
+                    f"The pointer is over an unsupported {control_type or 'unknown'} control; I did not click."
+                )
+
+            label = self._normalize_control_name(self._read_control_name(control))
+            if label in self.SENSITIVE_LABELS or any(
+                label.startswith(item + " ") for item in self.SENSITIVE_LABELS
+            ):
+                return ToolResponse.failure(
+                    f"The control '{label}' may perform a sensitive action. "
+                    "Gesture clicking is blocked; use NEXUS's confirmation-protected workflow."
+                )
+
+            focused, focus_error = self._focus_target_window(window, title)
+            if not focused:
+                return ToolResponse.failure(focus_error)
+
+            from pywinauto import mouse
+
+            mouse.click(button="left", coords=point)
+            return ToolResponse.success(
+                f"Clicked the accessible control '{label or control_type}' in {title}. "
+                "Please check the application to confirm the result.",
+                {
+                    "window_title": title,
+                    "control": label,
+                    "action": "left_click",
+                    "position": point,
+                    "verified": False,
+                    "interaction_dispatched": True,
+                },
+            )
+        except Exception as error:
+            logger.exception("Hand pointer click failed")
+            return ToolResponse.failure(f"I couldn't safely click at the hand pointer: {error}")
+
     def perform_mouse_action(self, action, target=None, direction=None, amount=3):
         """Perform a named, focus-checked mouse action in the active application."""
         window, error = self._active_window()
