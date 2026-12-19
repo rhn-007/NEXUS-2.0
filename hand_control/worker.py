@@ -1,8 +1,8 @@
 """Background hand-recognition worker for NEXUS.
 
 The worker owns its camera and MediaPipe tracker on a dedicated thread. It
-publishes lightweight snapshots for the UI to poll; it never creates windows
-or performs keyboard, mouse, or desktop actions.
+publishes lightweight snapshots and can optionally show a diagnostic preview.
+It never performs desktop actions.
 """
 
 from __future__ import annotations
@@ -21,32 +21,29 @@ from .protocol import HandWorkerSnapshot
 def _open_camera():
     """Open the configured camera, preferring DirectShow on Windows."""
     import cv2
-
     from . import config
 
     camera = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
     if not camera.isOpened():
         camera.release()
         camera = cv2.VideoCapture(config.CAMERA_INDEX)
-
     if not camera.isOpened():
         camera.release()
-        raise RuntimeError(
-            f"Unable to open camera index {config.CAMERA_INDEX}."
-        )
-
+        raise RuntimeError(f"Unable to open camera index {config.CAMERA_INDEX}.")
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
     return camera
 
 
 class HandControlWorker:
-    """Capture and recognize gestures away from the NEXUS UI thread.
+    """Capture and recognize gestures away from the NEXUS UI thread."""
 
-    UI code should call :meth:`start` and :meth:`stop`, then poll the
-    read-only :attr:`snapshot` property from its own timer. The worker owns
-    all camera/tracker cleanup and exposes no desktop-control interface.
-    """
+    CONNECTIONS = (
+        (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
+        (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (9, 13),
+        (13, 14), (14, 15), (15, 16), (13, 17), (17, 18),
+        (18, 19), (19, 20), (0, 17),
+    )
 
     def __init__(
         self,
@@ -56,13 +53,14 @@ class HandControlWorker:
         recognizer: GestureRecognizer | None = None,
         stabilizer: GestureStabilizer | None = None,
         activation: GestureActivation | None = None,
+        debug_preview: bool = False,
     ):
         self._camera_factory = camera_factory or _open_camera
         self._tracker_factory = tracker_factory or HandTracker
         self._recognizer = recognizer or GestureRecognizer()
         self._stabilizer = stabilizer or GestureStabilizer(required_frames=2)
         self._activation = activation or GestureActivation()
-
+        self.debug_preview = bool(debug_preview)
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -80,20 +78,16 @@ class HandControlWorker:
 
     @property
     def snapshot(self) -> HandWorkerSnapshot:
-        """Return the latest immutable worker snapshot."""
         with self._lock:
             return self._snapshot
 
     @property
     def is_running(self) -> bool:
-        thread = self._thread
-        return thread is not None and thread.is_alive()
+        return self._thread is not None and self._thread.is_alive()
 
     def start(self) -> None:
-        """Start the worker; raise if an earlier worker is still stopping."""
         if self.is_running:
             raise RuntimeError("Hand-control worker is already running.")
-
         self._stop_event.clear()
         self._activation.reset()
         self._stabilizer.reset()
@@ -109,16 +103,12 @@ class HandControlWorker:
                 hands_detected=0,
                 running=True,
             )
-
         self._thread = threading.Thread(
-            target=self._run,
-            name="NEXUS-HandControl",
-            daemon=True,
+            target=self._run, name="NEXUS-HandControl", daemon=True
         )
         self._thread.start()
 
     def stop(self, timeout: float | None = 5.0) -> bool:
-        """Request shutdown and wait; return False if the thread is still busy."""
         if timeout is not None and timeout < 0:
             raise ValueError("timeout cannot be negative.")
         self._stop_event.set()
@@ -127,7 +117,6 @@ class HandControlWorker:
             return True
         if thread is threading.current_thread():
             return False
-
         thread.join(timeout)
         return not thread.is_alive()
 
@@ -135,17 +124,54 @@ class HandControlWorker:
         with self._lock:
             self._snapshot = snapshot
 
+    def _draw_debug_preview(self, frame, raw_pairs, stable, status, fps):
+        import cv2
+
+        height, width = frame.shape[:2]
+        for (hand, _), detection in zip(raw_pairs, stable):
+            side = detection.handedness
+            color = (50, 220, 100) if side == "Right" else (255, 180, 50)
+            points = [
+                (int(point.x * width), int(point.y * height))
+                for point in hand.points
+            ]
+            for start, end in self.CONNECTIONS:
+                cv2.line(frame, points[start], points[end], color, 2, cv2.LINE_AA)
+            for point in points:
+                cv2.circle(frame, point, 3, color, -1, cv2.LINE_AA)
+            gesture = detection.gesture.value.replace("_", " ").upper()
+            label = f"{side}: {gesture} ({detection.confidence:.2f})"
+            cv2.putText(
+                frame, label, (points[0][0], max(24, points[0][1] - 12)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA,
+            )
+
+        active = status.active
+        state_color = (50, 220, 100) if active else (0, 170, 255)
+        lines = [
+            f"FPS: {fps:.1f}    Hands: {len(raw_pairs)}",
+            status.prompt,
+            "LIVE DEBUG: REAL MOUSE ACTIONS ENABLED",
+            "Q / ESC: stop live debug",
+        ]
+        for index, line in enumerate(lines):
+            y = 28 + index * 30
+            cv2.putText(
+                frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX,
+                0.58, state_color if index == 1 else (245, 245, 245),
+                2, cv2.LINE_AA,
+            )
+        cv2.imshow("NEXUS - LIVE HAND CONTROL DEBUG", frame)
+        return cv2.waitKey(1) & 0xFF
+
     def _run(self) -> None:
-        camera = None
-        tracker = None
+        camera = tracker = None
         error = None
         fps = 0.0
         previous_time = time.perf_counter()
-
         try:
             camera = self._camera_factory()
             tracker = self._tracker_factory()
-
             while not self._stop_event.is_set():
                 success, frame = camera.read()
                 if not success or frame is None:
@@ -163,7 +189,9 @@ class HandControlWorker:
                 for (hand, _), detection in zip(raw_pairs, stable):
                     if (
                         detection.handedness in {"Right", "Left"}
-                        and detection.gesture in {Gesture.TWO_FINGER_CURSOR, Gesture.PINCH}
+                        and detection.gesture in {
+                            Gesture.TWO_FINGER_CURSOR, Gesture.PINCH
+                        }
                     ):
                         tip = hand.points[8]
                         pointer_candidates[detection.handedness] = (
@@ -172,8 +200,7 @@ class HandControlWorker:
                         )
                 pointer_handedness = (
                     "Right" if "Right" in pointer_candidates
-                    else "Left" if "Left" in pointer_candidates
-                    else None
+                    else "Left" if "Left" in pointer_candidates else None
                 )
                 pointer_position = (
                     pointer_candidates.get(pointer_handedness)
@@ -189,17 +216,23 @@ class HandControlWorker:
                         0.9 * fps + 0.1 * instantaneous
                     )
 
-                self._publish(
-                    HandWorkerSnapshot(
-                        detections=tuple(stable),
-                        activation=status,
-                        fps=fps,
-                        hands_detected=len(raw_pairs),
-                        running=True,
-                        pointer_position=pointer_position,
-                        pointer_handedness=pointer_handedness,
+                self._publish(HandWorkerSnapshot(
+                    detections=tuple(stable),
+                    activation=status,
+                    fps=fps,
+                    hands_detected=len(raw_pairs),
+                    running=True,
+                    pointer_position=pointer_position,
+                    pointer_handedness=pointer_handedness,
+                ))
+
+                if self.debug_preview:
+                    key = self._draw_debug_preview(
+                        frame, raw_pairs, stable, status, fps
                     )
-                )
+                    if key in (ord("q"), 27):
+                        self._stop_event.set()
+                        break
 
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
@@ -216,19 +249,21 @@ class HandControlWorker:
                     camera.release()
                 except Exception as exc:
                     error = error or f"Camera cleanup failed: {exc}"
-
+            if self.debug_preview:
+                try:
+                    import cv2
+                    cv2.destroyWindow("NEXUS - LIVE HAND CONTROL DEBUG")
+                except Exception:
+                    pass
             previous = self.snapshot
-            self._publish(
-                HandWorkerSnapshot(
-                    detections=(),
-                    activation=ActivationStatus(
-                        active=False,
-                        prompt="HAND CONTROL DISABLED",
-                        hold_progress=0.0,
-                    ),
-                    fps=previous.fps,
-                    hands_detected=0,
-                    running=False,
-                    error=error,
-                )
-            )
+            self._publish(HandWorkerSnapshot(
+                detections=(),
+                activation=ActivationStatus(
+                    active=False, prompt="HAND CONTROL DISABLED",
+                    hold_progress=0.0,
+                ),
+                fps=previous.fps,
+                hands_detected=0,
+                running=False,
+                error=error,
+            ))
