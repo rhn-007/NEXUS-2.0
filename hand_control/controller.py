@@ -18,7 +18,7 @@ class HandControlController:
     """Translate stable gestures from either hand into a small desktop allowlist.
 
     Controls:
-      * POINT: move the pointer with the index fingertip.
+      * TWO_FINGER_CURSOR: move the pointer with the right index fingertip while index and middle fingers are held together.
       * PINCH: one left-click per pinch, after a neutral/release pose.
       * OPEN_PALM: toggle pause/resume.
       * THUMBS_UP: confirm an existing pending desktop click after a hold.
@@ -162,7 +162,8 @@ class HandControlController:
             return
 
         if (
-            gesture is Gesture.POINT
+            gesture is Gesture.TWO_FINGER_CURSOR
+            and action_hand.handedness == "Right"
             and snapshot.pointer_position is not None
             and snapshot.pointer_handedness == action_hand.handedness
         ):
