@@ -33,12 +33,15 @@ class HandControlController:
         *,
         confirm_hold_seconds: float = 0.8,
         move_hz: float = 30.0,
+        smoothing_alpha: float = 0.35,
         clock=time.monotonic,
     ):
         if confirm_hold_seconds < 0:
             raise ValueError("confirm_hold_seconds cannot be negative.")
         if move_hz <= 0:
             raise ValueError("move_hz must be positive.")
+        if not 0.0 < smoothing_alpha <= 1.0:
+            raise ValueError("smoothing_alpha must be greater than 0 and at most 1.")
         if desktop is None:
             from tools.desktop import DesktopControlTool
             desktop = DesktopControlTool()
@@ -46,6 +49,8 @@ class HandControlController:
         self.desktop = desktop
         self.confirm_hold_seconds = float(confirm_hold_seconds)
         self._move_interval = 1.0 / float(move_hz)
+        self.smoothing_alpha = float(smoothing_alpha)
+        self._smoothed_position = None
         self._clock = clock
 
         self._queue = Queue(maxsize=8)
@@ -129,6 +134,7 @@ class HandControlController:
         )
         if action_hand is None:
             self._latest_move = None
+            self._smoothed_position = None
             self._last_gesture = None
             self._last_handedness = None
             self._pinch_armed = False
@@ -137,6 +143,7 @@ class HandControlController:
             return
 
         if self._last_handedness != action_hand.handedness:
+            self._smoothed_position = None
             self._last_gesture = None
             self._pinch_armed = False
             self._thumbs_armed = False
@@ -154,6 +161,7 @@ class HandControlController:
         if gesture is Gesture.OPEN_PALM and self._last_gesture is not Gesture.OPEN_PALM:
             self._paused = not self._paused
             self._latest_move = None
+            self._smoothed_position = None
 
         if self._paused:
             self._latest_move = None
@@ -167,9 +175,20 @@ class HandControlController:
             and snapshot.pointer_position is not None
             and snapshot.pointer_handedness == action_hand.handedness
         ):
-            self._latest_move = snapshot.pointer_position
+            target_x, target_y = snapshot.pointer_position
+            if self._smoothed_position is None:
+                self._smoothed_position = (target_x, target_y)
+            else:
+                alpha = self.smoothing_alpha
+                previous_x, previous_y = self._smoothed_position
+                self._smoothed_position = (
+                    previous_x + alpha * (target_x - previous_x),
+                    previous_y + alpha * (target_y - previous_y),
+                )
+            self._latest_move = self._smoothed_position
         else:
             self._latest_move = None
+            self._smoothed_position = None
 
         if gesture is Gesture.PINCH and self._pinch_armed:
             if (
@@ -195,6 +214,7 @@ class HandControlController:
             if disable:
                 self._enabled = False
             self._latest_move = None
+        self._smoothed_position = None
         self._paused = False
         self._last_gesture = None
         self._last_handedness = None
