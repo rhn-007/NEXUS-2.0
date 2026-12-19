@@ -62,14 +62,29 @@ class HandControlControllerTests(unittest.TestCase):
             time.sleep(0.005)
         return False
 
-    def test_point_moves_pointer_only_when_active(self):
-        self.controller.update(snapshot(Gesture.POINT, active=False))
+    def test_two_finger_cursor_moves_pointer_only_when_active_and_on_right(self):
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, active=False))
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
 
-        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
         self.assertTrue(self.wait_for_action("move"))
         self.assertIn(("move", 0.4, 0.6), self.desktop.actions)
+
+    def test_separated_peace_does_not_move_pointer(self):
+        self.controller.update(snapshot(Gesture.PEACE))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+
+    def test_left_hand_two_finger_cursor_does_not_move_pointer(self):
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, side="Left", pointer_side="Left"))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
+
+    def test_single_index_point_does_not_move_pointer(self):
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
 
     def test_pinch_clicks_once_until_released(self):
         self.controller.update(snapshot(Gesture.POINT))
