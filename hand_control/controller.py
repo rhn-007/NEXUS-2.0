@@ -15,7 +15,7 @@ from .gesture_recognizer import Gesture
 
 
 class HandControlController:
-    """Translate stable right-hand gestures into a small desktop allowlist.
+    """Translate stable gestures from either hand into a small desktop allowlist.
 
     Controls:
       * POINT: move the pointer with the index fingertip.
@@ -158,7 +158,7 @@ class HandControlController:
         if self._paused:
             self._latest_move = None
             self._last_gesture = gesture
-        self._last_handedness = action_hand.handedness
+            self._last_handedness = action_hand.handedness
             return
 
         if (
