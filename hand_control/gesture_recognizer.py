@@ -75,7 +75,7 @@ class GestureRecognizer:
             # Prioritize the two-finger cursor pose over pinch: during movement,
             # the thumb can pass close to the index fingertip without a click.
             fingertip_gap = hand.distance(8, 12) / palm_width
-            if fingertip_gap <= 0.42:
+            if fingertip_gap <= 0.46:
                 gesture, confidence = Gesture.TWO_FINGER_CURSOR, 0.9
             else:
                 gesture, confidence = Gesture.PEACE, 0.85
