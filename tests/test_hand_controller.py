@@ -128,6 +128,21 @@ class HandControlControllerTests(unittest.TestCase):
             [item[0] for item in self.desktop.actions].count("click"), 2
         )
 
+    def test_pinch_survives_stabilizer_unknown_transition_and_uses_cursor_target(self):
+        self.controller.update(
+            snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.2, 0.3))
+        )
+        self.controller.update(snapshot(Gesture.UNKNOWN, pointer=(0.8, 0.9)))
+        self.controller.update(snapshot(Gesture.PINCH, pointer=(0.8, 0.9)))
+
+        self.assertTrue(self.wait_for_action("click"))
+        click = next(item for item in self.desktop.actions if item[0] == "click")
+        self.assertEqual(click, ("click", 0.2, 0.3))
+
+    def test_first_pinch_after_activation_can_click(self):
+        self.controller.update(snapshot(Gesture.PINCH, pointer=(0.35, 0.45)))
+        self.assertTrue(self.wait_for_action("click"))
+
     def test_left_hand_two_finger_cursor_does_not_move_pointer(self):
         self.controller.update(
             snapshot(Gesture.TWO_FINGER_CURSOR, side="Left", pointer_side="Left")
