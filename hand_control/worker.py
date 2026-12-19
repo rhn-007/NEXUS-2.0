@@ -7,7 +7,6 @@ or performs keyboard, mouse, or desktop actions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import threading
 import time
 from typing import Callable
@@ -16,19 +15,7 @@ from .activation import ActivationStatus, GestureActivation
 from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
 from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
-
-
-@dataclass(frozen=True)
-class HandWorkerSnapshot:
-    """Latest thread-safe state published by the hand worker."""
-
-    detections: tuple[GestureDetection, ...]
-    activation: ActivationStatus
-    fps: float
-    hands_detected: int
-    running: bool
-    error: str | None = None
-    pointer_position: tuple[float, float] | None = None
+from .protocol import HandWorkerSnapshot
 
 
 def _open_camera():
