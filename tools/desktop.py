@@ -79,6 +79,9 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     }
     MOUSE_TARGET_TYPES = CLICKABLE_TYPES | {
         "ListItem", "TreeItem", "DataItem", "Text", "Edit", "Document",
+        # Many browser canvases and custom app surfaces expose only generic
+        # UIA containers even though they accept ordinary pointer input.
+        "Pane", "Group", "Custom",
     }
     EDITABLE_SURFACE_TYPES = {"Edit", "Document"}
     EDITABLE_SURFACE_ALIASES = {
