@@ -173,7 +173,10 @@ class HandControlService:
                 fps=current.fps,
                 hands_detected=0,
                 running=False,
-                error=self.last_error or "Hand-worker process stopped unexpectedly.",
+                error=(
+                    None if self._stop_event.is_set()
+                    else self.last_error or "Hand-worker process stopped unexpectedly."
+                ),
             )
             self._publish(current)
 
