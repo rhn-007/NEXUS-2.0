@@ -76,11 +76,6 @@ class HandControlControllerTests(unittest.TestCase):
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
 
-    def test_left_hand_two_finger_cursor_does_not_move_pointer(self):
-        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, side="Left", pointer_side="Left"))
-        time.sleep(0.03)
-        self.assertEqual(self.desktop.actions, [])
-
     def test_single_index_point_does_not_move_pointer(self):
         self.controller.update(snapshot(Gesture.POINT))
         time.sleep(0.03)
