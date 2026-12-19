@@ -1358,7 +1358,7 @@ class DesktopCommandTests(unittest.TestCase):
         window.descendants.return_value = [control]
 
         with patch.object(self.tool, "_active_window", return_value=(window, None)), \
-             patch.object(self.tool, "_window_title", return_value="Notepad"), \\
+             patch.object(self.tool, "_window_title", return_value="Notepad"), \
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.perform_mouse_action(
                 action="right_click", target="the text area"
@@ -1381,7 +1381,7 @@ class DesktopCommandTests(unittest.TestCase):
             controls.append(control)
         window.descendants.return_value = controls
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
              patch.object(self.tool, "_window_title", return_value="Editor"):
             result = self.tool.perform_mouse_action(
                 action="right_click", target="text area"
