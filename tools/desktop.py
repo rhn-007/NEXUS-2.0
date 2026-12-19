@@ -2,8 +2,9 @@
 NEXUS desktop interaction.
 
 Uses Windows UI Automation through pywinauto, with its Win32 backend as a
-fallback. Actions are deliberately constrained to explicit, understandable
-commands; arbitrary shell commands and raw coordinates are never accepted.
+fallback. Actions are deliberately constrained to explicit, understandable commands.
+Hand pointer input uses bounded normalized coordinates and UI Automation checks;
+arbitrary shell commands and unvalidated screen coordinates are never accepted.
 """
 
 import logging
