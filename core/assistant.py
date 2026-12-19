@@ -350,6 +350,10 @@ class NexusAssistant:
     # Optional callable(piece) set by the desktop window; see _process_input.
     stream_hook = None
 
+    # Optional callback(kind, message) with kind "success" or "attention", called
+    # when a tool finishes. The desktop entity uses it; nothing else depends on it.
+    result_hook = None
+
     def stop_generation(self):
         """Stop the reply being written and any speech (safe from any thread)."""
 
@@ -362,6 +366,15 @@ class NexusAssistant:
             self.speaker.stop()
         except Exception:
             pass
+
+    def _report_result(self, kind, message):
+        hook = self.result_hook
+        if hook is None:
+            return
+        try:
+            hook(kind, message)
+        except Exception as error:
+            logger.warning(f"Result hook failed: {error}")
 
     def process_input(self, user_input):
         started_at = time.perf_counter()
@@ -549,6 +562,11 @@ class NexusAssistant:
             )
 
             if tool_result.success or getattr(tool_result, "handled", False) is True:
+
+                self._report_result(
+                    "success" if tool_result.success else "attention",
+                    tool_result.message
+                )
 
                 self.conversation.add_assistant_message(
                     tool_result.message

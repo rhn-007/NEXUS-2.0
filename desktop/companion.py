@@ -4,11 +4,11 @@ Click it to bring the main window back. Drag it to move it. It never takes
 keyboard focus, so it does not interrupt whatever the user is typing.
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, QPropertyAnimation, QSettings, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
-from desktop.orb_widget import OrbWidget
+from desktop.entity import EntityView
 
 
 class CompanionWindow(QWidget):
@@ -33,8 +33,9 @@ class CompanionWindow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("NEXUS - click to open")
 
-        self.orb = OrbWidget(self, quality="companion", transparent=True,
-                             exact_pixels=True, label="orb[companion]")
+        # The same entity as the main interface (one shared simulation), not a simpler orb.
+        self.orb = EntityView(self, quality="companion", transparent=True,
+                              exact_pixels=True, label="entity[companion]")
         self.orb.setGeometry(0, 0, self.SIZE, self.SIZE)
         # Let clicks fall through to this window.
         self.orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -43,7 +44,56 @@ class CompanionWindow(QWidget):
         self._press_origin = None
         self._dragged = False
 
-        self.place_top_right()
+        self._settings = QSettings("NEXUS", "NexusDesktop")
+        self._fade = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade.setDuration(220)
+        self._fade.finished.connect(self._fade_done)
+        self._closing = False
+        self.setWindowOpacity(0.0)
+        if not self._restore_position():
+            self.place_top_right()
+
+    # -- position memory, smooth show / hide -------------------------------------
+
+    def _restore_position(self):
+        """Put the companion back where the user left it, if that place is still on a screen."""
+        value = self._settings.value("companion_pos")
+        try:
+            x, y = (int(v) for v in str(value).split(","))
+        except (TypeError, ValueError):
+            return False
+        point = QPoint(x, y)
+        for screen in QGuiApplication.screens():
+            if screen.availableGeometry().adjusted(-20, -20, 20, 20).contains(point + QPoint(self.SIZE // 2, self.SIZE // 2)):
+                self.move(point)
+                return True
+        return False
+
+    def _save_position(self):
+        pos = self.frameGeometry().topLeft()
+        self._settings.setValue("companion_pos", f"{pos.x()},{pos.y()}")
+
+    def appear(self):
+        self._closing = False
+        if not self.isVisible():
+            self.show()
+        self._fade.stop()
+        self._fade.setStartValue(self.windowOpacity())
+        self._fade.setEndValue(1.0)
+        self._fade.start()
+
+    def disappear(self):
+        if not self.isVisible():
+            return
+        self._closing = True
+        self._fade.stop()
+        self._fade.setStartValue(self.windowOpacity())
+        self._fade.setEndValue(0.0)
+        self._fade.start()
+
+    def _fade_done(self):
+        if self._closing:
+            self.hide()
 
     def place_top_right(self):
         screen = QGuiApplication.primaryScreen()
@@ -79,5 +129,7 @@ class CompanionWindow(QWidget):
         if event.button() == Qt.MouseButton.LeftButton and self._press_point is not None:
             clicked = not self._dragged
             self._press_point = None
+            if self._dragged:
+                self._save_position()
             if clicked:
                 self.restore_requested.emit()

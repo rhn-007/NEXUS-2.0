@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 import math
 
 from desktop.hud_widgets import HudBackground
-from desktop.orb_widget import OrbWidget
+from desktop.entity import EntityView, get_controller as entity_controller
 from desktop.startup_model import (
     DEGRADED,
     FAILED,
@@ -60,6 +60,22 @@ LOG_TAGS = {
     "running": "[ .. ]",
     "warning": "[WARN]",
     "failed": "[FAIL]",
+}
+
+
+# What each real start-up operation emphasises while it is running.
+HINT_NAMES = ("inward", "crackle", "core", "ringspin", "pulse")
+STAGE_HINTS = {
+    "ui": dict(core=0.5),
+    "memory": dict(core=0.7), "language": dict(core=0.7), "knowledge": dict(core=0.7),
+    "conversation": dict(core=0.7), "observer": dict(core=0.7), "llm": dict(core=0.7),
+    "tools": dict(core=0.7), "intent": dict(core=0.7),
+    "ollama_server": dict(ringspin=1.0),            # connecting to Ollama: orbits become active
+    "ollama_model": dict(ringspin=0.8),
+    "model_ready": dict(inward=1.0),                # loading the model: particles converge on the core
+    "whisper_model": dict(crackle=1.0),             # loading Whisper: filaments become active
+    "voice_input": dict(pulse=1.0), "microphone": dict(pulse=1.0),
+    "speech": dict(core=1.0), "speech_files": dict(core=1.0),   # TTS: core illumination rises
 }
 
 
@@ -176,8 +192,9 @@ class StartupScreen(HudBackground):
         self.health = HealthPanel(self)
 
         # Orb and progress read-out.
-        self.orb = OrbWidget(self, quality=quality)
-        self.orb.set_boot(0.0)
+        self.orb = EntityView(self, quality=quality, label="entity[startup]")
+        self.orb.set_boot(0.0, True)
+        self._last_verdict = None
 
         self.percent = QLabel("0%", self)
         self.percent.setFont(make_font(30, True, 4.0))
@@ -272,8 +289,8 @@ class StartupScreen(HudBackground):
 
         self.health.set_rows(health_rows(model, model_name))
 
-        self.orb.set_boot(max(0.06, fraction))
-        self._apply_orb_state()
+        self.orb.set_boot(self._boot_for(fraction, verdict))
+        self._drive_entity(model, verdict)
 
         label = {
             "running": "INITIALIZING",
@@ -290,21 +307,36 @@ class StartupScreen(HudBackground):
 
         self.update()
 
-    def _apply_orb_state(self):
-        if self._verdict == FAILED_V:
-            self.orb.set_state("error")
-        elif self._speaking:
-            self.orb.set_state("speaking")
-        else:
-            self.orb.set_state("idle")
+    @staticmethod
+    def _boot_for(fraction, verdict):
+        """The entity is complete as soon as start-up is, even if optional parts are still loading."""
+
+        if verdict in (READY, DEGRADED):
+            return 1.0
+        if verdict == FAILED_V:
+            # Still operational, just reporting a problem: show the formed entity, not a stalled spark.
+            return max(0.6, min(0.97, fraction))
+        return max(0.06, min(0.97, fraction))
+
+    def _drive_entity(self, model, verdict):
+        """Emphasise what the entity shows from the real operations running right now."""
+
+        hints = {}
+        if verdict not in (READY, DEGRADED, FAILED_V):
+            for stage_id in model.running_ids():
+                for name, value in STAGE_HINTS.get(stage_id, {}).items():
+                    hints[name] = max(hints.get(name, 0.0), value)
+        entity_controller().set_hint(**{name: hints.get(name, 0.0) for name in HINT_NAMES})
+
+        if verdict != self._last_verdict:
+            if verdict in (READY, DEGRADED) and self._last_verdict not in (READY, DEGRADED):
+                self.orb.success()          # the system checks really are complete
+            self._last_verdict = verdict
 
     def set_audio(self, speaking, level):
-        """Real playback loudness while the start-up line is being spoken."""
+        """Tracks whether the start-up line is being spoken (the window drives the entity)."""
 
-        if bool(speaking) != self._speaking:
-            self._speaking = bool(speaking)
-            self._apply_orb_state()
-        self.orb.set_level(level if self._speaking else 0.0)
+        self._speaking = bool(speaking)
 
     def set_banner(self, title, detail, retry=False, wait=False, cont=False,
                    quit_button=False, copy=True, bad=True):

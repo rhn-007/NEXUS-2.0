@@ -52,6 +52,7 @@ PAGE_ORDER = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
 QUALITIES = ("low", "balanced", "high")
 COMPANION_MODES = ("minimised", "always", "off")
 ERROR_SECONDS = 6.0
+ATTENTION_SECONDS = 4.0
 SOFT_TIMEOUT_MS = 90_000        # say plainly that start-up is slow
 HARD_TIMEOUT_MS = 300_000       # give up on operations that never answered
 ANNOUNCE_FALLBACK_MS = 15_000   # never wait forever for the spoken line
@@ -96,7 +97,8 @@ class NexusWindow(QMainWindow):
         self._speaking = False
         self._talk_held = False
         self._error_until = 0.0
-        self._state = "thinking"
+        self._attention_until = 0.0
+        self._state = "idle"
         self._speech_levels = None
         self._speech_hop = 0.03
         self._speech_t0 = 0.0
@@ -120,7 +122,7 @@ class NexusWindow(QMainWindow):
         QShortcut(QKeySequence("Escape"), self, activated=self._escape)
         QShortcut(QKeySequence("F11"), self, activated=self._toggle_fullscreen)
 
-        self._apply_state("thinking")
+        self._apply_state("idle")
         self._refresh_readouts()
 
         self._push_startup(ui_started, self._startup_model.finish("ui"))
@@ -262,6 +264,7 @@ class NexusWindow(QMainWindow):
         self.worker.recording_changed.connect(self._on_recording)
         self.worker.speech_started.connect(self._on_speech_started)
         self.worker.speech_ended.connect(self._on_speech_ended)
+        self.worker.task_result.connect(self._on_task_result)
         self.worker.stopped.connect(self.worker_thread.quit)
         self.worker_thread.finished.connect(self.worker.deleteLater)
         self.worker_thread.start()
@@ -344,10 +347,10 @@ class NexusWindow(QMainWindow):
     def _update_companion(self):
         mode = self._companion_mode
         wanted = mode == "always" or (mode == "minimised" and self.isMinimized())
-        if wanted and not self.companion.isVisible():
-            self.companion.show()
-        elif not wanted and self.companion.isVisible():
-            self.companion.hide()
+        if wanted and (not self.companion.isVisible() or self.companion._closing):
+            self.companion.appear()
+        elif not wanted and self.companion.isVisible() and not self.companion._closing:
+            self.companion.disappear()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -544,6 +547,13 @@ class NexusWindow(QMainWindow):
         self._speech_t0 = time.monotonic()
         self._speaking = True
 
+    def _on_task_result(self, kind):
+        """A tool really finished: a golden pulse for success, a short amber alert otherwise."""
+        if kind == "success":
+            self.home_page.orb.success()
+        elif kind == "attention":
+            self._attention_until = time.monotonic() + ATTENTION_SECONDS
+
     def _on_speech_ended(self):
         self._speaking = False
         self._speech_levels = None
@@ -569,8 +579,15 @@ class NexusWindow(QMainWindow):
     def _compute_state(self):
         if time.monotonic() < self._error_until or self._start_failed:
             return "error"
-        if not self._ready:
-            return "thinking"
+        if not self._startup_done:
+            # While starting up the entity forms and shows what is really running
+            # (see StartupScreen); its resting state follows the real verdict.
+            verdict = self._startup_model.verdict()
+            if verdict == startup_model.DEGRADED:
+                return "warning"
+            return "speaking" if self._speaking else "idle"
+        if time.monotonic() < self._attention_until:
+            return "warning"
         return state_from_status(
             get_status(),
             recording=self._recording,

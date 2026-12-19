@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from desktop import data_access
 from desktop.assistant_page import AssistantPage  # noqa: F401  (re-exported)
 from desktop.hud_widgets import ReadoutPanel, ResponsePanel
-from desktop.orb_widget import OrbWidget
+from desktop.entity import EntityView
 from desktop.theme import AMBER, make_font, rgba
 
 
@@ -64,7 +64,7 @@ class HomePage(QWidget):
 
     def __init__(self, quality="balanced", parent=None):
         super().__init__(parent)
-        self.orb = OrbWidget(self, quality=quality)
+        self.orb = EntityView(self, quality=quality, label="entity[home]")
         self.left = ReadoutPanel(self.LEFT_KEYS, align_right=False, parent=self)
         self.right = ReadoutPanel(self.RIGHT_KEYS, align_right=True, parent=self)
 

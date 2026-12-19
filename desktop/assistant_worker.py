@@ -35,6 +35,7 @@ class AssistantWorker(QObject):
     recording_changed = Signal(bool)      # push-to-talk recording on / off
     speech_started = Signal(object, float)  # loudness envelope, seconds per step
     speech_ended = Signal()
+    task_result = Signal(str)             # "success" | "attention": a tool finished
 
     # Start-up reporting (real events only).
     startup_event = Signal(str, str, str, object, object)  # level, source, text, stage, state
@@ -80,6 +81,7 @@ class AssistantWorker(QObject):
             from core.assistant import NexusAssistant
             self.assistant = NexusAssistant()
             self.assistant.speaker.playback_hook = self._on_playback
+            self.assistant.result_hook = lambda kind, _message: self.task_result.emit(kind)
         except Exception as error:
             logger.exception("NEXUS could not be initialized")
             self.assistant = None

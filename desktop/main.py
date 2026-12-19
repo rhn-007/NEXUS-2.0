@@ -7,9 +7,10 @@ Run from the repository root with:
 import os
 import sys
 
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
+from desktop.entity import surface_format
 from desktop.theme import apply_dark_palette
 from desktop.window import NexusWindow
 
@@ -37,6 +38,8 @@ def raise_priority():
 
 def main():
     raise_priority()
+    # The entity is drawn with OpenGL; the format must be set before the QApplication exists.
+    QSurfaceFormat.setDefaultFormat(surface_format())
     app = QApplication(sys.argv)
     app.setApplicationName("NEXUS")
     app.setStyle("Fusion")
