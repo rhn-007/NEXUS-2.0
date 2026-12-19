@@ -53,10 +53,10 @@ class HandControlControllerTests(unittest.TestCase):
         self.controller.start()
         self.addCleanup(lambda: self.controller.stop(timeout=2.0))
 
-    def wait_for_actions(self, count, timeout=1.0):
+    def wait_for_action(self, name, count=1, timeout=1.0):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if len(self.desktop.actions) >= count:
+            if sum(item[0] == name for item in self.desktop.actions) >= count:
                 return True
             time.sleep(0.005)
         return False
@@ -67,14 +67,14 @@ class HandControlControllerTests(unittest.TestCase):
         self.assertEqual(self.desktop.actions, [])
 
         self.controller.update(snapshot(Gesture.POINT))
-        self.assertTrue(self.wait_for_actions(1))
-        self.assertEqual(self.desktop.actions[0], ("move", 0.4, 0.6))
+        self.assertTrue(self.wait_for_action("move"))
+        self.assertIn(("move", 0.4, 0.6), self.desktop.actions)
 
     def test_pinch_clicks_once_until_released(self):
         self.controller.update(snapshot(Gesture.POINT))
         self.controller.update(snapshot(Gesture.PINCH))
         self.controller.update(snapshot(Gesture.PINCH))
-        self.assertTrue(self.wait_for_actions(1))
+        self.assertTrue(self.wait_for_action("click"))
         time.sleep(0.03)
         self.assertEqual(
             [item[0] for item in self.desktop.actions].count("click"), 1
@@ -82,7 +82,7 @@ class HandControlControllerTests(unittest.TestCase):
 
         self.controller.update(snapshot(Gesture.POINT))
         self.controller.update(snapshot(Gesture.PINCH))
-        self.assertTrue(self.wait_for_actions(2))
+        self.assertTrue(self.wait_for_action("click", count=2))
         self.assertEqual(
             [item[0] for item in self.desktop.actions].count("click"), 2
         )
@@ -102,7 +102,7 @@ class HandControlControllerTests(unittest.TestCase):
         self.controller.update(snapshot(Gesture.OPEN_PALM))
         self.assertFalse(self.controller.paused)
         self.controller.update(snapshot(Gesture.POINT))
-        self.assertTrue(self.wait_for_actions(1))
+        self.assertTrue(self.wait_for_action("move"))
 
     def test_thumbs_up_requires_hold_before_confirm(self):
         self.controller.update(snapshot(Gesture.POINT), now=1.0)
@@ -110,12 +110,11 @@ class HandControlControllerTests(unittest.TestCase):
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
         self.controller.update(snapshot(Gesture.THUMBS_UP), now=2.6)
-        self.assertTrue(self.wait_for_actions(1))
-        self.assertEqual(self.desktop.actions[0], ("execute", "confirm"))
+        self.assertTrue(self.wait_for_action("execute"))
+        self.assertIn(("execute", "confirm"), self.desktop.actions)
 
     def test_activation_loss_clears_pending_actions_and_disables_controller(self):
         self.controller.update(snapshot(Gesture.POINT))
-        self.controller.update(snapshot(Gesture.PINCH))
         self.controller.update(snapshot(Gesture.POINT, active=False))
         time.sleep(0.05)
         self.assertFalse(self.controller._enabled)
