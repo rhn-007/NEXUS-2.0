@@ -105,6 +105,15 @@ class GestureRecognizerTests(unittest.TestCase):
             recognizer.recognize(middle_distance_hand).gesture, Gesture.PINCH
         )
 
+        fresh_recognizer = GestureRecognizer(
+            pinch_ratio_threshold=0.28,
+            pinch_release_ratio_threshold=0.42,
+        )
+        self.assertNotEqual(
+            fresh_recognizer.recognize(middle_distance_hand).gesture,
+            Gesture.PINCH,
+        )
+
     def test_pinch_hysteresis_resets_after_hand_disappears(self):
         recognizer = GestureRecognizer()
         recognizer.recognize(make_hand(pinch=True))
