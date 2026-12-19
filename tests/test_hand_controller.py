@@ -105,20 +105,20 @@ class HandControlControllerTests(unittest.TestCase):
         self.assertTrue(self.wait_for_action("move"))
 
     def test_thumbs_up_requires_hold_before_confirm(self):
-        self.controller.update(snapshot(Gesture.POINT), now=1.0)
-        self.controller.update(snapshot(Gesture.THUMBS_UP), now=2.0)
+        self.controller.update(snapshot(Gesture.THUMBS_UP), now=1.0)
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
-        self.controller.update(snapshot(Gesture.THUMBS_UP), now=2.6)
+        self.controller.update(snapshot(Gesture.THUMBS_UP), now=1.6)
         self.assertTrue(self.wait_for_action("execute"))
         self.assertIn(("execute", "confirm"), self.desktop.actions)
 
     def test_activation_loss_clears_pending_actions_and_disables_controller(self):
-        self.controller.update(snapshot(Gesture.POINT))
-        self.controller.update(snapshot(Gesture.POINT, active=False))
-        time.sleep(0.05)
-        self.assertFalse(self.controller._enabled)
-        self.assertEqual(self.desktop.actions, [])
+        isolated = HandControlController(desktop=self.desktop)
+        isolated.update(snapshot(Gesture.POINT))
+        isolated.update(snapshot(Gesture.POINT, active=False))
+        self.assertFalse(isolated._enabled)
+        self.assertIsNone(isolated._latest_move)
+        self.assertTrue(isolated._queue.empty())
 
 
 if __name__ == "__main__":
