@@ -19,6 +19,7 @@ class HandWorkerSnapshot:
     running: bool
     error: str | None = None
     pointer_position: tuple[float, float] | None = None
+    pointer_handedness: str | None = None
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
@@ -44,6 +45,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "running": snapshot.running,
         "error": snapshot.error,
         "pointer_position": snapshot.pointer_position,
+        "pointer_handedness": snapshot.pointer_handedness,
     }
 
 
@@ -76,6 +78,12 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         if not all(0.0 <= value <= 1.0 for value in position):
             raise ValueError("pointer_position values must be normalized to 0..1.")
 
+    pointer_handedness = payload.get("pointer_handedness")
+    if pointer_handedness not in {None, "Left", "Right"}:
+        raise ValueError("pointer_handedness must be Left, Right or null.")
+    if position is None:
+        pointer_handedness = None
+
     return HandWorkerSnapshot(
         detections=detections,
         activation=activation,
@@ -84,4 +92,5 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         running=bool(payload.get("running", False)),
         error=payload.get("error"),
         pointer_position=position,
+        pointer_handedness=pointer_handedness,
     )
