@@ -4,7 +4,7 @@ from hand_control.gesture_recognizer import Gesture, GestureRecognizer
 from hand_control.landmarks import HandLandmarks
 
 
-def make_hand(extended=(), pinch=False):
+def make_hand(extended=(), pinch=False, joined=False):
     """Build a simple upright synthetic hand for deterministic unit tests."""
     extended = set(extended)
     points = [(0.5, 0.5, 0.0) for _ in range(21)]
@@ -33,6 +33,9 @@ def make_hand(extended=(), pinch=False):
             points[pip] = (x, 0.46, 0.0)
             points[dip] = (x + 0.10, 0.46, 0.0)
             points[tip] = (x + 0.11, 0.56, 0.0)
+
+    if joined and "index" in extended and "middle" in extended:
+        points[12] = (points[8][0] + 0.02, points[8][1], points[8][2])
 
     if pinch:
         points[3] = (0.40, 0.35, 0.0)
@@ -63,10 +66,16 @@ class GestureRecognizerTests(unittest.TestCase):
             Gesture.POINT,
         )
 
-    def test_recognizes_peace(self):
+    def test_recognizes_peace_when_two_fingers_are_separated(self):
         self.assertEqual(
             self.recognizer.recognize(make_hand(("index", "middle"))).gesture,
             Gesture.PEACE,
+        )
+
+    def test_recognizes_two_finger_cursor_when_fingers_are_together(self):
+        self.assertEqual(
+            self.recognizer.recognize(make_hand(("index", "middle"), joined=True)).gesture,
+            Gesture.TWO_FINGER_CURSOR,
         )
 
     def test_recognizes_pinch(self):
