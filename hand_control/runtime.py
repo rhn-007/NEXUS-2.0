@@ -42,10 +42,9 @@ def hands_from_result(result) -> list[HandLandmarks]:
 def recognize_result(result, recognizer: GestureRecognizer | None = None):
     """Return (hand landmarks, gesture detection) pairs for one frame."""
     recognizer = recognizer or GestureRecognizer()
-    return [
-        (hand, recognizer.recognize(hand))
-        for hand in hands_from_result(result)
-    ]
+    hands = hands_from_result(result)
+    recognizer.reset_missing_hands(hand.handedness for hand in hands)
+    return [(hand, recognizer.recognize(hand)) for hand in hands]
 
 
 @dataclass
