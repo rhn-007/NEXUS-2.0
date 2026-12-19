@@ -30,7 +30,7 @@ class FakeDesktop:
         return SimpleNamespace(success=True, message="confirmed")
 
 
-def snapshot(gesture, *, active=True, running=True, side="Right", pointer=(0.4, 0.6)):
+def snapshot(gesture, *, active=True, running=True, side="Right", pointer=(0.4, 0.6), pointer_side=None):
     detections = () if gesture is None else (
         GestureDetection(gesture, side, 0.9, {}),
     )
@@ -41,6 +41,7 @@ def snapshot(gesture, *, active=True, running=True, side="Right", pointer=(0.4, 
         hands_detected=len(detections),
         running=running,
         pointer_position=pointer,
+        pointer_handedness=pointer_side or side,
     )
 
 
@@ -87,10 +88,12 @@ class HandControlControllerTests(unittest.TestCase):
             [item[0] for item in self.desktop.actions].count("click"), 2
         )
 
-    def test_left_hand_never_controls_desktop(self):
-        self.controller.update(snapshot(Gesture.POINT, side="Left"))
-        time.sleep(0.03)
-        self.assertEqual(self.desktop.actions, [])
+    def test_left_hand_can_control_desktop_when_right_hand_is_not_used(self):
+        self.controller.update(
+            snapshot(Gesture.POINT, side="Left", pointer_side="Left")
+        )
+        self.assertTrue(self.wait_for_action("move"))
+        self.assertIn(("move", 0.4, 0.6), self.desktop.actions)
 
     def test_open_palm_toggles_pause_and_resume(self):
         self.controller.update(snapshot(Gesture.OPEN_PALM))
