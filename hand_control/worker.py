@@ -60,7 +60,7 @@ class HandControlWorker:
         self._camera_factory = camera_factory or _open_camera
         self._tracker_factory = tracker_factory or HandTracker
         self._recognizer = recognizer or GestureRecognizer()
-        self._stabilizer = stabilizer or GestureStabilizer(required_frames=4)
+        self._stabilizer = stabilizer or GestureStabilizer(required_frames=2)
         self._activation = activation or GestureActivation()
 
         self._lock = threading.Lock()
