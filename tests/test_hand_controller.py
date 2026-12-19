@@ -71,6 +71,36 @@ class HandControlControllerTests(unittest.TestCase):
         self.assertTrue(self.wait_for_action("move"))
         self.assertIn(("move", 0.4, 0.6), self.desktop.actions)
 
+    def test_cursor_position_is_smoothed_between_frames(self):
+        self.controller.update(
+            snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.2, 0.4))
+        )
+        self.assertEqual(self.controller._latest_move, (0.2, 0.4))
+
+        self.controller.update(
+            snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.8, 0.8))
+        )
+        x, y = self.controller._latest_move
+        self.assertAlmostEqual(x, 0.41)
+        self.assertAlmostEqual(y, 0.54)
+
+    def test_smoothing_resets_when_cursor_gesture_ends(self):
+        self.controller.update(
+            snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.2, 0.4))
+        )
+        self.controller.update(snapshot(Gesture.POINT, pointer=(0.8, 0.8)))
+        self.assertIsNone(self.controller._smoothed_position)
+
+    def test_smoothing_alpha_must_be_between_zero_and_one(self):
+        with self.assertRaises(ValueError):
+            HandControlController(
+                desktop=self.desktop, smoothing_alpha=0.0
+            )
+        with self.assertRaises(ValueError):
+            HandControlController(
+                desktop=self.desktop, smoothing_alpha=1.1
+            )
+
     def test_separated_peace_does_not_move_pointer(self):
         self.controller.update(snapshot(Gesture.PEACE))
         time.sleep(0.03)
