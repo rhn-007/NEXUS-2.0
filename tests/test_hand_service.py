@@ -86,7 +86,7 @@ class HandControlServiceTests(unittest.TestCase):
             controller=controller,
             python_executable=r"D:\NEXUS_MODELS\hand_control\venv\Scripts\python.exe",
             process_factory=process_factory,
-            repository_root="C:\NEXUS",
+            repository_root=r"C:\NEXUS",
         )
         service.start()
         self.assertTrue(controller.started)
