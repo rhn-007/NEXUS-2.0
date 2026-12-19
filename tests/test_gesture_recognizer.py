@@ -34,8 +34,13 @@ def make_hand(extended=(), pinch=False, joined=False):
             points[dip] = (x + 0.10, 0.46, 0.0)
             points[tip] = (x + 0.11, 0.56, 0.0)
 
-    if joined and "index" in extended and "middle" in extended:
-        points[12] = (points[8][0] + 0.02, points[8][1], points[8][2])
+    if "index" in extended and "middle" in extended:
+        if joined:
+            points[12] = (points[8][0] + 0.02, points[8][1], points[8][2])
+        else:
+            # Keep the synthetic PEACE pose clearly separated after the
+            # recognizer's more tolerant cursor-pose threshold is introduced.
+            points[12] = (points[8][0] + 0.13, points[8][1], points[8][2])
 
     if pinch:
         points[3] = (0.40, 0.35, 0.0)
