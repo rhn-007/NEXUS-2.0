@@ -89,6 +89,28 @@ class GestureRecognizerTests(unittest.TestCase):
             Gesture.PINCH,
         )
 
+    def test_pinch_uses_separate_close_and_release_thresholds(self):
+        recognizer = GestureRecognizer(
+            pinch_ratio_threshold=0.28,
+            pinch_release_ratio_threshold=0.42,
+        )
+        self.assertEqual(recognizer.recognize(make_hand(pinch=True)).gesture, Gesture.PINCH)
+
+        hand = make_hand(pinch=True)
+        points = list(hand.points)
+        thumb = points[4]
+        points[4] = type(thumb)(0.47, 0.14, thumb.z)
+        middle_distance_hand = HandLandmarks(tuple(points), "Right", 0.95)
+        self.assertEqual(
+            recognizer.recognize(middle_distance_hand).gesture, Gesture.PINCH
+        )
+
+    def test_pinch_hysteresis_resets_after_hand_disappears(self):
+        recognizer = GestureRecognizer()
+        recognizer.recognize(make_hand(pinch=True))
+        recognizer.reset_missing_hands([])
+        self.assertFalse(recognizer._pinch_active.get("Right", False))
+
     def test_preserves_handedness_and_confidence_bounds(self):
         result = self.recognizer.recognize(make_hand())
         self.assertEqual(result.handedness, "Right")
