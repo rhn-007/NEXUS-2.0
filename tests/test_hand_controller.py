@@ -82,7 +82,7 @@ class HandControlControllerTests(unittest.TestCase):
         self.assertEqual(self.desktop.actions, [])
 
     def test_single_index_point_does_not_move_pointer(self):
-        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
+        self.controller.update(snapshot(Gesture.POINT))
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
 
@@ -103,23 +103,23 @@ class HandControlControllerTests(unittest.TestCase):
             [item[0] for item in self.desktop.actions].count("click"), 2
         )
 
-    def test_left_hand_can_control_desktop_when_right_hand_is_not_used(self):
+    def test_left_hand_two_finger_cursor_does_not_move_pointer(self):
         self.controller.update(
-            snapshot(Gesture.POINT, side="Left", pointer_side="Left")
+            snapshot(Gesture.TWO_FINGER_CURSOR, side="Left", pointer_side="Left")
         )
-        self.assertTrue(self.wait_for_action("move"))
-        self.assertIn(("move", 0.4, 0.6), self.desktop.actions)
+        time.sleep(0.03)
+        self.assertEqual(self.desktop.actions, [])
 
     def test_open_palm_toggles_pause_and_resume(self):
         self.controller.update(snapshot(Gesture.OPEN_PALM))
         self.assertTrue(self.controller.paused)
-        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
 
         self.controller.update(snapshot(Gesture.OPEN_PALM))
         self.assertFalse(self.controller.paused)
-        self.controller.update(snapshot(Gesture.POINT))
+        self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
         self.assertTrue(self.wait_for_action("move"))
 
     def test_thumbs_up_requires_hold_before_confirm(self):
@@ -133,8 +133,8 @@ class HandControlControllerTests(unittest.TestCase):
 
     def test_activation_loss_clears_pending_actions_and_disables_controller(self):
         isolated = HandControlController(desktop=self.desktop)
-        isolated.update(snapshot(Gesture.POINT))
-        isolated.update(snapshot(Gesture.POINT, active=False))
+        isolated.update(snapshot(Gesture.TWO_FINGER_CURSOR))
+        isolated.update(snapshot(Gesture.TWO_FINGER_CURSOR, active=False))
         self.assertFalse(isolated._enabled)
         self.assertIsNone(isolated._latest_move)
         self.assertTrue(isolated._queue.empty())
