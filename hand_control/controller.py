@@ -63,6 +63,8 @@ class HandControlController:
         self._last_gesture = None
         self._last_handedness = None
         self._pinch_armed = False
+        self._last_cursor_position = None
+        self._last_cursor_handedness = None
         self._thumbs_armed = False
         self._thumbs_started = None
         self.last_action = None
@@ -115,7 +117,18 @@ class HandControlController:
             return
 
         with self._lock:
+            was_enabled = self._enabled
             self._enabled = True
+        if not was_enabled:
+            # Activation itself establishes a fresh, intentional click session.
+            self._pinch_armed = True
+            self._last_handedness = next(
+                (
+                    item.handedness for item in snapshot.detections
+                    if item.handedness in {"Right", "Left"}
+                ),
+                None,
+            )
 
         by_side = {
             item.handedness: item
@@ -136,10 +149,23 @@ class HandControlController:
             self._latest_move = None
             self._smoothed_position = None
             self._last_gesture = None
-            self._last_handedness = None
-            self._pinch_armed = False
             self._thumbs_armed = False
             self._thumbs_started = None
+            if not snapshot.detections:
+                # A genuinely lost hand requires a fresh release pose before
+                # another click. UNKNOWN transition frames do not disarm it.
+                self._last_handedness = None
+                self._pinch_armed = False
+                self._last_cursor_position = None
+                self._last_cursor_handedness = None
+            elif self._last_handedness is None:
+                self._last_handedness = next(
+                    (
+                        item.handedness for item in snapshot.detections
+                        if item.handedness in {"Right", "Left"}
+                    ),
+                    None,
+                )
             return
 
         if self._last_handedness != action_hand.handedness:
@@ -176,6 +202,8 @@ class HandControlController:
             and snapshot.pointer_handedness == action_hand.handedness
         ):
             target_x, target_y = snapshot.pointer_position
+            self._last_cursor_position = snapshot.pointer_position
+            self._last_cursor_handedness = action_hand.handedness
             if self._smoothed_position is None:
                 self._smoothed_position = (target_x, target_y)
             else:
@@ -191,11 +219,20 @@ class HandControlController:
             self._smoothed_position = None
 
         if gesture is Gesture.PINCH and self._pinch_armed:
-            if (
-                snapshot.pointer_position is not None
-                and snapshot.pointer_handedness == action_hand.handedness
-            ):
-                self._enqueue(("click", snapshot.pointer_position))
+            click_position = (
+                self._last_cursor_position
+                if self._last_cursor_handedness == action_hand.handedness
+                else snapshot.pointer_position
+            )
+            click_handedness = (
+                self._last_cursor_handedness
+                if self._last_cursor_handedness == action_hand.handedness
+                else snapshot.pointer_handedness
+            )
+            if click_position is not None and click_handedness == action_hand.handedness:
+                # Use the cursor position from before the fingers close; the
+                # index tip shifts during a pinch and otherwise moves the target.
+                self._enqueue(("click", click_position))
             self._pinch_armed = False
 
         if gesture is Gesture.THUMBS_UP and self._thumbs_armed:
@@ -219,6 +256,8 @@ class HandControlController:
         self._last_gesture = None
         self._last_handedness = None
         self._pinch_armed = False
+        self._last_cursor_position = None
+        self._last_cursor_handedness = None
         self._thumbs_armed = False
         self._thumbs_started = None
         while True:
