@@ -13,6 +13,7 @@ class Gesture(str, Enum):
     OPEN_PALM = "open_palm"
     FIST = "fist"
     POINT = "point"
+    TWO_FINGER_CURSOR = "two_finger_cursor"
     PEACE = "peace"
     PINCH = "pinch"
     THUMBS_UP = "thumbs_up"
@@ -74,7 +75,11 @@ class GestureRecognizer:
             gesture = Gesture.PINCH
             confidence = min(1.0, max(0.0, 1.0 - pinch_ratio / self.pinch_ratio_threshold))
         elif index and middle and not ring and not pinky:
-            gesture, confidence = Gesture.PEACE, 0.85
+            fingertip_gap = hand.distance(8, 12) / palm_width
+            if fingertip_gap <= 0.28:
+                gesture, confidence = Gesture.TWO_FINGER_CURSOR, 0.9
+            else:
+                gesture, confidence = Gesture.PEACE, 0.85
         elif index and not middle and not ring and not pinky:
             gesture, confidence = Gesture.POINT, 0.85
         elif thumb and not index and not middle and not ring and not pinky:
