@@ -15,7 +15,7 @@ from .gesture_recognizer import Gesture
 
 
 class HandControlController:
-    """Translate stable gestures from either hand into a small desktop allowlist.
+    """Translate stable gestures into a small, guarded desktop action allowlist.
 
     Controls:
       * TWO_FINGER_CURSOR: move the pointer with the right index fingertip while index and middle fingers are held together.
