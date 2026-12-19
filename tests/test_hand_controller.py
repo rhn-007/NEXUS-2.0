@@ -105,6 +105,7 @@ class HandControlControllerTests(unittest.TestCase):
         self.assertTrue(self.wait_for_action("move"))
 
     def test_thumbs_up_requires_hold_before_confirm(self):
+        self.controller.update(snapshot(Gesture.PEACE), now=0.5)
         self.controller.update(snapshot(Gesture.THUMBS_UP), now=1.0)
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
