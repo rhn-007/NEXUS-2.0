@@ -163,7 +163,7 @@ class HandControlWorker:
                 for (hand, _), detection in zip(raw_pairs, stable):
                     if (
                         detection.handedness in {"Right", "Left"}
-                        and detection.gesture in {Gesture.POINT, Gesture.PINCH}
+                        and detection.gesture in {Gesture.TWO_FINGER_CURSOR, Gesture.PINCH}
                     ):
                         tip = hand.points[8]
                         pointer_candidates[detection.handedness] = (
