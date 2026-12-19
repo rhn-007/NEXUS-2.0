@@ -145,15 +145,6 @@ class HandControlController:
         gesture = action_hand.gesture
         now = self._clock() if now is None else float(now)
 
-        # Reset edge/hold state on a hand change before processing the
-        # current pose. Doing this afterwards disarms the first release pose
-        # and makes the next pinch/confirmation impossible to trigger.
-        if self._last_handedness != action_hand.handedness:
-            self._last_gesture = None
-            self._pinch_armed = False
-            self._thumbs_armed = False
-            self._thumbs_started = None
-
         if gesture is not Gesture.PINCH:
             self._pinch_armed = True
         if gesture is not Gesture.THUMBS_UP:
