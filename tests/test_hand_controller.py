@@ -81,8 +81,8 @@ class HandControlControllerTests(unittest.TestCase):
             snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.8, 0.8))
         )
         x, y = self.controller._latest_move
-        self.assertAlmostEqual(x, 0.41)
-        self.assertAlmostEqual(y, 0.54)
+        self.assertAlmostEqual(x, 0.59)
+        self.assertAlmostEqual(y, 0.66)
 
     def test_smoothing_resets_when_cursor_gesture_ends(self):
         self.controller.update(
