@@ -159,18 +159,26 @@ class HandControlWorker:
                     [detection for _, detection in raw_pairs]
                 )
                 status = self._activation.update(stable)
-                pointer_position = None
+                pointer_candidates = {}
                 for (hand, _), detection in zip(raw_pairs, stable):
                     if (
-                        detection.handedness == "Right"
+                        detection.handedness in {"Right", "Left"}
                         and detection.gesture in {Gesture.POINT, Gesture.PINCH}
                     ):
                         tip = hand.points[8]
-                        pointer_position = (
+                        pointer_candidates[detection.handedness] = (
                             min(1.0, max(0.0, tip.x)),
                             min(1.0, max(0.0, tip.y)),
                         )
-                        break
+                pointer_handedness = (
+                    "Right" if "Right" in pointer_candidates
+                    else "Left" if "Left" in pointer_candidates
+                    else None
+                )
+                pointer_position = (
+                    pointer_candidates.get(pointer_handedness)
+                    if pointer_handedness else None
+                )
 
                 now = time.perf_counter()
                 elapsed = now - previous_time
@@ -189,6 +197,7 @@ class HandControlWorker:
                         hands_detected=len(raw_pairs),
                         running=True,
                         pointer_position=pointer_position,
+                        pointer_handedness=pointer_handedness,
                     )
                 )
 
