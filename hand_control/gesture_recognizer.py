@@ -71,15 +71,17 @@ class GestureRecognizer:
 
         palm_width = max(hand.palm_width, 1e-6)
         pinch_ratio = hand.distance(4, 8) / palm_width
-        if pinch_ratio <= self.pinch_ratio_threshold:
-            gesture = Gesture.PINCH
-            confidence = min(1.0, max(0.0, 1.0 - pinch_ratio / self.pinch_ratio_threshold))
-        elif index and middle and not ring and not pinky:
+        if index and middle and not ring and not pinky:
+            # Prioritize the two-finger cursor pose over pinch: during movement,
+            # the thumb can pass close to the index fingertip without a click.
             fingertip_gap = hand.distance(8, 12) / palm_width
-            if fingertip_gap <= 0.28:
+            if fingertip_gap <= 0.42:
                 gesture, confidence = Gesture.TWO_FINGER_CURSOR, 0.9
             else:
                 gesture, confidence = Gesture.PEACE, 0.85
+        elif pinch_ratio <= self.pinch_ratio_threshold:
+            gesture = Gesture.PINCH
+            confidence = min(1.0, max(0.0, 1.0 - pinch_ratio / self.pinch_ratio_threshold))
         elif index and not middle and not ring and not pinky:
             gesture, confidence = Gesture.POINT, 0.85
         elif thumb and not index and not middle and not ring and not pinky:
