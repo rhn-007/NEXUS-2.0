@@ -56,6 +56,7 @@ class HandControlController:
         self._latest_move = None
         self._paused = False
         self._last_gesture = None
+        self._last_handedness = None
         self._pinch_armed = False
         self._thumbs_armed = False
         self._thumbs_started = None
@@ -111,19 +112,37 @@ class HandControlController:
         with self._lock:
             self._enabled = True
 
-        right = next(
-            (item for item in snapshot.detections if item.handedness == "Right"),
+        by_side = {
+            item.handedness: item
+            for item in snapshot.detections
+            if item.handedness in {"Right", "Left"}
+        }
+        action_hand = next(
+            (
+                by_side[side]
+                for side in ("Right", "Left")
+                if side in by_side
+                and by_side[side].recognized
+                and by_side[side].gesture not in {Gesture.PEACE, Gesture.FIST}
+            ),
             None,
         )
-        if right is None or not right.recognized:
+        if action_hand is None:
             self._latest_move = None
             self._last_gesture = None
+            self._last_handedness = None
             self._pinch_armed = False
             self._thumbs_armed = False
             self._thumbs_started = None
             return
 
-        gesture = right.gesture
+        if self._last_handedness != action_hand.handedness:
+            self._last_gesture = None
+            self._pinch_armed = False
+            self._thumbs_armed = False
+            self._thumbs_started = None
+
+        gesture = action_hand.gesture
         now = self._clock() if now is None else float(now)
 
         if gesture is not Gesture.PINCH:
@@ -139,15 +158,23 @@ class HandControlController:
         if self._paused:
             self._latest_move = None
             self._last_gesture = gesture
+        self._last_handedness = action_hand.handedness
             return
 
-        if gesture is Gesture.POINT and snapshot.pointer_position is not None:
+        if (
+            gesture is Gesture.POINT
+            and snapshot.pointer_position is not None
+            and snapshot.pointer_handedness == action_hand.handedness
+        ):
             self._latest_move = snapshot.pointer_position
         else:
             self._latest_move = None
 
         if gesture is Gesture.PINCH and self._pinch_armed:
-            if snapshot.pointer_position is not None:
+            if (
+                snapshot.pointer_position is not None
+                and snapshot.pointer_handedness == action_hand.handedness
+            ):
                 self._enqueue(("click", snapshot.pointer_position))
             self._pinch_armed = False
 
@@ -168,6 +195,7 @@ class HandControlController:
             self._latest_move = None
         self._paused = False
         self._last_gesture = None
+        self._last_handedness = None
         self._pinch_armed = False
         self._thumbs_armed = False
         self._thumbs_started = None
