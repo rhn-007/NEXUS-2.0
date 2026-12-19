@@ -1,8 +1,7 @@
 """Main-process bridge to the dedicated hand-control Python environment.
 
-The NEXUS UI can import this module without importing OpenCV or MediaPipe.
-Camera inference runs in the configured D: virtual environment subprocess;
-only small JSON snapshots cross back to the main application.
+Camera inference runs in the configured D: virtual environment subprocess.
+The main NEXUS process owns the desktop controller.
 """
 
 from __future__ import annotations
@@ -28,6 +27,7 @@ class HandControlService:
         python_executable=None,
         process_factory=subprocess.Popen,
         repository_root=None,
+        debug_preview: bool = False,
     ):
         self.controller = controller or HandControlController()
         self.python_executable = Path(python_executable or config.HAND_PYTHON)
@@ -35,7 +35,7 @@ class HandControlService:
         self.repository_root = Path(
             repository_root or Path(__file__).resolve().parents[1]
         )
-
+        self.debug_preview = bool(debug_preview)
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._process = None
@@ -43,8 +43,7 @@ class HandControlService:
         self._snapshot = HandWorkerSnapshot(
             detections=(),
             activation=ActivationStatus(
-                active=False,
-                prompt="HAND CONTROL DISABLED",
+                active=False, prompt="HAND CONTROL DISABLED",
                 hold_progress=0.0,
             ),
             fps=0.0,
@@ -55,7 +54,6 @@ class HandControlService:
 
     @property
     def snapshot(self):
-        """Return the latest immutable recognition snapshot."""
         with self._lock:
             return self._snapshot
 
@@ -65,17 +63,16 @@ class HandControlService:
         return thread is not None and thread.is_alive()
 
     def start(self):
-        """Launch the dedicated Python process and snapshot bridge."""
         if self.is_running:
             raise RuntimeError("Hand-control service is already running.")
-
         self._stop_event.clear()
+        self.last_error = None
         self.controller.start()
         command = [
-            str(self.python_executable),
-            "-m",
-            "hand_control.worker_process",
+            str(self.python_executable), "-m", "hand_control.worker_process"
         ]
+        if self.debug_preview:
+            command.append("--preview")
         try:
             self._process = self.process_factory(
                 command,
@@ -90,7 +87,6 @@ class HandControlService:
         except Exception:
             self.controller.stop(timeout=2.0)
             raise
-
         self._bridge_thread = threading.Thread(
             target=self._bridge_snapshots,
             name="NEXUS-HandControl-IPC",
@@ -99,13 +95,11 @@ class HandControlService:
         self._bridge_thread.start()
 
     def stop(self, timeout: float | None = 5.0) -> bool:
-        """Ask the camera process to stop, then stop the bridge and controller."""
         if timeout is not None and timeout < 0:
             raise ValueError("timeout cannot be negative.")
         self._stop_event.set()
         process = self._process
         process_stopped = True
-
         if process is not None and process.poll() is None:
             try:
                 if process.stdin:
@@ -125,11 +119,9 @@ class HandControlService:
                     process.wait(timeout=1.0)
                 except Exception:
                     process_stopped = False
-
         bridge = self._bridge_thread
         if bridge is not None and bridge is not threading.current_thread():
             bridge.join(timeout)
-
         controller_stopped = self.controller.stop(timeout=timeout)
         bridge_stopped = bridge is None or not bridge.is_alive()
         if process is not None:
@@ -148,12 +140,10 @@ class HandControlService:
                 if not line:
                     break
                 try:
-                    payload = json.loads(line)
-                    snapshot = snapshot_from_payload(payload)
+                    snapshot = snapshot_from_payload(json.loads(line))
                 except (json.JSONDecodeError, TypeError, ValueError) as error:
                     self.last_error = f"Invalid hand-worker snapshot: {error}"
                     continue
-
                 self._publish(snapshot)
                 self.controller.update(snapshot)
                 if not snapshot.running:
@@ -166,8 +156,7 @@ class HandControlService:
             current = HandWorkerSnapshot(
                 detections=(),
                 activation=ActivationStatus(
-                    active=False,
-                    prompt="HAND CONTROL DISABLED",
+                    active=False, prompt="HAND CONTROL DISABLED",
                     hold_progress=0.0,
                 ),
                 fps=current.fps,
@@ -179,6 +168,5 @@ class HandControlService:
                 ),
             )
             self._publish(current)
-
         self.controller.update(current)
         self.controller.stop(timeout=2.0)
