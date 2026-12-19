@@ -1357,7 +1357,7 @@ class DesktopCommandTests(unittest.TestCase):
         control.is_enabled.return_value = True
         window.descendants.return_value = [control]
 
-        with patch.object(self.tool, "_active_window", return_value=(window, None)), \\
+        with patch.object(self.tool, "_active_window", return_value=(window, None)), \
              patch.object(self.tool, "_window_title", return_value="Notepad"), \\
              patch.object(self.tool, "_focus_target_window", return_value=(True, None)):
             result = self.tool.perform_mouse_action(
