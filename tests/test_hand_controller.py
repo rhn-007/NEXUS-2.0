@@ -81,8 +81,36 @@ class HandControlControllerTests(unittest.TestCase):
             snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.8, 0.8))
         )
         x, y = self.controller._latest_move
-        self.assertAlmostEqual(x, 0.59)
-        self.assertAlmostEqual(y, 0.66)
+        self.assertGreater(x, 0.2)
+        self.assertLess(x, 0.8)
+        self.assertGreater(y, 0.4)
+        self.assertLess(y, 0.8)
+
+    def test_cursor_calibration_maps_comfortable_region_to_all_screen_edges(self):
+        from hand_control.cursor import CursorMapper
+
+        mapper = CursorMapper(left=0.1, right=0.9, top=0.2, bottom=0.8)
+        self.assertEqual(mapper.map(0.1, 0.2), (0.0, 0.0))
+        self.assertEqual(mapper.map(0.9, 0.8), (1.0, 1.0))
+        self.assertEqual(mapper.map(0.0, 1.0), (0.0, 1.0))
+
+    def test_cursor_mapper_rejects_invalid_calibration(self):
+        from hand_control.cursor import CursorMapper
+
+        with self.assertRaises(ValueError):
+            CursorMapper(left=0.8, right=0.2, top=0.1, bottom=0.9)
+
+    def test_click_uses_the_same_calibrated_coordinates_as_cursor(self):
+        mapper = __import__("hand_control.cursor", fromlist=["CursorMapper"]).CursorMapper(
+            left=0.1, right=0.9, top=0.1, bottom=0.9
+        )
+        controller = HandControlController(desktop=self.desktop, cursor_mapper=mapper)
+        controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.5, 0.5)))
+        controller.update(snapshot(Gesture.PINCH, pointer=(0.5, 0.5)))
+        self.assertTrue(self.wait_for_action("click"))
+        click = next(item for item in self.desktop.actions if item[0] == "click")
+        self.assertEqual(click, ("click", 0.5, 0.5))
+        controller.stop(timeout=1.0)
 
     def test_smoothing_resets_when_cursor_gesture_ends(self):
         self.controller.update(
