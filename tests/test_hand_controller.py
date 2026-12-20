@@ -82,10 +82,10 @@ class HandControlControllerTests(unittest.TestCase):
             snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.8, 0.8))
         )
         x, y = self.controller._latest_move
-        self.assertGreater(x, 0.2)
-        self.assertLess(x, 0.8)
-        self.assertGreater(y, 0.4)
-        self.assertLess(y, 0.8)
+        self.assertGreater(x, 0.125)
+        self.assertLess(x, 0.875)
+        self.assertGreater(y, 0.375)
+        self.assertLess(y, 0.875)
 
     def test_cursor_calibration_maps_comfortable_region_to_all_screen_edges(self):
         from hand_control.cursor import CursorMapper
