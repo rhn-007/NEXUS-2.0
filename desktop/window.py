@@ -41,6 +41,7 @@ from desktop.pages import (
     ResearchPage,
     SettingsPage,
 )
+from desktop.gesture_settings import GestureSettingsPage
 from desktop.startup_screen import StartupScreen
 from desktop.startup_worker import OllamaHealthWorker
 from desktop.stats_worker import StatsWorker
@@ -48,7 +49,7 @@ from desktop.status_logic import describe_state, mic_status, state_from_status
 from desktop.theme import STYLE_SHEET, apply_dark_palette, make_font, mono_font
 from ui.status import get_status
 
-PAGE_ORDER = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
+PAGE_ORDER = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS", "GESTURES")
 QUALITIES = ("low", "balanced", "high")
 COMPANION_MODES = ("minimised", "always", "off")
 ERROR_SECONDS = 6.0
@@ -200,8 +201,9 @@ class NexusWindow(QMainWindow):
         self.research_page = ResearchPage()
         self.memory_page = MemoryPage()
         self.settings_page = SettingsPage(quality, self._companion_mode)
+        self.gesture_page = GestureSettingsPage()
         for page in (self.home_page, self.assistant_page, self.research_page,
-                     self.memory_page, self.settings_page):
+                     self.memory_page, self.settings_page, self.gesture_page):
             self.pages.addWidget(page)
         body.addWidget(self.pages, 1)
         outer.addLayout(body, 1)
@@ -898,6 +900,7 @@ class NexusWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def closeEvent(self, event):
+        self.gesture_page.shutdown()
         self._activity_timer.stop()
         self._clock_timer.stop()
         for timer in (self._soft_timer, self._hard_timer, self._announce_timer):
