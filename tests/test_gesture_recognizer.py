@@ -5,16 +5,18 @@ from hand_control.landmarks import HandLandmarks
 
 
 def make_hand(extended=(), pinch=False, joined=False, thumb_down=False):
-    """Build a simple upright synthetic hand for deterministic unit tests."""
+    """Build a simple upright hand for deterministic recognizer tests."""
     extended = set(extended)
     points = [(0.5, 0.5, 0.0) for _ in range(21)]
     points[0] = (0.5, 0.85, 0.0)
 
-    # Thumb: landmark 2 -> 3 -> 4.
+    # Keep the thumb straight in either vertical direction.
     points[2] = (0.37, 0.63, 0.0)
     if "thumb" in extended:
-        points[3] = (0.31, 0.55, 0.0)
-        points[4] = (0.25, 0.80 if thumb_down else 0.47, 0.0)
+        if thumb_down:
+            points[3], points[4] = (0.31, 0.71, 0.0), (0.25, 0.79, 0.0)
+        else:
+            points[3], points[4] = (0.31, 0.55, 0.0), (0.25, 0.47, 0.0)
     else:
         points[3], points[4] = (0.34, 0.57, 0.0), (0.42, 0.58, 0.0)
 
