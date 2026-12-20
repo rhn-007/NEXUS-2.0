@@ -50,6 +50,15 @@ load_dotenv()
 logger = setup_logger(__name__)
 
 
+def _stage(name, state, message):
+    """
+    Log one real step of start-up. It is an ordinary log line on the console;
+    the extra fields let the desktop start-up screen follow the same steps.
+    """
+
+    logger.info(message, extra={"nexus_stage": name, "nexus_state": state})
+
+
 class NexusAssistant:
 
     def __init__(self):
@@ -60,42 +69,72 @@ class NexusAssistant:
         # MEMORY
         # ==========================
 
+        _stage("memory", "start", "Loading persistent memory...")
+
         self.memory = MemoryManager()
 
+        _stage("memory", "done", "Persistent memory loaded.")
+
         # Learns recurring vocabulary and explicit speech corrections.
+        _stage("language", "start", "Loading personal language profile...")
+
         self.language_learner = PersonalLanguageLearner()
+
+        _stage("language", "done", "Personal language profile loaded.")
 
         # ==========================
         # KNOWLEDGE ENGINE
         # ==========================
 
+        _stage("knowledge", "start", "Initializing knowledge engine...")
+
         self.knowledge = KnowledgeEngine()
+
+        _stage("knowledge", "done", "Knowledge engine initialized.")
 
         # ==========================
         # CONVERSATION
         # ==========================
 
+        _stage("conversation", "start", "Initializing conversation manager...")
+
         self.conversation = ConversationManager()
 
         self.response_style = ResponseStyleController()
+
+        _stage("conversation", "done", "Conversation manager initialized.")
 
         # ==========================
         # SELF-OBSERVATION
         # ==========================
 
+        _stage("observer", "start", "Initializing self-observation...")
+
         self.observer = PerformanceObserver()
+
+        _stage("observer", "done", "Self-observation initialized.")
 
         # ==========================
         # AI MODEL
         # ==========================
 
+        _stage("llm", "start", "Preparing language model client...")
+
         self.llm = OllamaClient(observer=self.observer)
+
+        _stage("llm", "done", "Language model client prepared.")
 
         # ==========================
         # VOICE
         # ==========================
 
+        _stage("voice_input", "start", "Preparing voice input...")
+
         self.input_manager = InputManager()
+
+        _stage("voice_input", "done", "Voice input prepared; Whisper loads separately.")
+
+        _stage("speech", "start", "Initializing speech generation...")
 
         self.speaker = Speaker()
 
@@ -106,14 +145,17 @@ class NexusAssistant:
             self.language_learner.get_corrections()
         )
 
+        _stage("speech", "done", "Speech generation initialized.")
+
         # ==========================
         # TOOLS
         # ==========================
 
+        _stage("tools", "start", "Registering tools and research engine...")
+
         self.tool_registry = ToolRegistry()
 
         self.register_tools()
-
         desktop_tool = self.tool_registry.get("desktop")
         if desktop_tool:
             desktop_tool.start_monitoring()
@@ -122,11 +164,17 @@ class NexusAssistant:
             self.tool_registry
         )
 
+        _stage("tools", "done", "Tools and research engine registered.")
+
         # ==========================
         # INTENT UNDERSTANDING
         # ==========================
 
+        _stage("intent", "start", "Building intent understanding...")
+
         self.intent = self._build_intent_layer()
+
+        _stage("intent", "done", "Intent understanding built.")
 
         self.status = "READY"
 
@@ -206,10 +254,7 @@ class NexusAssistant:
         self._closed = True
 
         closers = [
-            ("desktop foreground monitor", lambda: self.tool_registry.get(
-                "desktop"
-            ).stop_monitoring()),
-            ("Ollama model", lambda: self.llm.unload_model()),
+            ("desktop foreground monitor", lambda: self.tool_registry.get("desktop").stop_monitoring()),
             ("conversation", lambda: self.conversation.close()),
             ("memory", lambda: self.memory.db.close()),
             ("knowledge", lambda: self.knowledge.close()),
@@ -310,6 +355,35 @@ class NexusAssistant:
             return "memory"
 
         return "conversation"
+
+    # Optional callable(piece) set by the desktop window; see _process_input.
+    stream_hook = None
+
+    # Optional callback(kind, message) with kind "success" or "attention", called
+    # when a tool finishes. The desktop entity uses it; nothing else depends on it.
+    result_hook = None
+
+    def stop_generation(self):
+        """Stop the reply being written and any speech (safe from any thread)."""
+
+        try:
+            self.llm.request_cancel()
+        except Exception as error:
+            logger.warning(f"Could not cancel generation: {error}")
+
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
+
+    def _report_result(self, kind, message):
+        hook = self.result_hook
+        if hook is None:
+            return
+        try:
+            hook(kind, message)
+        except Exception as error:
+            logger.warning(f"Result hook failed: {error}")
 
     def process_input(self, user_input):
         started_at = time.perf_counter()
@@ -498,6 +572,11 @@ class NexusAssistant:
 
             if tool_result.success or getattr(tool_result, "handled", False) is True:
 
+                self._report_result(
+                    "success" if tool_result.success else "attention",
+                    tool_result.message
+                )
+
                 self.conversation.add_assistant_message(
                     tool_result.message
                 )
@@ -575,14 +654,37 @@ class NexusAssistant:
                 else None
             )
 
+            # Optional observer (the desktop window): gets each piece of the
+            # reply as it is written, in addition to the console presenter.
+            on_text = presenter.feed if presenter else None
+            hook = self.stream_hook
+
+            if hook is not None and on_text is not None:
+
+                console_feed = on_text
+
+                def on_text(piece):
+                    console_feed(piece)
+                    hook(piece)
+
             response = self.llm.generate_response(
                 user_input,
                 context,
-                on_text=presenter.feed if presenter else None
+                on_text=on_text
             )
 
             if presenter:
                 presenter.finish()
+
+            stats = getattr(self.llm, "last_stats", None)
+
+            if isinstance(stats, dict) and stats.get("cancelled"):
+
+                # The user pressed Stop. Keep the partial text out of memory
+                # and speech; the window shows what had arrived.
+                self.speaker.stop()
+                self.response_displayed = True
+                return "(Generation stopped.)"
 
             response = self.response_style.refine(
                 response
