@@ -16,6 +16,7 @@ from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
 from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
 from .protocol import HandWorkerSnapshot
+from .trajectory import TrajectoryEncoder
 
 
 def _open_camera():
@@ -61,6 +62,9 @@ class HandControlWorker:
         self._stabilizer = stabilizer or GestureStabilizer(required_frames=2)
         self._activation = activation or GestureActivation()
         self.debug_preview = bool(debug_preview)
+        self._preview_encoder = TrajectoryEncoder()
+        self._preview_path = []
+        self._preview_was_drawing = False
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -128,6 +132,7 @@ class HandControlWorker:
         import cv2
 
         height, width = frame.shape[:2]
+        right_is_drawing = False
         for (hand, _), detection in zip(raw_pairs, stable):
             side = detection.handedness
             color = (50, 220, 100) if side == "Right" else (255, 180, 50)
@@ -144,6 +149,31 @@ class HandControlWorker:
             cv2.putText(
                 frame, label, (points[0][0], max(24, points[0][1] - 12)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA,
+            )
+            if side == "Right" and detection.gesture is Gesture.POINT:
+                if not self._preview_was_drawing:
+                    self._preview_path = []
+                self._preview_was_drawing = True
+                right_is_drawing = True
+                tip = hand.points[8]
+                self._preview_path.append((tip.x, tip.y))
+                if len(self._preview_path) > 160:
+                    self._preview_path.pop(0)
+
+        if not right_is_drawing:
+            self._preview_was_drawing = False
+        if self._preview_path:
+            path_pixels = [
+                (int(x * width), int(y * height))
+                for x, y in self._preview_path
+            ]
+            for start, end in zip(path_pixels, path_pixels[1:]):
+                cv2.line(frame, start, end, (0, 190, 255), 3, cv2.LINE_AA)
+            sequence = self._preview_encoder.encode(self._preview_path)
+            path_label = f"DRAW PATH: {sequence or 'keep drawing'}"
+            cv2.putText(
+                frame, path_label, (12, height - 18),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 190, 255), 2, cv2.LINE_AA,
             )
 
         active = status.active
