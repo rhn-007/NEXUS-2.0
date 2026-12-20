@@ -287,3 +287,30 @@ class GestureSettingsPage(QWidget):
         self.timer.stop()
         if self.service.is_running:
             self._stop_camera()
+
+
+    def closeEvent(self, event):
+        self.shutdown()
+        super().closeEvent(event)
+
+
+def main():
+    """Run this workspace alone for camera and gesture-library testing."""
+    import sys
+    from PySide6.QtWidgets import QApplication
+    from desktop.theme import STYLE_SHEET, apply_dark_palette
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("NEXUS Gesture Settings")
+    app.setStyle("Fusion")
+    apply_dark_palette(app)
+    page = GestureSettingsPage()
+    page.setWindowTitle("NEXUS - Gesture Settings")
+    page.setMinimumSize(850, 720)
+    page.setStyleSheet(STYLE_SHEET)
+    page.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
