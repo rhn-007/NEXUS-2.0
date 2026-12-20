@@ -12,6 +12,8 @@ import threading
 import time
 
 from .gesture_recognizer import Gesture
+from .cursor import CursorMapper
+from . import config
 
 
 class HandControlController:
@@ -33,7 +35,10 @@ class HandControlController:
         *,
         confirm_hold_seconds: float = 0.8,
         move_hz: float = 30.0,
-        smoothing_alpha: float = 0.65,
+        smoothing_alpha: float = 0.35,
+        maximum_smoothing_alpha: float = 0.92,
+        cursor_deadzone: float = 0.002,
+        cursor_mapper=None,
         clock=time.monotonic,
     ):
         if confirm_hold_seconds < 0:
@@ -42,6 +47,10 @@ class HandControlController:
             raise ValueError("move_hz must be positive.")
         if not 0.0 < smoothing_alpha <= 1.0:
             raise ValueError("smoothing_alpha must be greater than 0 and at most 1.")
+        if not smoothing_alpha <= maximum_smoothing_alpha <= 1.0:
+            raise ValueError("maximum_smoothing_alpha must be >= smoothing_alpha and <= 1.")
+        if not 0.0 <= cursor_deadzone < 0.1:
+            raise ValueError("cursor_deadzone must be between 0 and 0.1.")
         if desktop is None:
             from tools.desktop import DesktopControlTool
             desktop = DesktopControlTool()
@@ -50,7 +59,16 @@ class HandControlController:
         self.confirm_hold_seconds = float(confirm_hold_seconds)
         self._move_interval = 1.0 / float(move_hz)
         self.smoothing_alpha = float(smoothing_alpha)
+        self.maximum_smoothing_alpha = float(maximum_smoothing_alpha)
+        self.cursor_deadzone = float(cursor_deadzone)
+        self.cursor_mapper = cursor_mapper or CursorMapper(
+            left=config.CURSOR_CALIBRATION_LEFT,
+            right=config.CURSOR_CALIBRATION_RIGHT,
+            top=config.CURSOR_CALIBRATION_TOP,
+            bottom=config.CURSOR_CALIBRATION_BOTTOM,
+        )
         self._smoothed_position = None
+        self._last_cursor_time = None
         self._clock = clock
 
         self._queue = Queue(maxsize=8)
@@ -148,6 +166,7 @@ class HandControlController:
         if action_hand is None:
             self._latest_move = None
             self._smoothed_position = None
+            self._last_cursor_time = None
             self._last_gesture = None
             self._thumbs_armed = False
             self._thumbs_started = None
@@ -201,28 +220,42 @@ class HandControlController:
             and snapshot.pointer_position is not None
             and snapshot.pointer_handedness == action_hand.handedness
         ):
-            target_x, target_y = snapshot.pointer_position
-            self._last_cursor_position = snapshot.pointer_position
+            target_x, target_y = self.cursor_mapper.map(*snapshot.pointer_position)
+            self._last_cursor_position = self.cursor_mapper.map(*snapshot.pointer_position)
             self._last_cursor_handedness = action_hand.handedness
             if self._smoothed_position is None:
                 self._smoothed_position = (target_x, target_y)
+                self._last_cursor_time = now
             else:
-                alpha = self.smoothing_alpha
                 previous_x, previous_y = self._smoothed_position
-                self._smoothed_position = (
-                    previous_x + alpha * (target_x - previous_x),
-                    previous_y + alpha * (target_y - previous_y),
-                )
+                dx, dy = target_x - previous_x, target_y - previous_y
+                distance = (dx * dx + dy * dy) ** 0.5
+                elapsed = max(0.001, now - (self._last_cursor_time or now))
+                speed = distance / elapsed
+                speed_factor = min(1.0, speed / 1.5)
+                alpha = self.smoothing_alpha + (
+                    self.maximum_smoothing_alpha - self.smoothing_alpha
+                ) * speed_factor
+                if distance >= self.cursor_deadzone:
+                    self._smoothed_position = (
+                        previous_x + alpha * dx,
+                        previous_y + alpha * dy,
+                    )
+                self._last_cursor_time = now
             self._latest_move = self._smoothed_position
         else:
             self._latest_move = None
             self._smoothed_position = None
+            self._last_cursor_time = None
 
         if gesture is Gesture.PINCH and self._pinch_armed:
             click_position = (
                 self._last_cursor_position
                 if self._last_cursor_handedness == action_hand.handedness
-                else snapshot.pointer_position
+                else (
+                    self.cursor_mapper.map(*snapshot.pointer_position)
+                    if snapshot.pointer_position is not None else None
+                )
             )
             click_handedness = (
                 self._last_cursor_handedness
@@ -252,6 +285,7 @@ class HandControlController:
                 self._enabled = False
             self._latest_move = None
         self._smoothed_position = None
+        self._last_cursor_time = None
         self._paused = False
         self._last_gesture = None
         self._last_handedness = None
