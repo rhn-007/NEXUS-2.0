@@ -32,3 +32,11 @@ CURSOR_CALIBRATION_LEFT = 0.10
 CURSOR_CALIBRATION_RIGHT = 0.90
 CURSOR_CALIBRATION_TOP = 0.10
 CURSOR_CALIBRATION_BOTTOM = 0.90
+
+# User-created movement gestures are stored outside the repository so they
+# persist across updates and are not committed to Git.
+GESTURE_LIBRARY_PATH = (
+    Path(os.environ.get("APPDATA", str(Path.home())))
+    / "NEXUS"
+    / "hand_gestures.json"
+)
