@@ -189,6 +189,7 @@ class HandControlController:
 
         if self._last_handedness != action_hand.handedness:
             self._smoothed_position = None
+            self._last_cursor_time = None
             self._last_gesture = None
             self._pinch_armed = False
             self._thumbs_armed = False
