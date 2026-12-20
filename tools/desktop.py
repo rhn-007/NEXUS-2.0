@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 # Load pywin32 and pywinauto dependencies from the dedicated D: drive.
-_PYTHON_PACKAGES = r"D:\\NEXUS_MODELS\\hand_control\\packages"
+_PYTHON_PACKAGES = r"D:\NEXUS_MODELS\hand_control\packages"
 _PYWIN32_DLLS = os.path.join(_PYTHON_PACKAGES, "pywin32_system32")
 _PYWIN32_DLL_HANDLE = None
 
