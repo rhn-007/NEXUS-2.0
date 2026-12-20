@@ -154,13 +154,19 @@ def _draw_glyph(painter, name, cx, cy, radius, color):
                 QPointF(cx + math.cos(angle) * radius * 1.08,
                         cy + math.sin(angle) * radius * 1.08))
 
+    elif name == "GESTURES":
+        painter.drawEllipse(centre, radius * 0.72, radius * 0.72)
+        painter.drawLine(QPointF(cx - radius * 0.35, cy + radius * 0.2),
+                         QPointF(cx + radius * 0.35, cy - radius * 0.2))
+        painter.drawEllipse(QPointF(cx + radius * 0.38, cy - radius * 0.22), 2, 2)
+
 
 class NavRail(QWidget):
     """Floating navigation: a thin spine with glowing nodes, not a sidebar."""
 
     selected = Signal(str)
 
-    ITEMS = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
+    ITEMS = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS", "GESTURES")
     ROW = 60
     TOP = 10
 
