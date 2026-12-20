@@ -25,3 +25,10 @@ PRESENCE_CONFIDENCE = 0.45
 TRACKING_CONFIDENCE = 0.45
 
 WINDOW_NAME = "NEXUS - Hand Tracking Test"
+
+# Comfortable camera-space region mapped to the complete desktop. Adjust these
+# four normalized values after testing your camera framing.
+CURSOR_CALIBRATION_LEFT = 0.10
+CURSOR_CALIBRATION_RIGHT = 0.90
+CURSOR_CALIBRATION_TOP = 0.10
+CURSOR_CALIBRATION_BOTTOM = 0.90
