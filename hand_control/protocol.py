@@ -20,6 +20,7 @@ class HandWorkerSnapshot:
     error: str | None = None
     pointer_position: tuple[float, float] | None = None
     pointer_handedness: str | None = None
+    motion_events: tuple[str, ...] = ()
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
@@ -46,6 +47,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "error": snapshot.error,
         "pointer_position": snapshot.pointer_position,
         "pointer_handedness": snapshot.pointer_handedness,
+        "motion_events": snapshot.motion_events,
     }
 
 
@@ -93,4 +95,5 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         error=payload.get("error"),
         pointer_position=position,
         pointer_handedness=pointer_handedness,
+        motion_events=tuple(str(item) for item in payload.get("motion_events", ())),
     )
