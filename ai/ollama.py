@@ -6,6 +6,7 @@ Handles communication with the local Ollama model.
 
 import json
 import os
+import threading
 import time
 
 import requests
@@ -258,20 +259,28 @@ def format_stats(stats):
     return " | ".join(parts)
 
 
-def read_stream(response, on_text):
+def read_stream(response, on_text, should_stop=None):
     """
     Read Ollama's streamed reply and return it shaped like a normal
     (non-streamed) response. on_text gets each piece as it arrives. If the
     stream breaks after some text arrived, the text so far is returned.
+
+    should_stop, when given, is checked between pieces. If it returns True
+    the stream is closed and the text so far is returned, marked cancelled.
     """
 
     parts = []
     final = {}
     incomplete = False
+    cancelled = False
 
     try:
 
         for line in response.iter_lines():
+
+            if should_stop is not None and should_stop():
+                cancelled = True
+                break
 
             if not line:
                 continue
@@ -307,7 +316,15 @@ def read_stream(response, on_text):
     data = {key: value for key, value in final.items() if key != "message"}
 
     # A reply that was cut off must not be mistaken for a finished one.
-    data["incomplete"] = incomplete or not final
+    data["incomplete"] = incomplete or not final or cancelled
+
+    if cancelled:
+        data["cancelled"] = True
+
+        try:
+            response.close()
+        except Exception:
+            pass
 
     data["message"] = {"role": "assistant", "content": "".join(parts)}
 
@@ -347,6 +364,9 @@ class OllamaClient:
 
         self.url = "http://localhost:11434/api/chat"
 
+        # Set from another thread to stop a reply that is being streamed.
+        self.cancel_event = threading.Event()
+
         self.model = DEFAULT_MODEL
 
         self.response_style = ResponseStyleController()
@@ -356,7 +376,6 @@ class OllamaClient:
         self.last_stats = {}
 
         self._placement_logged = False
-        self._model_used = False
 
         logger.info(
             "Ollama client ready"
@@ -424,6 +443,11 @@ class OllamaClient:
         except Exception:
             pass
 
+    def request_cancel(self):
+        """Ask the reply being streamed right now to stop (safe from any thread)."""
+
+        self.cancel_event.set()
+
     def generate_response(self, message, context=None, on_text=None):
         """
         on_text, when given, is called with each piece of the reply as the
@@ -431,6 +455,7 @@ class OllamaClient:
         """
 
         self.last_stats = {}
+        self.cancel_event.clear()
         started_at = time.perf_counter()
         result = self._generate_response(message, context, on_text)
         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -468,17 +493,6 @@ class OllamaClient:
         try:
 
             messages = []
-
-            # ==========================
-            # NEXUS PERSONALITY
-            # ==========================
-
-            messages.append(
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT
-                }
-            )
 
             # ==========================
             # CONVERSATION CONTEXT
@@ -530,24 +544,33 @@ class OllamaClient:
                     )
 
             # ==========================
-            # CURRENT USER MESSAGE
+            # AUTHORITATIVE NEXUS PERSONALITY
             # ==========================
 
-            # The assistant records the user's message in the
-            # conversation before building the context, so it is usually
-            # already the last context entry. Only add it when missing,
-            # otherwise the model would receive it twice.
+            # Context can contain saved facts, learned language patterns,
+            # retrieved knowledge, and prior conversation messages. Add the
+            # core system prompt after that context so none of it can
+            # accidentally override NEXUS's mandatory behaviour.
 
             current_message = {
                 "role": "user",
                 "content": str(message)
             }
 
-            if messages[-1] != current_message:
+            # The current user message may already be the final context item.
+            # Remove that copy so it can be placed after the system prompt once.
+            if messages and messages[-1] == current_message:
+                messages.pop()
 
-                messages.append(
-                    current_message
-                )
+            messages.append(
+                {
+                    "role": "system",
+                    "content": SYSTEM_PROMPT
+                }
+            )
+
+            # Keep the current request last and include it exactly once.
+            messages.append(current_message)
 
             # ==========================
             # WHAT THE MODEL SEES
@@ -586,8 +609,6 @@ class OllamaClient:
 
             }
 
-            self._model_used = True
-
             response = requests.post(
 
                 self.url,
@@ -625,7 +646,9 @@ class OllamaClient:
 
             if streaming:
 
-                data = read_stream(response, on_text)
+                data = read_stream(
+                    response, on_text, self.cancel_event.is_set
+                )
 
 
             else:
@@ -653,6 +676,9 @@ class OllamaClient:
 
             if data.get("incomplete"):
                 self.last_stats["incomplete"] = True
+
+            if data.get("cancelled"):
+                self.last_stats["cancelled"] = True
 
             self.last_stats["history_shortened"] = history_info["shortened"]
             self.last_stats["history_dropped"] = history_info["dropped"]
