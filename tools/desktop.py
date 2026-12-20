@@ -22,6 +22,42 @@ from tools.response import ToolResponse
 logger = logging.getLogger(__name__)
 
 
+# Load pywin32 and pywinauto dependencies from the dedicated D: drive.
+_PYTHON_PACKAGES = r"D:\\NEXUS_MODELS\\hand_control\\packages"
+_PYWIN32_DLLS = os.path.join(_PYTHON_PACKAGES, "pywin32_system32")
+_PYWIN32_DLL_HANDLE = None
+
+
+def _configure_pywinauto_paths():
+    """Make the external D: pywinauto installation available to NEXUS."""
+    global _PYWIN32_DLL_HANDLE
+
+    if sys.platform != "win32":
+        return
+
+    paths = [
+        _PYTHON_PACKAGES,
+        os.path.join(_PYTHON_PACKAGES, "win32"),
+        os.path.join(_PYTHON_PACKAGES, "win32", "lib"),
+        os.path.join(_PYTHON_PACKAGES, "pythonwin"),
+    ]
+    sys.path[:0] = [
+        path for path in paths
+        if os.path.isdir(path) and path not in sys.path
+    ]
+
+    # Keep the DLL directory handle alive for the process lifetime.
+    if (
+        _PYWIN32_DLL_HANDLE is None
+        and os.path.isdir(_PYWIN32_DLLS)
+        and hasattr(os, "add_dll_directory")
+    ):
+        _PYWIN32_DLL_HANDLE = os.add_dll_directory(_PYWIN32_DLLS)
+
+
+_configure_pywinauto_paths()
+
+
 class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     name = "desktop"
     description = "Inspects the active window and performs safe desktop interactions."
