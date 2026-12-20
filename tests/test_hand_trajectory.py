@@ -72,8 +72,8 @@ class GestureLibraryTests(unittest.TestCase):
         self.library.add("Down", "E-S", "scroll_down")
         self.assertEqual(self.library.match("E-S")["name"], "Down")
         self.assertIsNone(self.library.match("N"))
-        self.library.add("Up", "E-N", "scroll_up")
-        self.assertIsNone(self.library.match("E-S"))
+        self.library.add("Up", "E-W", "scroll_up")
+        self.assertIsNone(self.library.match("E-N"))
 
     def test_persists_profiles_across_instances(self):
         self.library.add("Right", "E", "scroll_down")
