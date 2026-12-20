@@ -40,7 +40,7 @@ class HandControlWorker:
 
     CONNECTIONS = (
         (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
-        (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (9, 13),
+        (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (12, 13),
         (13, 14), (14, 15), (15, 16), (13, 17), (17, 18),
         (18, 19), (19, 20), (0, 17),
     )
@@ -185,16 +185,12 @@ class HandControlWorker:
             ex_style = get_long(hwnd, -20)
             ex_style |= 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080
             set_long(hwnd, -20, ex_style)
-            user32.SetLayeredWindowAttributes(
-                hwnd, 0, 220, 0x00000002
-            )
+            user32.SetLayeredWindowAttributes(hwnd, 0, 220, 0x00000002)
             user32.SetWindowPos(
                 hwnd, -1, 0, 0, 0, 0,
                 0x0001 | 0x0002 | 0x0010 | 0x0040,
             )
         except Exception:
-            # Preview remains usable if the platform does not support
-            # non-activating click-through window styles.
             pass
 
     def _run(self) -> None:
@@ -223,7 +219,7 @@ class HandControlWorker:
                     if (
                         detection.handedness in {"Right", "Left"}
                         and detection.gesture in {
-                            Gesture.TWO_FINGER_CURSOR, Gesture.PINCH
+                            Gesture.TWO_FINGER_CURSOR, Gesture.PINCH, Gesture.POINT
                         }
                     ):
                         tip = hand.points[8]
