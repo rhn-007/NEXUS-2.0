@@ -1578,5 +1578,68 @@ class DesktopCommandTests(unittest.TestCase):
 
 
 
+    def test_hand_click_targets_desktop_or_other_app_without_active_window_guard(self):
+        for label, control_type in (
+            ("NEXUS Phase 2 Test.txt", "ListItem"),
+            ("Google Chrome", "Button"),
+        ):
+            with self.subTest(control_type=control_type):
+                control = MagicMock()
+                control.window_text.return_value = label
+                control.element_info.control_type = control_type
+                control.is_visible.return_value = True
+                control.is_enabled.return_value = True
+                parent = MagicMock()
+                parent.window_text.return_value = "Desktop" if control_type == "ListItem" else "Taskbar"
+                control.top_level_parent.return_value = parent
+
+                desktop = MagicMock()
+                desktop.from_point.return_value = control
+                mouse = types.ModuleType("pywinauto.mouse")
+                mouse.click = MagicMock()
+                pywinauto = types.ModuleType("pywinauto")
+                pywinauto.__path__ = []
+
+                with patch.dict(sys.modules, {
+                    "pywinauto": pywinauto,
+                    "pywinauto.mouse": mouse,
+                }), patch.object(self.tool, "_desktop", return_value=desktop), \
+                     patch.object(self.tool, "_normalized_screen_point", return_value=(50, 50)), \
+                     patch.object(self.tool, "_active_window", side_effect=AssertionError("must not require active window")), \
+                     patch.object(self.tool, "_focus_target_window", side_effect=AssertionError("must not refocus old window")), \
+                     patch("tools.desktop.sys.platform", "win32"):
+                    result = self.tool.click_pointer_normalized(0.5, 0.5)
+
+                self.assertTrue(result.success, result.message)
+                self.assertTrue(result.data["interaction_dispatched"])
+                self.assertEqual(result.data["window_title"], parent.window_text.return_value)
+                mouse.click.assert_called_once_with(button="left", coords=(50, 50))
+
+    def test_hand_click_still_blocks_sensitive_controls_across_desktop(self):
+        control = MagicMock()
+        control.window_text.return_value = "Send message"
+        control.element_info.control_type = "Button"
+        control.is_visible.return_value = True
+        control.is_enabled.return_value = True
+        desktop = MagicMock()
+        desktop.from_point.return_value = control
+        mouse = types.ModuleType("pywinauto.mouse")
+        mouse.click = MagicMock()
+        pywinauto = types.ModuleType("pywinauto")
+        pywinauto.__path__ = []
+
+        with patch.dict(sys.modules, {
+            "pywinauto": pywinauto,
+            "pywinauto.mouse": mouse,
+        }), patch.object(self.tool, "_desktop", return_value=desktop), \
+             patch.object(self.tool, "_normalized_screen_point", return_value=(50, 50)), \
+             patch("tools.desktop.sys.platform", "win32"):
+            result = self.tool.click_pointer_normalized(0.5, 0.5)
+
+        self.assertFalse(result.success)
+        self.assertIn("sensitive action", result.message.lower())
+        mouse.click.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
