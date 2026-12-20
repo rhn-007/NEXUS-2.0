@@ -75,7 +75,8 @@ class HandControlControllerTests(unittest.TestCase):
         self.controller.update(
             snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.2, 0.4))
         )
-        self.assertEqual(self.controller._latest_move, (0.2, 0.4))
+        self.assertAlmostEqual(self.controller._latest_move[0], 0.125)
+        self.assertAlmostEqual(self.controller._latest_move[1], 0.375)
 
         self.controller.update(
             snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.8, 0.8))
@@ -105,6 +106,7 @@ class HandControlControllerTests(unittest.TestCase):
             left=0.1, right=0.9, top=0.1, bottom=0.9
         )
         controller = HandControlController(desktop=self.desktop, cursor_mapper=mapper)
+        controller.start()
         controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.5, 0.5)))
         controller.update(snapshot(Gesture.PINCH, pointer=(0.5, 0.5)))
         self.assertTrue(self.wait_for_action("click"))
