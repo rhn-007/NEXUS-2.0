@@ -17,6 +17,7 @@ from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
 from .protocol import HandWorkerSnapshot
 from .trajectory import TrajectoryEncoder
+from .motion_recognizer import SwipeRecognizer
 
 
 def _open_camera():
@@ -61,6 +62,7 @@ class HandControlWorker:
         self._recognizer = recognizer or GestureRecognizer()
         self._stabilizer = stabilizer or GestureStabilizer(required_frames=2)
         self._activation = activation or GestureActivation()
+        self._swipe_recognizer = SwipeRecognizer()
         self.debug_preview = bool(debug_preview)
         self._preview_encoder = TrajectoryEncoder()
         self._preview_path = []
@@ -95,6 +97,7 @@ class HandControlWorker:
         self._stop_event.clear()
         self._activation.reset()
         self._stabilizer.reset()
+        self._swipe_recognizer.reset()
         with self._lock:
             self._snapshot = HandWorkerSnapshot(
                 detections=(),
@@ -128,7 +131,7 @@ class HandControlWorker:
         with self._lock:
             self._snapshot = snapshot
 
-    def _draw_debug_preview(self, frame, raw_pairs, stable, status, fps):
+    def _draw_debug_preview(self, frame, raw_pairs, stable, status, fps, motion_events=()):
         import cv2
 
         height, width = frame.shape[:2]
@@ -181,6 +184,7 @@ class HandControlWorker:
         lines = [
             f"FPS: {fps:.1f}    Hands: {len(raw_pairs)}",
             status.prompt,
+            "SWIPE: " + (", ".join(motion_events).upper() if motion_events else "none"),
             "LIVE DEBUG: REAL MOUSE ACTIONS ENABLED",
             "Q / ESC: stop live debug",
         ]
@@ -244,6 +248,14 @@ class HandControlWorker:
                     [detection for _, detection in raw_pairs]
                 )
                 status = self._activation.update(stable)
+                frame_now = time.perf_counter()
+                self._swipe_recognizer.reset_missing_hands(
+                    hand.handedness for hand, _ in raw_pairs
+                )
+                motion_events = tuple(
+                    event.value for hand, _ in raw_pairs
+                    if (event := self._swipe_recognizer.update(hand, now=frame_now))
+                )
                 pointer_candidates = {}
                 for (hand, _), detection in zip(raw_pairs, stable):
                     if (
@@ -283,11 +295,12 @@ class HandControlWorker:
                     running=True,
                     pointer_position=pointer_position,
                     pointer_handedness=pointer_handedness,
+                    motion_events=motion_events,
                 ))
 
                 if self.debug_preview:
                     key = self._draw_debug_preview(
-                        frame, raw_pairs, stable, status, fps
+                        frame, raw_pairs, stable, status, fps, motion_events
                     )
                     if key in (ord("q"), 27):
                         self._stop_event.set()
@@ -298,6 +311,7 @@ class HandControlWorker:
         finally:
             self._activation.reset()
             self._stabilizer.reset()
+            self._swipe_recognizer.reset()
             if tracker is not None:
                 try:
                     tracker.close()
