@@ -69,11 +69,15 @@ class GestureLibraryTests(unittest.TestCase):
             self.library.add("Two", "E-S", "scroll_up")
 
     def test_matches_known_sequence_and_rejects_ambiguous_or_unknown(self):
-        self.library.add("Down", "E-S", "scroll_down")
-        self.assertEqual(self.library.match("E-S")["name"], "Down")
+        down = "E-S-E-S-E-S-E-S"
+        up = "E-S-E-S-E-S-E-W"
+        self.library.add("Down", down, "scroll_down")
+        self.assertEqual(self.library.match(down)["name"], "Down")
         self.assertIsNone(self.library.match("N"))
-        self.library.add("Up", "E-W", "scroll_up")
-        self.assertIsNone(self.library.match("E-N"))
+        self.library.add("Up", up, "scroll_up")
+        # Both saved paths are equally close to this near-match, so NEXUS
+        # must refuse to guess which action the user intended.
+        self.assertIsNone(self.library.match("E-S-E-S-E-S-E-N"))
 
     def test_persists_profiles_across_instances(self):
         self.library.add("Right", "E", "scroll_down")
