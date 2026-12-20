@@ -1526,25 +1526,20 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
             return ToolResponse.failure(f"I couldn't move the hand pointer: {error}")
 
     def click_pointer_normalized(self, x, y):
-        """Click only an accessible, enabled, non-sensitive control under the pointer."""
+        """Click a safe, accessible UIA target anywhere on the Windows desktop.
+
+        The target is resolved at the actual screen coordinate, not relative to
+        the previously active application. This allows hand clicks on other
+        applications, the taskbar, and desktop icons while retaining the
+        accessible-control allowlist and sensitive-action block.
+        """
         if sys.platform != "win32":
             return ToolResponse.failure("Hand pointer control is available only on Windows.")
         point = self._normalized_screen_point(x, y)
         if point is None:
             return ToolResponse.failure("The hand click position is invalid or outside the screen.")
 
-        window, error = self._active_window()
-        if error:
-            return ToolResponse.failure(error)
-        title = self._window_title(window) or "the active window"
-
         try:
-            rect = window.rectangle()
-            if not (rect.left <= point[0] <= rect.right and rect.top <= point[1] <= rect.bottom):
-                return ToolResponse.failure(
-                    "The pointer is outside the active application window; I did not click."
-                )
-
             control = self._desktop("uia").from_point(*point)
             if not control.is_visible() or not control.is_enabled():
                 return ToolResponse.failure(
@@ -1566,12 +1561,19 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                     "Gesture clicking is blocked; use NEXUS's confirmation-protected workflow."
                 )
 
-            focused, focus_error = self._focus_target_window(window, title)
-            if not focused:
-                return ToolResponse.failure(focus_error)
+            # Resolve the actual owning window for diagnostics only. Do not
+            # force focus to the old foreground window: the coordinate click
+            # naturally activates whichever permitted target is underneath it.
+            title = "the Windows desktop"
+            try:
+                parent = control.top_level_parent()
+                parent_title = self._window_title(parent)
+                if parent_title:
+                    title = parent_title
+            except Exception:
+                pass
 
             from pywinauto import mouse
-
             mouse.click(button="left", coords=point)
             return ToolResponse.success(
                 f"Clicked the accessible control '{label or control_type}' in {title}. "
@@ -1579,6 +1581,7 @@ class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
                 {
                     "window_title": title,
                     "control": label,
+                    "control_type": control_type,
                     "action": "left_click",
                     "position": point,
                     "verified": False,
