@@ -4,7 +4,7 @@ from hand_control.gesture_recognizer import Gesture, GestureRecognizer
 from hand_control.landmarks import HandLandmarks
 
 
-def make_hand(extended=(), pinch=False, joined=False):
+def make_hand(extended=(), pinch=False, joined=False, thumb_down=False):
     """Build a simple upright synthetic hand for deterministic unit tests."""
     extended = set(extended)
     points = [(0.5, 0.5, 0.0) for _ in range(21)]
@@ -13,7 +13,8 @@ def make_hand(extended=(), pinch=False, joined=False):
     # Thumb: landmark 2 -> 3 -> 4.
     points[2] = (0.37, 0.63, 0.0)
     if "thumb" in extended:
-        points[3], points[4] = (0.31, 0.55, 0.0), (0.25, 0.47, 0.0)
+        points[3] = (0.31, 0.55, 0.0)
+        points[4] = (0.25, 0.80 if thumb_down else 0.47, 0.0)
     else:
         points[3], points[4] = (0.34, 0.57, 0.0), (0.42, 0.58, 0.0)
 
@@ -38,8 +39,6 @@ def make_hand(extended=(), pinch=False, joined=False):
         if joined:
             points[12] = (points[8][0] + 0.02, points[8][1], points[8][2])
         else:
-            # Keep the synthetic PEACE pose clearly separated after the
-            # recognizer's more tolerant cursor-pose threshold is introduced.
             points[12] = (points[8][0] + 0.13, points[8][1], points[8][2])
 
     if pinch:
@@ -66,59 +65,47 @@ class GestureRecognizerTests(unittest.TestCase):
         self.assertEqual(self.recognizer.recognize(make_hand()).gesture, Gesture.FIST)
 
     def test_recognizes_point(self):
-        self.assertEqual(
-            self.recognizer.recognize(make_hand(("index",))).gesture,
-            Gesture.POINT,
-        )
+        self.assertEqual(self.recognizer.recognize(make_hand(("index",))).gesture, Gesture.POINT)
 
     def test_recognizes_peace_when_two_fingers_are_separated(self):
-        self.assertEqual(
-            self.recognizer.recognize(make_hand(("index", "middle"))).gesture,
-            Gesture.PEACE,
-        )
+        self.assertEqual(self.recognizer.recognize(make_hand(("index", "middle"))).gesture, Gesture.PEACE)
 
     def test_recognizes_two_finger_cursor_when_fingers_are_together(self):
-        self.assertEqual(
-            self.recognizer.recognize(make_hand(("index", "middle"), joined=True)).gesture,
-            Gesture.TWO_FINGER_CURSOR,
-        )
+        self.assertEqual(self.recognizer.recognize(make_hand(("index", "middle"), joined=True)).gesture, Gesture.TWO_FINGER_CURSOR)
 
     def test_recognizes_pinch(self):
-        self.assertEqual(
-            self.recognizer.recognize(make_hand(pinch=True)).gesture,
-            Gesture.PINCH,
-        )
+        self.assertEqual(self.recognizer.recognize(make_hand(pinch=True)).gesture, Gesture.PINCH)
+
+    def test_recognizes_thumbs_up(self):
+        self.assertEqual(self.recognizer.recognize(make_hand(("thumb",))).gesture, Gesture.THUMBS_UP)
+
+    def test_recognizes_thumbs_down(self):
+        self.assertEqual(self.recognizer.recognize(make_hand(("thumb",), thumb_down=True)).gesture, Gesture.THUMBS_DOWN)
+
+    def test_recognizes_three_fingers(self):
+        hand = make_hand(("index", "middle", "ring"))
+        self.assertEqual(self.recognizer.recognize(hand).gesture, Gesture.THREE_FINGERS)
+
+    def test_recognizes_four_fingers(self):
+        hand = make_hand(("index", "middle", "ring", "pinky"))
+        self.assertEqual(self.recognizer.recognize(hand).gesture, Gesture.FOUR_FINGERS)
 
     def test_pinch_uses_separate_close_and_release_thresholds(self):
-        recognizer = GestureRecognizer(
-            pinch_ratio_threshold=0.28,
-            pinch_release_ratio_threshold=0.42,
-        )
+        recognizer = GestureRecognizer(pinch_ratio_threshold=0.28, pinch_release_ratio_threshold=0.42)
         self.assertEqual(recognizer.recognize(make_hand(pinch=True)).gesture, Gesture.PINCH)
-
         hand = make_hand(pinch=True)
         points = list(hand.points)
         thumb = points[4]
         points[4] = type(thumb)(0.47, 0.14, thumb.z)
         middle_distance_hand = HandLandmarks(tuple(points), "Right", 0.95)
-        self.assertEqual(
-            recognizer.recognize(middle_distance_hand).gesture, Gesture.PINCH
-        )
-
-        fresh_recognizer = GestureRecognizer(
-            pinch_ratio_threshold=0.28,
-            pinch_release_ratio_threshold=0.42,
-        )
-        self.assertNotEqual(
-            fresh_recognizer.recognize(middle_distance_hand).gesture,
-            Gesture.PINCH,
-        )
+        self.assertEqual(recognizer.recognize(middle_distance_hand).gesture, Gesture.PINCH)
+        fresh = GestureRecognizer(pinch_ratio_threshold=0.28, pinch_release_ratio_threshold=0.42)
+        self.assertNotEqual(fresh.recognize(middle_distance_hand).gesture, Gesture.PINCH)
 
     def test_pinch_hysteresis_resets_after_hand_disappears(self):
-        recognizer = GestureRecognizer()
-        recognizer.recognize(make_hand(pinch=True))
-        recognizer.reset_missing_hands([])
-        self.assertFalse(recognizer._pinch_active.get("Right", False))
+        self.recognizer.recognize(make_hand(pinch=True))
+        self.recognizer.reset_missing_hands([])
+        self.assertFalse(self.recognizer._pinch_active.get("Right", False))
 
     def test_preserves_handedness_and_confidence_bounds(self):
         result = self.recognizer.recognize(make_hand())
@@ -133,6 +120,8 @@ class GestureRecognizerTests(unittest.TestCase):
     def test_validates_thresholds(self):
         with self.assertRaises(ValueError):
             GestureRecognizer(pinch_ratio_threshold=0.0)
+        with self.assertRaises(ValueError):
+            GestureRecognizer(thumb_direction_deadzone=0.5)
 
 
 if __name__ == "__main__":
