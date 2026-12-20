@@ -24,6 +24,11 @@ class FakeDesktop:
         self.changed.set()
         return SimpleNamespace(success=True, message="clicked")
 
+    def perform_mouse_action(self, action, target=None, direction=None, amount=3):
+        self.actions.append(("scroll", direction, amount))
+        self.changed.set()
+        return SimpleNamespace(success=True, message="scrolled")
+
     def execute(self, query):
         self.actions.append(("execute", query))
         self.changed.set()
@@ -43,6 +48,18 @@ def snapshot(gesture, *, active=True, running=True, side="Right", pointer=(0.4, 
         pointer_position=pointer,
         pointer_handedness=pointer_side or side,
     )
+
+
+class FakeTrajectoryEncoder:
+    def encode(self, points):
+        return "E-S" if len(points) >= 2 else ""
+
+
+class FakeGestureLibrary:
+    def match(self, sequence):
+        if sequence == "E-S":
+            return {"name": "Scroll down", "sequence": sequence, "action_id": "scroll_down"}
+        return None
 
 
 class HandControlControllerTests(unittest.TestCase):
@@ -140,6 +157,20 @@ class HandControlControllerTests(unittest.TestCase):
         self.controller.update(snapshot(Gesture.POINT))
         time.sleep(0.03)
         self.assertEqual(self.desktop.actions, [])
+
+    def test_point_path_dispatches_only_a_matched_allowlisted_action(self):
+        controller = HandControlController(
+            desktop=self.desktop,
+            trajectory_encoder=FakeTrajectoryEncoder(),
+            gesture_library=FakeGestureLibrary(),
+        )
+        controller.start()
+        controller.update(snapshot(Gesture.POINT, pointer=(0.2, 0.2)))
+        controller.update(snapshot(Gesture.POINT, pointer=(0.8, 0.8)))
+        controller.update(snapshot(Gesture.TWO_FINGER_CURSOR, pointer=(0.5, 0.5)))
+        self.assertTrue(self.wait_for_action("scroll"))
+        self.assertIn(("scroll", "down", 3), self.desktop.actions)
+        controller.stop(timeout=1.0)
 
     def test_pinch_clicks_once_until_released(self):
         self.controller.update(snapshot(Gesture.POINT))
