@@ -48,3 +48,4 @@ profile.
 The current branch provides the recognition and profile-storage backend. A
 dedicated in-app add/edit/delete settings screen is not wired into this
 branch yet.
+\n\n## Gesture Settings UI\n\nUse the GESTURES workspace in the NEXUS desktop app to start the camera, activate with right-hand PEACE, record a right-hand POINT path, preview its encoded sequence, save a name/action, and manage profiles. For a focused test, run `venv\\Scripts\\python.exe -m desktop.gesture_settings` from the repository root.\n
