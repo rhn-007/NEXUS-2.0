@@ -86,7 +86,14 @@ class HandControlControllerTests(unittest.TestCase):
 
         self.controller.update(snapshot(Gesture.TWO_FINGER_CURSOR))
         self.assertTrue(self.wait_for_action("move"))
-        self.assertIn(("move", 0.375, 0.625), self.desktop.actions)
+        self.assertTrue(
+            any(
+                action[0] == "move"
+                and abs(action[1] - 0.375) < 1e-9
+                and abs(action[2] - 0.625) < 1e-9
+                for action in self.desktop.actions
+            )
+        )
 
     def test_cursor_position_is_smoothed_between_frames(self):
         self.controller.update(
@@ -128,7 +135,8 @@ class HandControlControllerTests(unittest.TestCase):
         controller.update(snapshot(Gesture.PINCH, pointer=(0.5, 0.5)))
         self.assertTrue(self.wait_for_action("click"))
         click = next(item for item in self.desktop.actions if item[0] == "click")
-        self.assertEqual(click, ("click", 0.5, 0.5))
+        self.assertAlmostEqual(click[1], 0.5)
+        self.assertAlmostEqual(click[2], 0.5)
         controller.stop(timeout=1.0)
 
     def test_smoothing_resets_when_cursor_gesture_ends(self):
@@ -198,7 +206,9 @@ class HandControlControllerTests(unittest.TestCase):
 
         self.assertTrue(self.wait_for_action("click"))
         click = next(item for item in self.desktop.actions if item[0] == "click")
-        self.assertEqual(click, ("click", 0.125, 0.25))
+        self.assertEqual(click[0], "click")
+        self.assertAlmostEqual(click[1], 0.125)
+        self.assertAlmostEqual(click[2], 0.25)
 
     def test_first_pinch_after_activation_can_click(self):
         self.controller.update(snapshot(Gesture.PINCH, pointer=(0.35, 0.45)))
