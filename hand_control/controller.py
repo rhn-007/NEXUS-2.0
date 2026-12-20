@@ -13,6 +13,8 @@ import time
 
 from .gesture_recognizer import Gesture
 from .cursor import CursorMapper
+from .trajectory import TrajectoryEncoder
+from .gesture_library import GestureLibrary
 from . import config
 
 
@@ -20,12 +22,14 @@ class HandControlController:
     """Translate stable gestures into a small, guarded desktop action allowlist.
 
     Controls:
-      * TWO_FINGER_CURSOR: move the pointer with the right index fingertip while index and middle fingers are held together.
+      * TWO_FINGER_CURSOR: move the pointer with the right index fingertip.
       * PINCH: one left-click per pinch, after a neutral/release pose.
+      * POINT: draw a custom movement gesture with the right index finger.
       * OPEN_PALM: toggle pause/resume.
       * THUMBS_UP: confirm an existing pending desktop click after a hold.
       * PEACE/FIST: reserved for the activation state machine.
 
+    Custom movement gestures can only dispatch fixed, allowlisted NEXUS actions.
     All desktop calls run on this controller's own dispatch thread.
     """
 
@@ -39,6 +43,8 @@ class HandControlController:
         maximum_smoothing_alpha: float = 0.92,
         cursor_deadzone: float = 0.002,
         cursor_mapper=None,
+        trajectory_encoder=None,
+        gesture_library=None,
         clock=time.monotonic,
     ):
         if confirm_hold_seconds < 0:
@@ -67,6 +73,13 @@ class HandControlController:
             top=config.CURSOR_CALIBRATION_TOP,
             bottom=config.CURSOR_CALIBRATION_BOTTOM,
         )
+        self.trajectory_encoder = trajectory_encoder or TrajectoryEncoder()
+        self.gesture_library = gesture_library or GestureLibrary(
+            config.GESTURE_LIBRARY_PATH
+        )
+        self._trajectory_points = []
+        self._recording_trajectory = False
+        self.last_gesture_match = None
         self._smoothed_position = None
         self._last_cursor_time = None
         self._clock = clock
@@ -138,7 +151,6 @@ class HandControlController:
             was_enabled = self._enabled
             self._enabled = True
         if not was_enabled:
-            # Activation itself establishes a fresh, intentional click session.
             self._pinch_armed = True
             self._last_handedness = next(
                 (
@@ -153,6 +165,19 @@ class HandControlController:
             for item in snapshot.detections
             if item.handedness in {"Right", "Left"}
         }
+
+        # A hand disappearing cancels an unfinished drawing. A stable pose
+        # transition ends it and attempts a match before other pose handling.
+        right_detection = by_side.get("Right")
+        if self._recording_trajectory:
+            if right_detection is None:
+                self._discard_trajectory()
+            elif (
+                right_detection.recognized
+                and right_detection.gesture is not Gesture.POINT
+            ):
+                self._finish_trajectory()
+
         action_hand = next(
             (
                 by_side[side]
@@ -171,8 +196,6 @@ class HandControlController:
             self._thumbs_armed = False
             self._thumbs_started = None
             if not snapshot.detections:
-                # A genuinely lost hand requires a fresh release pose before
-                # another click. UNKNOWN transition frames do not disarm it.
                 self._last_handedness = None
                 self._pinch_armed = False
                 self._last_cursor_position = None
@@ -211,6 +234,22 @@ class HandControlController:
 
         if self._paused:
             self._latest_move = None
+            self._last_gesture = gesture
+            self._last_handedness = action_hand.handedness
+            return
+
+        # POINT is a dedicated drawing mode; it does not move the desktop
+        # cursor or alter existing PEACE/PINCH/TWO_FINGER_CURSOR meanings.
+        if gesture is Gesture.POINT:
+            if (
+                action_hand.handedness == "Right"
+                and snapshot.pointer_position is not None
+                and snapshot.pointer_handedness == "Right"
+            ):
+                self._append_trajectory(snapshot.pointer_position)
+            self._latest_move = None
+            self._smoothed_position = None
+            self._last_cursor_time = None
             self._last_gesture = gesture
             self._last_handedness = action_hand.handedness
             return
@@ -264,8 +303,6 @@ class HandControlController:
                 else snapshot.pointer_handedness
             )
             if click_position is not None and click_handedness == action_hand.handedness:
-                # Use the cursor position from before the fingers close; the
-                # index tip shifts during a pinch and otherwise moves the target.
                 self._enqueue(("click", click_position))
             self._pinch_armed = False
 
@@ -279,6 +316,42 @@ class HandControlController:
 
         self._last_gesture = gesture
         self._last_handedness = action_hand.handedness
+
+    def _append_trajectory(self, position):
+        point = (float(position[0]), float(position[1]))
+        if not self._recording_trajectory:
+            self._recording_trajectory = True
+            self._trajectory_points = []
+            self.last_gesture_match = None
+        if len(self._trajectory_points) >= 160:
+            return
+        if (
+            not self._trajectory_points
+            or (
+                (point[0] - self._trajectory_points[-1][0]) ** 2
+                + (point[1] - self._trajectory_points[-1][1]) ** 2
+            ) ** 0.5 >= 0.006
+        ):
+            self._trajectory_points.append(point)
+
+    def _finish_trajectory(self):
+        points = self._trajectory_points
+        self._recording_trajectory = False
+        self._trajectory_points = []
+        try:
+            sequence = self.trajectory_encoder.encode(points)
+            match = self.gesture_library.match(sequence) if sequence else None
+        except Exception as error:
+            self.last_error = f"Gesture recognition failed: {error}"
+            self.last_gesture_match = None
+            return
+        self.last_gesture_match = match
+        if match and match.get("action_id") in {"scroll_up", "scroll_down"}:
+            self._enqueue(("custom_gesture", match["action_id"]))
+
+    def _discard_trajectory(self):
+        self._recording_trajectory = False
+        self._trajectory_points = []
 
     def _reset_gesture_state(self, *, disable: bool):
         with self._lock:
@@ -295,6 +368,8 @@ class HandControlController:
         self._last_cursor_handedness = None
         self._thumbs_armed = False
         self._thumbs_started = None
+        self._discard_trajectory()
+        self.last_gesture_match = None
         while True:
             try:
                 self._queue.get_nowait()
@@ -348,6 +423,17 @@ class HandControlController:
                 result = self.desktop.click_pointer_normalized(*payload)
             elif action == "confirm":
                 result = self.desktop.execute("confirm")
+            elif action == "custom_gesture":
+                if payload == "scroll_up":
+                    result = self.desktop.perform_mouse_action(
+                        "scroll", direction="up", amount=3
+                    )
+                elif payload == "scroll_down":
+                    result = self.desktop.perform_mouse_action(
+                        "scroll", direction="down", amount=3
+                    )
+                else:
+                    return
             else:
                 return
 
