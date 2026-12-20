@@ -1,15 +1,15 @@
 import unittest
 
-from hand_control.landmarks import HandLandmarks, Landmark
+from hand_control.landmarks import HandLandmarks, Point3D
 from hand_control.motion_recognizer import SwipeDirection, SwipeRecognizer
 
 
 def make_hand(x, y, side="Right"):
-    points = [Landmark(x, y, 0.0) for _ in range(21)]
+    points = [Point3D(x, y, 0.0) for _ in range(21)]
     # Palm-center landmarks are used by the recognizer.
     for index, ox, oy in ((0, 0, 0), (5, -0.02, -0.01), (9, 0, -0.02),
                           (13, 0.02, -0.01), (17, 0.04, 0)):
-        points[index] = Landmark(x + ox, y + oy, 0.0)
+        points[index] = Point3D(x + ox, y + oy, 0.0)
     return HandLandmarks(points=tuple(points), handedness=side, handedness_score=1.0)
 
 
