@@ -130,3 +130,78 @@ class ConversationManager:
 
     def close(self):
         self.connection.close()
+
+    # ------------------------------------------------------------------
+    # Several conversations (nothing is ever deleted)
+    # ------------------------------------------------------------------
+
+    def new_conversation(self):
+        """Start an empty conversation. Earlier ones stay in the database."""
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        self.conversation_id = f"chat-{stamp}"
+        self.history = []
+        return self.conversation_id
+
+    def switch_conversation(self, conversation_id):
+        """Make an existing conversation the current one."""
+
+        self.conversation_id = str(conversation_id)
+        self._restore_recent_history()
+        return self.conversation_id
+
+    def list_conversations(self, limit=50):
+        """Newest first: id, first user line, message count, last activity."""
+
+        rows = self.connection.execute("""
+            SELECT conversation_id,
+                   COUNT(*) AS messages,
+                   MAX(created_at) AS last_at,
+                   MIN(id) AS first_id
+            FROM conversation_messages
+            GROUP BY conversation_id
+            ORDER BY MAX(id) DESC LIMIT ?
+        """, (max(1, int(limit)),)).fetchall()
+
+        found = []
+
+        for row in rows:
+            first = self.connection.execute("""
+                SELECT content FROM conversation_messages
+                WHERE conversation_id=? AND role='user'
+                ORDER BY id ASC LIMIT 1
+            """, (row["conversation_id"],)).fetchone()
+
+            found.append({
+                "id": row["conversation_id"],
+                "title": (first["content"] if first else "(no question)")[:80],
+                "messages": row["messages"],
+                "last_at": row["last_at"],
+            })
+
+        return found
+
+    def get_transcript(self, conversation_id=None, limit=200):
+        """Stored messages of a conversation, oldest first."""
+
+        rows = self.connection.execute("""
+            SELECT role, content, created_at FROM conversation_messages
+            WHERE conversation_id=?
+            ORDER BY id DESC LIMIT ?
+        """, (conversation_id or self.conversation_id,
+              max(1, int(limit)))).fetchall()
+
+        return [dict(row) for row in reversed(rows)]
+
+    def drop_last_exchange_from_context(self):
+        """
+        For Regenerate: take the last question and answer out of what the
+        model will be shown, so the question is not asked twice. The stored
+        transcript is not changed.
+        """
+
+        while self.history and self.history[-1]["role"] == "assistant":
+            self.history.pop()
+
+        if self.history and self.history[-1]["role"] == "user":
+            self.history.pop()
