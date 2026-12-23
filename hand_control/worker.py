@@ -18,6 +18,7 @@ from .tracker import HandTracker
 from .protocol import HandWorkerSnapshot
 from .trajectory import TrajectoryEncoder
 from .motion_recognizer import SwipeRecognizer
+from .two_hand_recognizer import TwoHandRecognizer
 
 
 def _open_camera():
@@ -63,6 +64,7 @@ class HandControlWorker:
         self._stabilizer = stabilizer or GestureStabilizer(required_frames=2)
         self._activation = activation or GestureActivation()
         self._swipe_recognizer = SwipeRecognizer()
+        self._two_hand_recognizer = TwoHandRecognizer()
         self.debug_preview = bool(debug_preview)
         self._preview_encoder = TrajectoryEncoder()
         self._preview_path = []
@@ -98,6 +100,7 @@ class HandControlWorker:
         self._activation.reset()
         self._stabilizer.reset()
         self._swipe_recognizer.reset()
+        self._two_hand_recognizer.reset()
         with self._lock:
             self._snapshot = HandWorkerSnapshot(
                 detections=(),
@@ -256,6 +259,9 @@ class HandControlWorker:
                     event.value for hand, _ in raw_pairs
                     if (event := self._swipe_recognizer.update(hand, now=frame_now))
                 )
+                two_hand_events = self._two_hand_recognizer.update(
+                    [hand for hand, _ in raw_pairs], stable, now=frame_now
+                )
                 pointer_candidates = {}
                 for (hand, _), detection in zip(raw_pairs, stable):
                     if (
@@ -296,6 +302,7 @@ class HandControlWorker:
                     pointer_position=pointer_position,
                     pointer_handedness=pointer_handedness,
                     motion_events=motion_events,
+                    two_hand_events=two_hand_events,
                 ))
 
                 if self.debug_preview:
