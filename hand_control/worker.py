@@ -319,6 +319,7 @@ class HandControlWorker:
             self._activation.reset()
             self._stabilizer.reset()
             self._swipe_recognizer.reset()
+            self._two_hand_recognizer.reset()
             if tracker is not None:
                 try:
                     tracker.close()
