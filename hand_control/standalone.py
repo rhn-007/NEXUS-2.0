@@ -1,61 +1,52 @@
-"""Standalone console launcher for Windows hand-controlled desktop input.
+"""Standalone NEXUS spatial-control launcher.
 
-This runs independently of the NEXUS assistant and UI. Camera inference stays
-in the dedicated MediaPipe environment; this process owns guarded desktop input.
+Runs camera inference in the dedicated MediaPipe environment and maps hand
+poses to virtual-panel state only. It deliberately sends no mouse or keyboard
+input to Windows.
 """
-
 from __future__ import annotations
 
 import argparse
 import os
 import sys
 import time
-from types import SimpleNamespace
 
-from .controller import HandControlController
 from .service import HandControlService
+from .spatial import SpatialInteractionEngine
 
 
-class _StandaloneDesktop:
-    """Expose only pointer and scrolling operations to the hand controller."""
+class _SpatialOnlyController:
+    """Controller adapter: spatial updates only, no desktop-input methods."""
 
     def __init__(self):
-        # Reuse the existing Windows UIA safety checks without starting the
-        # NEXUS assistant, its UI, or its application lifecycle.
-        from tools.desktop import DesktopControlTool
-        self._desktop = DesktopControlTool()
+        self.engine = SpatialInteractionEngine()
+        self.last_state = self.engine.state()
 
-    def move_pointer_normalized(self, x, y):
-        return self._desktop.move_pointer_normalized(x, y)
+    def start(self):
+        self.engine = SpatialInteractionEngine()
+        self.last_state = self.engine.state()
 
-    def click_pointer_normalized(self, x, y):
-        return self._desktop.click_pointer_normalized(x, y)
+    def update(self, snapshot):
+        self.last_state = self.engine.update(snapshot)
+        event = self.last_state.get("last_event")
+        if event:
+            action, side, panel_id = event
+            print(f"SPATIAL: {side} hand {action} {panel_id}")
 
-    def perform_mouse_action(self, action, target=None, direction=None, amount=3):
-        return self._desktop.perform_mouse_action(
-            action, target=target, direction=direction, amount=amount
-        )
-
-    def execute(self, query):
-        # THUMBS_UP confirms NEXUS-owned pending actions. A standalone session
-        # has no such queue, so never route that gesture into the assistant.
-        return SimpleNamespace(
-            success=False,
-            message="There is no pending confirmation in standalone desktop-control mode.",
-        )
+    def stop(self, timeout=2.0):
+        self.engine.release_all()
+        self.last_state = self.engine.state()
+        return True
 
 
 def _read_quit_key() -> bool:
-    """Return True when Q is pressed, without blocking the status loop."""
     if os.name == "nt":
         import msvcrt
         pressed = False
         while msvcrt.kbhit():
-            key = msvcrt.getwch()
-            if key.casefold() == "q":
+            if msvcrt.getwch().casefold() == "q":
                 pressed = True
         return pressed
-
     import select
     readable, _, _ = select.select([sys.stdin], [], [], 0)
     return bool(readable and sys.stdin.read(1).casefold() == "q")
@@ -63,7 +54,7 @@ def _read_quit_key() -> bool:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Control the Windows desktop with hand gestures."
+        description="Manipulate virtual NEXUS panels with hand gestures."
     )
     parser.add_argument(
         "--preview", action="store_true",
@@ -72,26 +63,27 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if os.name != "nt":
-        print("Standalone hand desktop control is supported on Windows only.")
+        print("Standalone NEXUS spatial control is supported on Windows only.")
         return 2
 
+    spatial_controller = _SpatialOnlyController()
     try:
-        controller = HandControlController(desktop=_StandaloneDesktop())
         service = HandControlService(
-            controller=controller,
+            controller=spatial_controller,
             debug_preview=args.preview,
         )
     except Exception as error:
-        print(f"Could not initialise desktop control: {type(error).__name__}: {error}")
+        print(f"Could not initialise spatial control: {type(error).__name__}: {error}")
         return 1
 
-    print("HAND-CONTROLLED DESKTOP")
-    print("-----------------------")
-    print("Starting camera and hand tracking...")
-    print("Control is DISABLED until you deliberately hold a RIGHT-HAND PEACE sign for 2 seconds.")
+    print("NEXUS SPATIAL CONTROL")
+    print("---------------------")
+    print("This mode manipulates virtual panels only; Windows mouse/keyboard input is disabled.")
+    print("Hold RIGHT-HAND PEACE for 2 seconds to activate tracking.")
+    print("Pinch near a panel to grab it; move your hand to move it; release to leave it there.")
+    print("Both hands can manipulate separate panels.")
     print("Press Q in this console or Ctrl+C to quit.")
     print()
-
     last_prompt = None
     exit_code = 0
     try:
@@ -109,27 +101,30 @@ def main(argv=None) -> int:
             if _read_quit_key():
                 break
             time.sleep(0.05)
-
         final_snapshot = service.snapshot
         if final_snapshot.error:
             print(f"Hand tracking error: {final_snapshot.error}")
             exit_code = 1
         elif not final_snapshot.running and service.last_error:
-            print(f"Hand-control service error: {service.last_error}")
+            print(f"Spatial-control service error: {service.last_error}")
             exit_code = 1
+        print("Final virtual-panel positions:")
+        for panel in spatial_controller.last_state["panels"]:
+            print(
+                f"  {panel['id']}: x={panel['x']:.3f}, y={panel['y']:.3f}"
+            )
     except KeyboardInterrupt:
-        print("\nStopping hand control...")
+        print("\nStopping spatial control...")
     except Exception as error:
-        print(f"Hand-control startup/runtime error: {type(error).__name__}: {error}")
+        print(f"Spatial-control startup/runtime error: {type(error).__name__}: {error}")
         exit_code = 1
     finally:
         stopped = service.stop(timeout=5.0)
         if stopped:
-            print("Hand control stopped. Camera and desktop-action threads released.")
+            print("Spatial control stopped. Camera and worker resources released.")
         else:
-            print("WARNING: Hand control did not stop cleanly.")
+            print("WARNING: Spatial control did not stop cleanly.")
             exit_code = 1
-
     return exit_code
 
 
