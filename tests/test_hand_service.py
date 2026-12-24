@@ -135,6 +135,22 @@ class HandControlServiceTests(unittest.TestCase):
         self.assertTrue(controller.started)
         self.assertTrue(controller.stopped)
 
+
+    def test_worker_exit_before_first_snapshot_is_reported(self):
+        process = FakeProcess([])
+        controller = FakeController()
+        service = HandControlService(
+            controller=controller,
+            process_factory=lambda command, **kwargs: process,
+        )
+        service.start()
+        deadline = time.monotonic() + 1.0
+        while service.is_running and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertFalse(service.snapshot.running)
+        self.assertIn("before publishing a status", service.snapshot.error)
+        self.assertTrue(service.stop(timeout=1.0))
+
     def test_protocol_round_trip_preserves_activation_and_position(self):
         original = HandWorkerSnapshot(
             detections=(),
