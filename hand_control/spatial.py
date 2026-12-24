@@ -23,11 +23,21 @@ class SpatialPanel:
 class SpatialInteractionEngine:
     """Pinch-to-grab virtual panels using normalized camera-relative space."""
 
-    def __init__(self, panels=None, *, grab_radius=0.28, smoothing=0.85, mirror_x=True):
+    def __init__(
+        self, panels=None, *, grab_radius=0.28, smoothing=0.85, mirror_x=True,
+        grab_confirm_frames=2, release_confirm_frames=2, tracking_loss_frames=3,
+    ):
         if not 0.05 <= grab_radius <= 0.5:
             raise ValueError("grab_radius must be between 0.05 and 0.5.")
         if not 0.0 < smoothing <= 1.0:
             raise ValueError("smoothing must be greater than 0 and at most 1.")
+        for name, value in (
+            ("grab_confirm_frames", grab_confirm_frames),
+            ("release_confirm_frames", release_confirm_frames),
+            ("tracking_loss_frames", tracking_loss_frames),
+        ):
+            if not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer.")
         source = list(panels) if panels is not None else [
             SpatialPanel("panel-1", 0.32, 0.46),
             SpatialPanel("panel-2", 0.68, 0.46),
@@ -38,9 +48,16 @@ class SpatialInteractionEngine:
         self.grab_radius = float(grab_radius)
         self.smoothing = float(smoothing)
         self.mirror_x = bool(mirror_x)
+        self.grab_confirm_frames = grab_confirm_frames
+        self.release_confirm_frames = release_confirm_frames
+        self.tracking_loss_frames = tracking_loss_frames
         self._held_by = {}
         self._hand_positions = {}
         self._active = False
+        self._grab_counts = {}
+        self._release_counts = {}
+        self._missing_counts = {}
+        self._last_positions = {}
         self.last_event = None
 
     @property
@@ -65,17 +82,16 @@ class SpatialInteractionEngine:
             ):
                 continue
             # Camera image coordinates run opposite to the user's mirrored
-            # workspace view. Keep this transform local to spatial interaction;
-            # camera frames and MediaPipe handedness remain untouched.
+            # workspace view. Keep this transform local to spatial interaction.
             if self.mirror_x:
                 x = 1.0 - x
             hands[side] = (x, y, z)
-        self._hand_positions = {
-            side: (x, y, z) for side, (x, y, z) in hands.items()
-        }
+
+        self._hand_positions = dict(hands)
         self._active = bool(snapshot.activation.active)
         if not self._active:
             self._release_held()
+            self._grab_counts.clear()
             return self.state()
 
         gestures = {
@@ -84,46 +100,92 @@ class SpatialInteractionEngine:
             if item.handedness in {"Left", "Right"}
         }
 
+        # Keep an existing grab through brief detection dropouts. A real
+        # release still happens promptly once the non-pinch state persists.
         for side in tuple(self._held_by):
-            if side not in hands or gestures.get(side) != "pinch":
-                panel_id = self._held_by.pop(side)
-                self.last_event = ("released", side, panel_id)
+            if side not in hands:
+                self._missing_counts[side] = self._missing_counts.get(side, 0) + 1
+                if self._missing_counts[side] > self.tracking_loss_frames:
+                    self._release_side(side)
+                continue
+
+            self._missing_counts[side] = 0
+            if gestures.get(side) == "pinch":
+                self._release_counts[side] = 0
+            else:
+                count = self._release_counts.get(side, 0) + 1
+                self._release_counts[side] = count
+                if count >= self.release_confirm_frames:
+                    self._release_side(side)
 
         occupied = set(self._held_by.values())
         for side in ("Left", "Right"):
-            if side not in hands or gestures.get(side) != "pinch":
+            if side not in hands:
+                self._grab_counts[side] = 0
+                continue
+            if side in self._held_by:
+                continue
+            if gestures.get(side) != "pinch":
+                self._grab_counts[side] = 0
+                continue
+
+            count = self._grab_counts.get(side, 0) + 1
+            self._grab_counts[side] = count
+            if count < self.grab_confirm_frames:
+                continue
+
+            x, y, _ = hands[side]
+            candidates = [
+                (math.hypot(panel.x - x, panel.y - y), panel_id)
+                for panel_id, panel in self.panels.items()
+                if panel_id not in occupied
+            ]
+            if not candidates:
+                continue
+            distance, panel_id = min(candidates)
+            if distance > self.grab_radius:
+                continue
+            self._held_by[side] = panel_id
+            occupied.add(panel_id)
+            self._release_counts[side] = 0
+            self._missing_counts[side] = 0
+            self.last_event = ("grabbed", side, panel_id)
+
+        # Follow only current valid positions. During a short tracking dropout
+        # the panel remains held at its last position instead of being released.
+        for side, panel_id in tuple(self._held_by.items()):
+            if side not in hands:
                 continue
             x, y, _ = hands[side]
-            if side not in self._held_by:
-                candidates = [
-                    (math.hypot(panel.x - x, panel.y - y), panel_id)
-                    for panel_id, panel in self.panels.items()
-                    if panel_id not in occupied
-                ]
-                if not candidates:
-                    continue
-                distance, panel_id = min(candidates)
-                if distance > self.grab_radius:
-                    continue
-                self._held_by[side] = panel_id
-                occupied.add(panel_id)
-                self.last_event = ("grabbed", side, panel_id)
-
-            panel = self.panels[self._held_by[side]]
+            panel = self.panels[panel_id]
             panel.x += self.smoothing * (x - panel.x)
             panel.y += self.smoothing * (y - panel.y)
             panel.x = min(1.0, max(0.0, panel.x))
             panel.y = min(1.0, max(0.0, panel.y))
+            self._last_positions[side] = hands[side]
+
         return self.state()
 
-    def _release_held(self):
-        if self._held_by:
-            side, panel_id = next(iter(self._held_by.items()))
+    def _release_side(self, side):
+        panel_id = self._held_by.pop(side, None)
+        self._release_counts.pop(side, None)
+        self._missing_counts.pop(side, None)
+        self._last_positions.pop(side, None)
+        self._grab_counts[side] = 0
+        if panel_id is not None:
             self.last_event = ("released", side, panel_id)
+
+    def _release_held(self):
+        for side in tuple(self._held_by):
+            self._release_side(side)
         self._held_by.clear()
+        self._release_counts.clear()
+        self._missing_counts.clear()
+        self._last_positions.clear()
 
     def release_all(self):
         self._release_held()
+        self._grab_counts.clear()
         self._hand_positions.clear()
         self._active = False
 
