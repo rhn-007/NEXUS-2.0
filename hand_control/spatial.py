@@ -23,7 +23,7 @@ class SpatialPanel:
 class SpatialInteractionEngine:
     """Pinch-to-grab virtual panels using normalized camera-relative space."""
 
-    def __init__(self, panels=None, *, grab_radius=0.22, smoothing=0.45):
+    def __init__(self, panels=None, *, grab_radius=0.28, smoothing=0.85, mirror_x=True):
         if not 0.05 <= grab_radius <= 0.5:
             raise ValueError("grab_radius must be between 0.05 and 0.5.")
         if not 0.0 < smoothing <= 1.0:
@@ -37,6 +37,7 @@ class SpatialInteractionEngine:
             raise ValueError("panel IDs must be unique.")
         self.grab_radius = float(grab_radius)
         self.smoothing = float(smoothing)
+        self.mirror_x = bool(mirror_x)
         self._held_by = {}
         self._hand_positions = {}
         self._active = False
@@ -53,13 +54,22 @@ class SpatialInteractionEngine:
             self.release_all()
             return self.state()
 
-        hands = {
-            side: (float(x), float(y), float(z))
-            for side, x, y, z in snapshot.hand_positions
-            if side in {"Left", "Right"}
-            and all(math.isfinite(float(v)) for v in (x, y, z))
-            and 0.0 <= float(x) <= 1.0 and 0.0 <= float(y) <= 1.0
-        }
+        hands = {}
+        for side, raw_x, raw_y, raw_z in snapshot.hand_positions:
+            x, y, z = float(raw_x), float(raw_y), float(raw_z)
+            if (
+                side not in {"Left", "Right"}
+                or not all(math.isfinite(value) for value in (x, y, z))
+                or not 0.0 <= x <= 1.0
+                or not 0.0 <= y <= 1.0
+            ):
+                continue
+            # Camera image coordinates run opposite to the user's mirrored
+            # workspace view. Keep this transform local to spatial interaction;
+            # camera frames and MediaPipe handedness remain untouched.
+            if self.mirror_x:
+                x = 1.0 - x
+            hands[side] = (x, y, z)
         self._hand_positions = {
             side: (x, y, z) for side, (x, y, z) in hands.items()
         }
