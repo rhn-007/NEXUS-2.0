@@ -60,6 +60,12 @@ class SpatialInteractionTests(unittest.TestCase):
         inactive = frame(active=False)
         self.assertEqual(self.engine.update(inactive)["held_by"], {})
 
+    def test_inactive_tracking_shows_hands_but_does_not_grab(self):
+        state = self.engine.update(frame(active=False))
+        self.assertEqual(state["held_by"], {})
+        self.assertIn("Right", state["hands"])
+        self.assertFalse(state["active"])
+
     def test_far_hand_does_not_grab_panel(self):
         state = self.engine.update(frame(positions=(("Right", 0.95, 0.95, 0.0),)))
         self.assertEqual(state["held_by"], {})
