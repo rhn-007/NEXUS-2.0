@@ -22,10 +22,10 @@ class HandWorkerSnapshot:
     pointer_position: tuple[float, float] | None = None
     pointer_handedness: str | None = None
     hand_positions: tuple[tuple[str, float, float, float], ...] = ()
-    hand_angles: tuple[tuple[str, float], ...] = ()
     motion_events: tuple[str, ...] = ()
     two_hand_events: tuple[str, ...] = ()
     sequence: int = 0
+    hand_angles: tuple[tuple[str, float], ...] = ()
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
