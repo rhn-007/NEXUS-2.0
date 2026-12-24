@@ -39,6 +39,7 @@ class HandPipeline:
         mirrored: bool | None = None,
     ):
         self.mirrored = config.MIRROR_FRAMES if mirrored is None else bool(mirrored)
+        self.aspect_ratio = 1.0
         self.recognizer = recognizer or GestureRecognizer()
         self.stabilizer = stabilizer or GestureStabilizer(
             required_frames=config.GESTURE_CONFIRM_FRAMES,
@@ -76,6 +77,7 @@ class HandPipeline:
         return swapped.get(event, event)
 
     def set_aspect_ratio(self, ratio: float) -> None:
+        self.aspect_ratio = float(ratio)
         self.recognizer.aspect_ratio = ratio
         self.swipes.aspect_ratio = ratio
         self.two_hands.aspect_ratio = ratio
@@ -145,7 +147,8 @@ class HandPipeline:
             hand_angles.append((
                 hand.handedness,
                 math.atan2(
-                    middle_mcp.y - wrist.y, middle_mcp.x - wrist.x
+                    middle_mcp.y - wrist.y,
+                    (middle_mcp.x - wrist.x) * self.aspect_ratio * (-1.0 if self.mirrored else 1.0),
                 ),
             ))
 
