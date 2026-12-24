@@ -21,7 +21,7 @@ class SpatialPanel:
 
 
 class SpatialInteractionEngine:
-    """Pinch to move/resize and two-finger wrist turns to rotate panels."""
+    """Pinch to move/resize and closed-fist wrist turns to rotate panels."""
 
     MIN_PANEL_WIDTH = 0.12
     MIN_PANEL_HEIGHT = 0.10
@@ -32,6 +32,7 @@ class SpatialInteractionEngine:
     def __init__(
         self, panels=None, *, grab_radius=0.28, smoothing=0.85, mirror_x=True,
         grab_confirm_frames=2, release_confirm_frames=2, tracking_loss_frames=3,
+        input_smoothing=1.0, rotation_smoothing=1.0, movement_deadzone=0.0,
     ):
         if not 0.05 <= grab_radius <= 0.5:
             raise ValueError("grab_radius must be between 0.05 and 0.5.")
@@ -57,9 +58,19 @@ class SpatialInteractionEngine:
         self.grab_confirm_frames = grab_confirm_frames
         self.release_confirm_frames = release_confirm_frames
         self.tracking_loss_frames = tracking_loss_frames
+        for name, value in (("input_smoothing", input_smoothing), ("rotation_smoothing", rotation_smoothing)):
+            if not 0.0 < value <= 1.0:
+                raise ValueError(f"{name} must be greater than 0 and at most 1.")
+        if not 0.0 <= movement_deadzone <= 0.05:
+            raise ValueError("movement_deadzone must be between 0 and 0.05.")
+        self.input_smoothing = float(input_smoothing)
+        self.rotation_smoothing = float(rotation_smoothing)
+        self.movement_deadzone = float(movement_deadzone)
         self._held_by = {}
         self._held_modes = {}
         self._hand_positions = {}
+        self._filtered_positions = {}
+        self._filtered_angles = {}
         self._active = False
         self._grab_counts = {}
         self._release_counts = {}
@@ -101,11 +112,40 @@ class SpatialInteractionEngine:
                 x = 1.0 - x
             hands[side] = (x, y, z)
 
-        self._hand_positions = dict(hands)
-        hand_angles = {
+        filtered_hands = {}
+        for side, position in hands.items():
+            previous = self._filtered_positions.get(side)
+            if previous is None:
+                filtered = position
+            else:
+                alpha = self.input_smoothing
+                filtered = tuple(
+                    old + alpha * (new - old) for old, new in zip(previous, position)
+                )
+                if math.hypot(filtered[0] - previous[0], filtered[1] - previous[1]) < self.movement_deadzone:
+                    filtered = (previous[0], previous[1], filtered[2])
+            filtered_hands[side] = filtered
+        self._filtered_positions = filtered_hands
+        self._hand_positions = dict(filtered_hands)
+
+        raw_angles = {
             side: float(angle) for side, angle in getattr(snapshot, "hand_angles", ())
             if side in {"Left", "Right"} and math.isfinite(float(angle))
         }
+        filtered_angles = {}
+        for side, angle in raw_angles.items():
+            previous = self._filtered_angles.get(side)
+            if previous is None:
+                filtered = angle
+            else:
+                delta = math.atan2(math.sin(angle - previous), math.cos(angle - previous))
+                filtered = math.atan2(
+                    math.sin(previous + self.rotation_smoothing * delta),
+                    math.cos(previous + self.rotation_smoothing * delta),
+                )
+            filtered_angles[side] = filtered
+        self._filtered_angles = filtered_angles
+        hand_angles = filtered_angles
         self._active = bool(snapshot.activation.active)
         if not self._active:
             self._release_held()
@@ -127,7 +167,7 @@ class SpatialInteractionEngine:
 
             self._missing_counts[side] = 0
             expected_gesture = (
-                "two_finger_cursor" if self._held_modes.get(side) == "rotate" else "pinch"
+                "fist" if self._held_modes.get(side) == "rotate" else "pinch"
             )
             if gestures.get(side) == expected_gesture:
                 self._release_counts[side] = 0
@@ -145,7 +185,7 @@ class SpatialInteractionEngine:
             if side in self._held_by:
                 continue
             gesture = gestures.get(side)
-            if gesture not in {"pinch", "two_finger_cursor"}:
+            if gesture not in {"pinch", "fist"}:
                 self._grab_counts[side] = 0
                 continue
 
@@ -169,7 +209,7 @@ class SpatialInteractionEngine:
                 if gesture == "pinch" and handle_distance <= self.RESIZE_HANDLE_RADIUS:
                     candidates.append((0, handle_distance, panel_id, "resize"))
                 elif center_distance <= self.grab_radius:
-                    mode = "rotate" if gesture == "two_finger_cursor" else "move"
+                    mode = "rotate" if gesture == "fist" else "move"
                     if mode != "rotate" or side in hand_angles:
                         candidates.append((1, center_distance, panel_id, mode))
             if not candidates:
@@ -254,6 +294,8 @@ class SpatialInteractionEngine:
         self._release_held()
         self._grab_counts.clear()
         self._hand_positions.clear()
+        self._filtered_positions.clear()
+        self._filtered_angles.clear()
         self._active = False
 
     def state(self):
