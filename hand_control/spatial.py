@@ -21,7 +21,7 @@ class SpatialPanel:
 
 
 class SpatialInteractionEngine:
-    """Pinch-to-grab and pinch-to-resize virtual panels."""
+    """Pinch to move/resize and two-finger wrist turns to rotate panels."""
 
     MIN_PANEL_WIDTH = 0.12
     MIN_PANEL_HEIGHT = 0.10
