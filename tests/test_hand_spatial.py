@@ -9,8 +9,8 @@ from hand_control.spatial import SpatialInteractionEngine, SpatialPanel
 
 def frame(gesture="pinch", positions=(("Right", 0.32, 0.46, 0.0),), active=True):
     detections = tuple(
-        GestureDetection(Gesture(value), side, 0.9, {})
-        for side, value in ((side, gesture) for side, *_ in positions)
+        GestureDetection(Gesture(gesture), side, 0.9, {})
+        for side, *_ in positions
     )
     return HandWorkerSnapshot(
         detections=detections,
