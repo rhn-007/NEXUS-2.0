@@ -17,13 +17,20 @@ class _SpatialOnlyController:
     """Controller adapter: spatial updates only, no desktop-input methods."""
 
     def __init__(self):
-        self.engine = SpatialInteractionEngine(
-            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
-        )
+        self._engine_options = {
+            "mirror_x": False,
+            "grab_confirm_frames": 1,
+            "release_confirm_frames": 1,
+            "smoothing": 0.35,
+            "input_smoothing": 0.28,
+            "rotation_smoothing": 0.20,
+            "movement_deadzone": 0.004,
+        }
+        self.engine = SpatialInteractionEngine(**self._engine_options)
         self.last_state = self.engine.state()
 
     def start(self):
-        self.engine = SpatialInteractionEngine()
+        self.engine = SpatialInteractionEngine(**self._engine_options)
         self.last_state = self.engine.state()
 
     def update(self, snapshot):
@@ -68,7 +75,7 @@ def main(argv=None) -> int:
     print("Virtual panels only. Windows mouse and keyboard input are disabled.")
     print("Hold RIGHT-HAND PEACE for 2 seconds to activate tracking.")
     print("PINCH a panel centre to move it; pinch its lower-right grip to resize.")
-    print("HOLD INDEX + MIDDLE FINGERS TOGETHER over a panel and turn your wrist to rotate it.")
+    print("MAKE A FIST over a panel and turn your wrist to rotate it; OPEN your hand to release.")
     print("Both hands can manipulate separate panels.")
     print("Press Q or ESC in the fullscreen workspace to exit.")
     exit_code = 0
