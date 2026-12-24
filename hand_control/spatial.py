@@ -118,3 +118,23 @@ class SpatialInteractionEngine:
             "held_by": dict(self._held_by),
             "last_event": self.last_event,
         }
+
+
+class SpatialInteractionController:
+    """Service-compatible spatial controller with no desktop-input surface."""
+
+    def __init__(self, engine=None):
+        self.engine = engine or SpatialInteractionEngine()
+        self.last_state = self.engine.state()
+
+    def start(self):
+        self.engine = SpatialInteractionEngine()
+        self.last_state = self.engine.state()
+
+    def update(self, snapshot):
+        self.last_state = self.engine.update(snapshot)
+
+    def stop(self, timeout=2.0):
+        self.engine.release_all()
+        self.last_state = self.engine.state()
+        return True
