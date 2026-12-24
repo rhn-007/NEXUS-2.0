@@ -1,7 +1,8 @@
-# Standalone Windows desktop control
+# Standalone NEXUS spatial control
 
 This mode runs as its own console application. It does **not** start the NEXUS
-assistant, NEXUS desktop UI, voice system, or Ollama.
+assistant, NEXUS desktop UI, voice system, Ollama, or Windows mouse/keyboard
+input. Hand tracking runs in the dedicated MediaPipe environment.
 
 ## Launch
 
@@ -11,7 +12,7 @@ From the repository root, double-click `HAND_CONTROL.bat`, or run:
 HAND_CONTROL.bat
 ```
 
-Optional camera/landmark preview:
+Optional camera/landmark diagnostic preview:
 
 ```bat
 HAND_CONTROL.bat --preview
@@ -19,24 +20,22 @@ HAND_CONTROL.bat --preview
 
 The launcher expects the main project environment at `venv\Scripts\python.exe`
 and the dedicated MediaPipe environment/model under
-`D:\NEXUS_MODELS\hand_control\`. The camera worker runs in the dedicated
-environment; desktop input runs in the main environment.
+`D:\NEXUS_MODELS\hand_control\`.
 
-## Gestures
+## Activation and first spatial interactions
 
-- **Right-hand PEACE held for 2 seconds:** activate desktop control.
-- **Right-hand FIST held for 2 seconds:** deactivate desktop control.
-- **Right-hand TWO_FINGER_CURSOR:** move the pointer.
-- **PINCH:** one left-click per pinch; release before the next click.
-- **OPEN_PALM:** toggle pause/resume.
-- **POINT:** record a custom movement gesture; it does not move the pointer.
-- **THUMBS_UP:** no action in standalone mode; it is reserved for pending
-  confirmations owned by the NEXUS assistant.
+- **Right-hand PEACE held for 2 seconds:** activate spatial tracking.
+- **PINCH near a virtual panel:** grab that panel.
+- **Move while pinching:** move the grabbed panel in camera-relative workspace coordinates.
+- **Release the pinch:** leave the panel at its current position.
+- Both hands can hold separate panels simultaneously.
+- Losing tracking or deactivating releases all held panels.
 
-The pointer is disabled at startup and after tracking/worker errors. The click
-path retains the existing Windows UI Automation target checks and sensitive
-control-name block. Only the existing allowlisted custom scroll gestures are
-dispatched.
+The first two virtual panels are represented in normalized camera-relative
+coordinates. This milestone validates spatial tracking, object ownership,
+grab/move/release behaviour, and persistence of panel positions. It does not
+yet render the fullscreen holographic workspace or manipulate real Windows
+application windows; those are later milestones.
 
 ## Stop
 
@@ -45,6 +44,5 @@ worker shutdown, then terminates the worker if it does not stop in time.
 
 ## Separation boundary
 
-The launcher reuses the hand-control package and the existing guarded Windows
-desktop interaction implementation. It does not start or connect to the NEXUS
-assistant or UI. The eventual NEXUS integration is a separate later phase.
+This launcher connects the camera worker to the spatial interaction engine
+only. It does not dispatch pointer, click, keyboard, or other desktop actions.
