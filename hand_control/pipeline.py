@@ -27,6 +27,7 @@ class PipelineFrame:
     motion_events: tuple[str, ...]
     two_hand_events: tuple[str, ...]
     hand_positions: tuple[tuple[str, float, float, float], ...] = ()
+    hand_angles: tuple[tuple[str, float], ...] = ()
 
 
 class HandPipeline:
@@ -122,6 +123,7 @@ class HandPipeline:
         )
 
         spatial_positions = []
+        hand_angles = []
         for hand in hands:
             if hand.handedness not in {"Left", "Right"}:
                 continue
@@ -137,6 +139,14 @@ class HandPipeline:
                 min(1.0, max(0.0, y)),
                 z,
             ))
+            # Palm direction provides a stable roll angle for two-finger rotation.
+            wrist, middle_mcp = hand.points[0], hand.points[9]
+            hand_angles.append((
+                hand.handedness,
+                __import__("math").atan2(
+                    middle_mcp.y - wrist.y, middle_mcp.x - wrist.x
+                ),
+            ))
 
         return PipelineFrame(
             hands=tuple(hands),
@@ -147,4 +157,5 @@ class HandPipeline:
             motion_events=tuple(motion_events),
             two_hand_events=two_hand_events,
             hand_positions=tuple(spatial_positions),
+            hand_angles=tuple(hand_angles),
         )
