@@ -141,6 +141,7 @@ class HandControlService:
 
     def _bridge_snapshots(self):
         process = self._process
+        received_snapshot = False
         try:
             while not self._stop_event.is_set():
                 line = process.stdout.readline()
@@ -151,12 +152,31 @@ class HandControlService:
                 except (json.JSONDecodeError, TypeError, ValueError) as error:
                     self.last_error = f"Invalid hand-worker snapshot: {error}"
                     continue
+                received_snapshot = True
                 self._publish(snapshot)
                 self.controller.update(snapshot)
                 if not snapshot.running:
                     break
         except (OSError, ValueError) as error:
             self.last_error = f"Hand-worker bridge failed: {error}"
+
+        if not received_snapshot and not self._stop_event.is_set():
+            return_code = process.poll() if process is not None else None
+            self.last_error = self.last_error or (
+                "Hand-worker process exited before publishing a status"
+                + (f" (exit code {return_code})." if return_code is not None else ".")
+            )
+            self._publish(HandWorkerSnapshot(
+                detections=(),
+                activation=ActivationStatus(
+                    active=False, prompt="HAND CONTROL DISABLED",
+                    hold_progress=0.0,
+                ),
+                fps=0.0,
+                hands_detected=0,
+                running=False,
+                error=self.last_error,
+            ))
 
         current = self.snapshot
         if current.running:
