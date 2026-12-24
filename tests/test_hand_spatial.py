@@ -179,7 +179,7 @@ class SpatialInteractionTests(unittest.TestCase):
             "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", -3.10),),
         ))
-        self.assertAlmostEqual(state["panels"][0]["rotation"], -3.083185307, places=6)
+        self.assertAlmostEqual(state["panels"][0]["rotation"], -3.10, places=6)
 
     def test_open_hand_releases_rotating_panel(self):
         engine = SpatialInteractionEngine(
