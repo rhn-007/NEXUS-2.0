@@ -46,7 +46,12 @@ def run_spatial_workspace(controller) -> int:
             painter.drawText(36, 48, "N E X U S   /   SPATIAL WORKSPACE")
             painter.setPen(QColor(155, 164, 177))
             painter.setFont(QFont("Segoe UI", 10))
-            painter.drawText(38, 72, "PINCH TO GRAB  •  MOVE TO REPOSITION  •  RELEASE TO PLACE")
+            instruction = (
+                "PINCH TO GRAB  •  MOVE TO REPOSITION  •  RELEASE TO PLACE"
+                if state.get("active")
+                else "HOLD RIGHT-HAND PEACE FOR 2 SECONDS TO ACTIVATE"
+            )
+            painter.drawText(38, 72, instruction)
 
             panels = state.get("panels", ())
             held = state.get("held_by", {})
