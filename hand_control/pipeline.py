@@ -26,6 +26,7 @@ class PipelineFrame:
     pointer_handedness: str | None
     motion_events: tuple[str, ...]
     two_hand_events: tuple[str, ...]
+    hand_positions: tuple[tuple[str, float, float, float], ...] = ()
 
 
 class HandPipeline:
@@ -35,9 +36,6 @@ class HandPipeline:
         self, *, recognizer=None, stabilizer=None, activation=None,
         mirrored: bool | None = None,
     ):
-        # True when frames are flipped before detection. Events are named from
-        # the user's point of view, while pointer_position always stays in raw
-        # camera coordinates because the desktop layer mirrors it itself.
         self.mirrored = config.MIRROR_FRAMES if mirrored is None else bool(mirrored)
         self.recognizer = recognizer or GestureRecognizer()
         self.stabilizer = stabilizer or GestureStabilizer(
@@ -96,8 +94,6 @@ class HandPipeline:
         motion_events = []
         self.swipes.reset_missing_hands(sides)
         for hand, seen, held in zip(hands, raw, stable):
-            # Pointing, cursor and pinch movement is never a swipe, and two
-            # open hands moving together belong to zoom.
             if both_open or _POINTER_GESTURES & {seen.gesture, held.gesture}:
                 self.swipes.reset_hand(hand.handedness)
                 continue
@@ -117,7 +113,6 @@ class HandPipeline:
                     min(1.0, max(0.0, x)),
                     min(1.0, max(0.0, tip.y)),
                 )
-            # During a noisy frame the pointer stays where it last was.
             candidates[side] = self._pointers[side]
         for side in list(self._pointers):
             if side not in candidates:
@@ -125,6 +120,23 @@ class HandPipeline:
         pointer_side = next(
             (side for side in ("Right", "Left") if side in candidates), None
         )
+
+        spatial_positions = []
+        for hand in hands:
+            if hand.handedness not in {"Left", "Right"}:
+                continue
+            indices = (0, 5, 9, 13, 17)
+            x = sum(hand.points[i].x for i in indices) / len(indices)
+            y = sum(hand.points[i].y for i in indices) / len(indices)
+            z = sum(hand.points[i].z for i in indices) / len(indices)
+            if self.mirrored:
+                x = 1.0 - x
+            spatial_positions.append((
+                hand.handedness,
+                min(1.0, max(0.0, x)),
+                min(1.0, max(0.0, y)),
+                z,
+            ))
 
         return PipelineFrame(
             hands=tuple(hands),
@@ -134,4 +146,5 @@ class HandPipeline:
             pointer_handedness=pointer_side,
             motion_events=tuple(motion_events),
             two_hand_events=two_hand_events,
+            hand_positions=tuple(spatial_positions),
         )
