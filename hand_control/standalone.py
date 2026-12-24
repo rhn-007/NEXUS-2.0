@@ -75,7 +75,7 @@ def main(argv=None) -> int:
     print("Virtual panels only. Windows mouse and keyboard input are disabled.")
     print("Hold RIGHT-HAND PEACE for 2 seconds to activate tracking.")
     print("PINCH a panel centre to move it; pinch its lower-right grip to resize.")
-    print("MAKE A FIST over a panel and turn your wrist to rotate it; OPEN your hand to release.")
+    print("PINCH a panel and twist your wrist to rotate it; OPEN your hand to release.")
     print("Both hands can manipulate separate panels.")
     print("Press Q or ESC in the fullscreen workspace to exit.")
     exit_code = 0
