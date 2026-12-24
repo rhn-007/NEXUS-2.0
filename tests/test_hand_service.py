@@ -70,6 +70,13 @@ def make_snapshot(running, active):
 
 
 class HandControlServiceTests(unittest.TestCase):
+    def test_default_controller_is_spatial_only(self):
+        from hand_control.spatial import SpatialInteractionController
+        service = HandControlService(process_factory=lambda *args, **kwargs: None)
+        self.assertIsInstance(service.controller, SpatialInteractionController)
+        self.assertFalse(hasattr(service.controller, "move_pointer_normalized"))
+        self.assertFalse(hasattr(service.controller, "click_pointer_normalized"))
+
     def test_service_bridges_snapshots_and_stops_subprocess(self):
         process = FakeProcess([
             make_snapshot(True, True),
