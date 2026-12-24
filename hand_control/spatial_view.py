@@ -47,7 +47,7 @@ def run_spatial_workspace(controller) -> int:
             painter.setPen(QColor(155, 164, 177))
             painter.setFont(QFont("Segoe UI", 10))
             instruction = (
-                "PINCH TO GRAB  •  MOVE TO REPOSITION  •  RELEASE TO PLACE"
+                "PINCH TO MOVE  •  PINCH CORNER TO RESIZE  •  TWO FINGERS + WRIST TURN TO ROTATE"
                 if state.get("active")
                 else "HOLD RIGHT-HAND PEACE FOR 2 SECONDS TO ACTIVATE"
             )
@@ -60,7 +60,10 @@ def run_spatial_workspace(controller) -> int:
                 cy = panel["y"] * height
                 pw = panel["width"] * width
                 ph = panel["height"] * height
-                rect = QRectF(cx - pw / 2, cy - ph / 2, pw, ph)
+                painter.save()
+                painter.translate(cx, cy)
+                painter.rotate(panel.get("rotation", 0.0) * 57.295779513)
+                rect = QRectF(-pw / 2, -ph / 2, pw, ph)
                 is_held = panel["id"] in held.values()
                 accent = QColor(255, 155, 55) if is_held else QColor(255, 125, 35)
                 for glow_width, alpha in ((13, 18), (7, 35)):
@@ -91,7 +94,8 @@ def run_spatial_workspace(controller) -> int:
                 painter.setFont(QFont("Segoe UI", 9))
                 painter.drawText(rect.adjusted(16, 38, -12, -10),
                                  Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                                 "PINCH CENTER TO MOVE  /  CORNER TO RESIZE")
+                                 "PINCH CENTER: MOVE  /  CORNER: RESIZE  /  TWO FINGERS: ROTATE")
+                painter.restore()
 
             side_colors = {
                 "Left": QColor(90, 190, 255),
