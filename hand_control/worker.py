@@ -13,7 +13,6 @@ from dataclasses import replace
 from typing import Callable
 
 from . import config
-
 from .activation import ActivationStatus, GestureActivation
 from .camera_lock import CameraLock
 from .gesture_recognizer import Gesture, GestureRecognizer
@@ -25,9 +24,7 @@ from .trajectory import TrajectoryEncoder
 
 
 def _open_camera():
-    """Open the configured camera, preferring DirectShow on Windows."""
     import cv2
-
     camera = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
     if not camera.isOpened():
         camera.release()
@@ -46,7 +43,7 @@ class HandControlWorker:
     CONNECTIONS = (
         (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
         (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (12, 13),
-        (13, 14), (14, 15), (15, 16), (13, 17), (17, 18),
+        (13, 14), (14, 15), (15, 16), (16, 17), (17, 18),
         (18, 19), (19, 20), (0, 17),
     )
 
@@ -66,7 +63,6 @@ class HandControlWorker:
         self._pipeline = HandPipeline(
             recognizer=recognizer, stabilizer=stabilizer, activation=activation
         )
-        # Only the real camera is guarded; injected test cameras are not.
         self._camera_lock = CameraLock() if camera_factory is None else None
         self._frame_listener = frame_listener
         self.debug_preview = bool(debug_preview)
@@ -161,12 +157,6 @@ class HandControlWorker:
             self._changed.notify_all()
 
     def next_snapshot(self, timeout: float | None = None) -> HandWorkerSnapshot | None:
-        """Wait for an unread frame and return the newest one.
-
-        Events from frames that were skipped are merged into it, so a slow
-        reader loses no event and no event is delivered twice. For a single
-        consumer; returns None on timeout.
-        """
         with self._changed:
             if not self._changed.wait_for(
                 lambda: self._sequence > self._consumed, timeout
@@ -190,26 +180,20 @@ class HandControlWorker:
 
     def _draw_debug_preview(self, frame, raw_pairs, stable, status, fps, motion_events=()):
         import cv2
-
         height, width = frame.shape[:2]
         right_is_drawing = False
         for (hand, _), detection in zip(raw_pairs, stable):
             side = detection.handedness
             color = (50, 220, 100) if side == "Right" else (255, 180, 50)
-            points = [
-                (int(point.x * width), int(point.y * height))
-                for point in hand.points
-            ]
+            points = [(int(point.x * width), int(point.y * height)) for point in hand.points]
             for start, end in self.CONNECTIONS:
                 cv2.line(frame, points[start], points[end], color, 2, cv2.LINE_AA)
             for point in points:
                 cv2.circle(frame, point, 3, color, -1, cv2.LINE_AA)
             gesture = detection.gesture.value.replace("_", " ").upper()
             label = f"{side}: {gesture} ({detection.confidence:.2f})"
-            cv2.putText(
-                frame, label, (points[0][0], max(24, points[0][1] - 12)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA,
-            )
+            cv2.putText(frame, label, (points[0][0], max(24, points[0][1] - 12)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA)
             if side == "Right" and detection.gesture is Gesture.POINT:
                 if not self._preview_was_drawing:
                     self._preview_path = []
@@ -219,23 +203,16 @@ class HandControlWorker:
                 self._preview_path.append((tip.x, tip.y))
                 if len(self._preview_path) > 160:
                     self._preview_path.pop(0)
-
         if not right_is_drawing:
             self._preview_was_drawing = False
         if self._preview_path:
-            path_pixels = [
-                (int(x * width), int(y * height))
-                for x, y in self._preview_path
-            ]
+            path_pixels = [(int(x * width), int(y * height)) for x, y in self._preview_path]
             for start, end in zip(path_pixels, path_pixels[1:]):
                 cv2.line(frame, start, end, (0, 190, 255), 3, cv2.LINE_AA)
             sequence = self._preview_encoder.encode(self._preview_path)
-            path_label = f"DRAW PATH: {sequence or 'keep drawing'}"
-            cv2.putText(
-                frame, path_label, (12, height - 18),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 190, 255), 2, cv2.LINE_AA,
-            )
-
+            cv2.putText(frame, f"DRAW PATH: {sequence or 'keep drawing'}",
+                        (12, height - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.58,
+                        (0, 190, 255), 2, cv2.LINE_AA)
         active = status.active
         state_color = (50, 220, 100) if active else (0, 170, 255)
         lines = [
@@ -247,11 +224,8 @@ class HandControlWorker:
         ]
         for index, line in enumerate(lines):
             y = 28 + index * 30
-            cv2.putText(
-                frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX,
-                0.58, state_color if index == 1 else (245, 245, 245),
-                2, cv2.LINE_AA,
-            )
+            cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.58,
+                        state_color if index == 1 else (245, 245, 245), 2, cv2.LINE_AA)
         window_name = "NEXUS - LIVE HAND CONTROL DEBUG"
         cv2.imshow(window_name, frame)
         self._make_preview_click_through(cv2, window_name)
@@ -259,10 +233,8 @@ class HandControlWorker:
 
     @staticmethod
     def _make_preview_click_through(cv2, window_name):
-        """Keep the debug overlay visible without stealing focus or clicks."""
         try:
             import ctypes
-
             hwnd = cv2.getWindowHandle(window_name)
             if not hwnd:
                 return
@@ -277,10 +249,8 @@ class HandControlWorker:
             ex_style |= 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080
             set_long(hwnd, -20, ex_style)
             user32.SetLayeredWindowAttributes(hwnd, 0, 220, 0x00000002)
-            user32.SetWindowPos(
-                hwnd, -1, 0, 0, 0, 0,
-                0x0001 | 0x0002 | 0x0010 | 0x0040,
-            )
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0,
+                                0x0001 | 0x0002 | 0x0010 | 0x0040)
         except Exception:
             pass
 
@@ -298,13 +268,10 @@ class HandControlWorker:
             while not self._stop_event.is_set():
                 success, frame = camera.read()
                 if not success or frame is None:
-                    # Fail closed at once, then allow a short glitch to pass.
                     failures += 1
                     error = "Camera frame could not be read."
                     self._pipeline.reset()
-                    self._publish(self._idle_snapshot(
-                        running=True, fps=fps, error=error
-                    ))
+                    self._publish(self._idle_snapshot(running=True, fps=fps, error=error))
                     if failures >= config.MAX_CAMERA_READ_FAILURES:
                         break
                     self._stop_event.wait(config.CAMERA_RETRY_SECONDS)
@@ -316,19 +283,14 @@ class HandControlWorker:
                 shape = getattr(frame, "shape", None)
                 if shape is not None and shape[0]:
                     self._pipeline.set_aspect_ratio(shape[1] / shape[0])
-
                 result = tracker.detect(frame)
                 output = self._pipeline.process(result, now=time.monotonic())
-
                 now = time.perf_counter()
                 elapsed = now - previous_time
                 previous_time = now
                 if elapsed > 0:
                     instantaneous = 1.0 / elapsed
-                    fps = instantaneous if fps == 0.0 else (
-                        0.9 * fps + 0.1 * instantaneous
-                    )
-
+                    fps = instantaneous if fps == 0.0 else (0.9 * fps + 0.1 * instantaneous)
                 self._publish(HandWorkerSnapshot(
                     detections=output.detections,
                     activation=output.activation,
@@ -337,14 +299,13 @@ class HandControlWorker:
                     running=True,
                     pointer_position=output.pointer_position,
                     pointer_handedness=output.pointer_handedness,
+                    hand_positions=output.hand_positions,
                     motion_events=output.motion_events,
                     two_hand_events=output.two_hand_events,
                 ))
-
                 raw_pairs = list(zip(output.hands, output.detections))
-                if self._frame_listener is not None:
-                    if self._frame_listener(frame, raw_pairs, self.snapshot):
-                        break
+                if self._frame_listener is not None and self._frame_listener(frame, raw_pairs, self.snapshot):
+                    break
                 if self.debug_preview:
                     key = self._draw_debug_preview(
                         frame, raw_pairs, output.detections, output.activation,
@@ -353,7 +314,6 @@ class HandControlWorker:
                     if key in (ord("q"), 27):
                         self._stop_event.set()
                         break
-
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         finally:
@@ -375,7 +335,5 @@ class HandControlWorker:
                     import cv2
                     cv2.destroyWindow("NEXUS - LIVE HAND CONTROL DEBUG")
                 except Exception:
-                    pass  # the window may never have been created
-            self._publish(self._idle_snapshot(
-                running=False, fps=self.snapshot.fps, error=error
-            ))
+                    pass
+            self._publish(self._idle_snapshot(running=False, fps=self.snapshot.fps, error=error))
