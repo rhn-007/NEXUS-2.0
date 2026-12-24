@@ -300,6 +300,7 @@ class HandControlWorker:
                     pointer_position=output.pointer_position,
                     pointer_handedness=output.pointer_handedness,
                     hand_positions=output.hand_positions,
+                    hand_angles=output.hand_angles,
                     motion_events=output.motion_events,
                     two_hand_events=output.two_hand_events,
                 ))
