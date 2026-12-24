@@ -108,11 +108,12 @@ def main(argv=None) -> int:
         elif not final_snapshot.running and service.last_error:
             print(f"Spatial-control service error: {service.last_error}")
             exit_code = 1
+        if service.is_running:
+            from .spatial_view import run_spatial_workspace
+            exit_code = run_spatial_workspace(spatial_controller)
         print("Final virtual-panel positions:")
         for panel in spatial_controller.last_state["panels"]:
-            print(
-                f"  {panel['id']}: x={panel['x']:.3f}, y={panel['y']:.3f}"
-            )
+            print(f"  {panel['id']}: x={panel['x']:.3f}, y={panel['y']:.3f}")
     except KeyboardInterrupt:
         print("\nStopping spatial control...")
     except Exception as error:
