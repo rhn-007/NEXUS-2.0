@@ -13,7 +13,7 @@ import threading
 
 from . import config
 from .activation import ActivationStatus
-from .controller import HandControlController
+from .spatial import SpatialInteractionController
 from .protocol import HandWorkerSnapshot, snapshot_from_payload
 
 
@@ -23,13 +23,13 @@ class HandControlService:
     def __init__(
         self,
         *,
-        controller: HandControlController | None = None,
+        controller: SpatialInteractionController | None = None,
         python_executable=None,
         process_factory=subprocess.Popen,
         repository_root=None,
         debug_preview: bool = False,
     ):
-        self.controller = controller or HandControlController()
+        self.controller = controller or SpatialInteractionController()
         self.python_executable = Path(python_executable or config.HAND_PYTHON)
         self.process_factory = process_factory
         self.repository_root = Path(
