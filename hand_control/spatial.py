@@ -21,7 +21,13 @@ class SpatialPanel:
 
 
 class SpatialInteractionEngine:
-    """Pinch-to-grab virtual panels using normalized camera-relative space."""
+    """Pinch-to-grab and pinch-to-resize virtual panels."""
+
+    MIN_PANEL_WIDTH = 0.12
+    MIN_PANEL_HEIGHT = 0.10
+    MAX_PANEL_WIDTH = 0.70
+    MAX_PANEL_HEIGHT = 0.65
+    RESIZE_HANDLE_RADIUS = 0.075
 
     def __init__(
         self, panels=None, *, grab_radius=0.28, smoothing=0.85, mirror_x=True,
@@ -52,12 +58,13 @@ class SpatialInteractionEngine:
         self.release_confirm_frames = release_confirm_frames
         self.tracking_loss_frames = tracking_loss_frames
         self._held_by = {}
+        self._held_modes = {}
         self._hand_positions = {}
         self._active = False
         self._grab_counts = {}
         self._release_counts = {}
         self._missing_counts = {}
-        self._last_positions = {}
+        self._resize_origins = {}
         self.last_event = None
 
     @property
@@ -81,8 +88,6 @@ class SpatialInteractionEngine:
                 or not 0.0 <= y <= 1.0
             ):
                 continue
-            # Camera image coordinates run opposite to the user's mirrored
-            # workspace view. Keep this transform local to spatial interaction.
             if self.mirror_x:
                 x = 1.0 - x
             hands[side] = (x, y, z)
@@ -100,8 +105,6 @@ class SpatialInteractionEngine:
             if item.handedness in {"Left", "Right"}
         }
 
-        # Keep an existing grab through brief detection dropouts. A real
-        # release still happens promptly once the non-pinch state persists.
         for side in tuple(self._held_by):
             if side not in hands:
                 self._missing_counts[side] = self._missing_counts.get(side, 0) + 1
@@ -135,42 +138,64 @@ class SpatialInteractionEngine:
                 continue
 
             x, y, _ = hands[side]
-            candidates = [
-                (math.hypot(panel.x - x, panel.y - y), panel_id)
-                for panel_id, panel in self.panels.items()
-                if panel_id not in occupied
-            ]
+            candidates = []
+            for panel_id, panel in self.panels.items():
+                if panel_id in occupied:
+                    continue
+                left = panel.x - panel.width / 2
+                top = panel.y - panel.height / 2
+                handle_x, handle_y = left + panel.width, top + panel.height
+                handle_distance = math.hypot(handle_x - x, handle_y - y)
+                center_distance = math.hypot(panel.x - x, panel.y - y)
+                if handle_distance <= self.RESIZE_HANDLE_RADIUS:
+                    candidates.append((0, handle_distance, panel_id, "resize"))
+                elif center_distance <= self.grab_radius:
+                    candidates.append((1, center_distance, panel_id, "move"))
             if not candidates:
                 continue
-            distance, panel_id = min(candidates)
-            if distance > self.grab_radius:
-                continue
+            _, _, panel_id, mode = min(candidates)
+            panel = self.panels[panel_id]
             self._held_by[side] = panel_id
+            self._held_modes[side] = mode
             occupied.add(panel_id)
             self._release_counts[side] = 0
             self._missing_counts[side] = 0
+            if mode == "resize":
+                self._resize_origins[side] = (
+                    panel.x - panel.width / 2,
+                    panel.y - panel.height / 2,
+                )
             self.last_event = ("grabbed", side, panel_id)
 
-        # Follow only current valid positions. During a short tracking dropout
-        # the panel remains held at its last position instead of being released.
         for side, panel_id in tuple(self._held_by.items()):
             if side not in hands:
                 continue
             x, y, _ = hands[side]
             panel = self.panels[panel_id]
-            panel.x += self.smoothing * (x - panel.x)
-            panel.y += self.smoothing * (y - panel.y)
-            panel.x = min(1.0, max(0.0, panel.x))
-            panel.y = min(1.0, max(0.0, panel.y))
-            self._last_positions[side] = hands[side]
+            if self._held_modes.get(side) == "resize":
+                left, top = self._resize_origins[side]
+                width = min(self.MAX_PANEL_WIDTH, max(self.MIN_PANEL_WIDTH, x - left))
+                height = min(self.MAX_PANEL_HEIGHT, max(self.MIN_PANEL_HEIGHT, y - top))
+                width = min(width, 1.0 - left)
+                height = min(height, 1.0 - top)
+                panel.width = width
+                panel.height = height
+                panel.x = left + width / 2
+                panel.y = top + height / 2
+            else:
+                panel.x += self.smoothing * (x - panel.x)
+                panel.y += self.smoothing * (y - panel.y)
+                panel.x = min(1.0 - panel.width / 2, max(panel.width / 2, panel.x))
+                panel.y = min(1.0 - panel.height / 2, max(panel.height / 2, panel.y))
 
         return self.state()
 
     def _release_side(self, side):
         panel_id = self._held_by.pop(side, None)
+        self._held_modes.pop(side, None)
+        self._resize_origins.pop(side, None)
         self._release_counts.pop(side, None)
         self._missing_counts.pop(side, None)
-        self._last_positions.pop(side, None)
         self._grab_counts[side] = 0
         if panel_id is not None:
             self.last_event = ("released", side, panel_id)
@@ -179,9 +204,10 @@ class SpatialInteractionEngine:
         for side in tuple(self._held_by):
             self._release_side(side)
         self._held_by.clear()
+        self._held_modes.clear()
         self._release_counts.clear()
         self._missing_counts.clear()
-        self._last_positions.clear()
+        self._resize_origins.clear()
 
     def release_all(self):
         self._release_held()
@@ -200,6 +226,7 @@ class SpatialInteractionEngine:
                 for panel in self.panels.values()
             ),
             "held_by": dict(self._held_by),
+            "held_modes": dict(self._held_modes),
             "hands": dict(self._hand_positions),
             "active": self._active,
             "last_event": self.last_event,
