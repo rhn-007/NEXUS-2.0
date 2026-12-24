@@ -1,0 +1,73 @@
+import unittest
+from types import SimpleNamespace
+
+from hand_control.activation import ActivationStatus
+from hand_control.gesture_recognizer import Gesture, GestureDetection
+from hand_control.protocol import HandWorkerSnapshot
+from hand_control.spatial import SpatialInteractionEngine, SpatialPanel
+
+
+def frame(gesture="pinch", positions=(("Right", 0.32, 0.46, 0.0),), active=True):
+    detections = tuple(
+        GestureDetection(Gesture(value), side, 0.9, {})
+        for side, value in ((side, gesture) for side, *_ in positions)
+    )
+    return HandWorkerSnapshot(
+        detections=detections,
+        activation=ActivationStatus(active, "active" if active else "disabled", 0.0),
+        fps=30.0, hands_detected=len(positions), running=True,
+        hand_positions=positions,
+    )
+
+
+class SpatialInteractionTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40), SpatialPanel("p2", 0.70, 0.40)],
+            smoothing=1.0,
+        )
+
+    def test_pinching_hand_grabs_nearest_panel_and_moves_it(self):
+        state = self.engine.update(frame(positions=(("Right", 0.30, 0.40, 0.0),)))
+        self.assertEqual(state["held_by"], {"Right": "p1"})
+        self.engine.update(frame(positions=(("Right", 0.52, 0.62, -0.1),)))
+        panel = self.engine.panels["p1"]
+        self.assertAlmostEqual(panel.x, 0.52)
+        self.assertAlmostEqual(panel.y, 0.62)
+
+    def test_opening_hand_releases_panel_and_panel_stays_put(self):
+        self.engine.update(frame(positions=(("Right", 0.30, 0.40, 0.0),)))
+        released = frame("open_palm", (("Right", 0.30, 0.40, 0.0),))
+        state = self.engine.update(released)
+        self.assertEqual(state["held_by"], {})
+        self.assertEqual(state["last_event"], ("released", "Right", "p1"))
+        self.assertAlmostEqual(self.engine.panels["p1"].x, 0.30)
+
+    def test_both_hands_can_hold_different_panels(self):
+        state = self.engine.update(frame(positions=(
+            ("Left", 0.70, 0.40, 0.0), ("Right", 0.30, 0.40, 0.0)
+        )))
+        self.assertEqual(state["held_by"], {"Left": "p2", "Right": "p1"})
+
+    def test_same_panel_cannot_be_grabbed_by_two_hands(self):
+        state = self.engine.update(frame(positions=(
+            ("Left", 0.30, 0.40, 0.0), ("Right", 0.30, 0.40, 0.0)
+        )))
+        self.assertEqual(len(state["held_by"]), 1)
+
+    def test_tracking_loss_or_deactivation_releases_everything(self):
+        self.engine.update(frame())
+        inactive = frame(active=False)
+        self.assertEqual(self.engine.update(inactive)["held_by"], {})
+
+    def test_far_hand_does_not_grab_panel(self):
+        state = self.engine.update(frame(positions=(("Right", 0.95, 0.95, 0.0),)))
+        self.assertEqual(state["held_by"], {})
+
+    def test_non_finite_hand_coordinates_are_ignored(self):
+        state = self.engine.update(frame(positions=(("Right", float("nan"), 0.4, 0.0),)))
+        self.assertEqual(state["held_by"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()
