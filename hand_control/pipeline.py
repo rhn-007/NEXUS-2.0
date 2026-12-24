@@ -112,7 +112,7 @@ class HandPipeline:
                 continue
             if seen.gesture is held.gesture or side not in self._pointers:
                 tip = hand.points[8]
-                x = 1.0 - tip.x if self.mirrored else tip.x
+                x = tip.x
                 self._pointers[side] = (
                     min(1.0, max(0.0, x)),
                     min(1.0, max(0.0, tip.y)),
@@ -134,21 +134,20 @@ class HandPipeline:
             x = sum(hand.points[i].x for i in indices) / len(indices)
             y = sum(hand.points[i].y for i in indices) / len(indices)
             z = sum(hand.points[i].z for i in indices) / len(indices)
-            if self.mirrored:
-                x = 1.0 - x
             spatial_positions.append((
                 hand.handedness,
                 min(1.0, max(0.0, x)),
                 min(1.0, max(0.0, y)),
                 z,
             ))
-            # Palm direction provides a stable roll angle for two-finger rotation.
-            wrist, middle_mcp = hand.points[0], hand.points[9]
+            # The cross-palm axis tracks in-plane palm roll more reliably
+            # than the wrist-to-middle-finger axis.
+            index_mcp, pinky_mcp = hand.points[5], hand.points[17]
             hand_angles.append((
                 hand.handedness,
                 math.atan2(
-                    middle_mcp.y - wrist.y,
-                    (middle_mcp.x - wrist.x) * self.aspect_ratio * (-1.0 if self.mirrored else 1.0),
+                    pinky_mcp.y - index_mcp.y,
+                    (pinky_mcp.x - index_mcp.x) * self.aspect_ratio,
                 ),
             ))
 
