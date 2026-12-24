@@ -76,6 +76,7 @@ class StandaloneDesktopTests(unittest.TestCase):
 
         with (
             patch.object(standalone.os, "name", "nt"),
+            patch.object(standalone, "_StandaloneDesktop", lambda: object()),
             patch.object(standalone, "HandControlController", FakeController),
             patch.object(standalone, "HandControlService", FakeService),
         ):
