@@ -21,7 +21,7 @@ class SpatialPanel:
 
 
 class SpatialInteractionEngine:
-    """Pinch to move/resize and closed-fist wrist turns to rotate panels."""
+    """Pinch to move/resize and wrist turns to rotate panels."""
 
     MIN_PANEL_WIDTH = 0.12
     MIN_PANEL_HEIGHT = 0.10
@@ -166,10 +166,7 @@ class SpatialInteractionEngine:
                 continue
 
             self._missing_counts[side] = 0
-            expected_gesture = (
-                "fist" if self._held_modes.get(side) == "rotate" else "pinch"
-            )
-            if gestures.get(side) == expected_gesture:
+            if gestures.get(side) == "pinch":
                 self._release_counts[side] = 0
             else:
                 count = self._release_counts.get(side, 0) + 1
@@ -185,7 +182,7 @@ class SpatialInteractionEngine:
             if side in self._held_by:
                 continue
             gesture = gestures.get(side)
-            if gesture not in {"pinch", "fist"}:
+            if gesture != "pinch":
                 self._grab_counts[side] = 0
                 continue
 
@@ -209,9 +206,7 @@ class SpatialInteractionEngine:
                 if gesture == "pinch" and handle_distance <= self.RESIZE_HANDLE_RADIUS:
                     candidates.append((0, handle_distance, panel_id, "resize"))
                 elif center_distance <= self.grab_radius:
-                    mode = "rotate" if gesture == "fist" else "move"
-                    if mode != "rotate" or side in hand_angles:
-                        candidates.append((1, center_distance, panel_id, mode))
+                    candidates.append((1, center_distance, panel_id, "move"))
             if not candidates:
                 continue
             _, _, panel_id, mode = min(candidates)
@@ -226,14 +221,14 @@ class SpatialInteractionEngine:
                     panel.x, panel.y, panel.rotation,
                     panel.width, panel.height,
                 )
-            elif mode == "rotate":
+            elif mode == "move" and side in hand_angles:
                 self._rotation_origins[side] = (panel.rotation, hand_angles[side])
             self.last_event = ("grabbed", side, panel_id)
 
         for side, panel_id in tuple(self._held_by.items()):
             if side not in hands:
                 continue
-            x, y, _ = hands[side]
+            x, y, _ = filtered_hands[side]
             panel = self.panels[panel_id]
             mode = self._held_modes.get(side)
             if mode == "resize":
@@ -250,21 +245,24 @@ class SpatialInteractionEngine:
                 panel.height = height
                 panel.x = origin_x + cos_r * shift_x - sin_r * shift_y
                 panel.y = origin_y + sin_r * shift_x + cos_r * shift_y
-            elif mode == "rotate":
-                if side not in hand_angles or side not in self._rotation_origins:
-                    continue
-                start_rotation, start_angle = self._rotation_origins[side]
-                delta = math.atan2(
-                    math.sin(hand_angles[side] - start_angle),
-                    math.cos(hand_angles[side] - start_angle),
-                )
-                panel.rotation = math.atan2(
-                    math.sin(start_rotation + delta),
-                    math.cos(start_rotation + delta),
-                )
             else:
                 panel.x += self.smoothing * (x - panel.x)
                 panel.y += self.smoothing * (y - panel.y)
+                if side in hand_angles and side in self._rotation_origins:
+                    start_rotation, start_angle = self._rotation_origins[side]
+                    delta = math.atan2(
+                        math.sin(hand_angles[side] - start_angle),
+                        math.cos(hand_angles[side] - start_angle),
+                    )
+                    # Ignore tiny natural hand-angle changes; apply deliberate
+                    # wrist turns smoothly while the pinch remains held.
+                    deadzone = 0.18
+                    if abs(delta) > deadzone:
+                        adjusted = delta - math.copysign(deadzone, delta)
+                        panel.rotation = math.atan2(
+                            math.sin(start_rotation + adjusted),
+                            math.cos(start_rotation + adjusted),
+                        )
             self._clamp_panel_center(panel)
 
         return self.state()
