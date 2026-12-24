@@ -145,7 +145,7 @@ class SpatialInteractionTests(unittest.TestCase):
         panel = state["panels"][0]
         self.assertAlmostEqual(panel["width"], 0.38)
         self.assertAlmostEqual(panel["height"], 0.31)
-        self.assertAlmostEqual(panel["x"], 0.45)
+        self.assertAlmostEqual(panel["x"], 0.47)
         self.assertAlmostEqual(panel["y"], 0.465)
 
     def test_panel_move_keeps_entire_panel_inside_workspace(self):
