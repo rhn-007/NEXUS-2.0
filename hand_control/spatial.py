@@ -48,6 +48,7 @@ class SpatialInteractionEngine:
 
     def update(self, snapshot):
         """Update virtual objects from one HandWorkerSnapshot."""
+        self.last_event = None
         if snapshot is None or not snapshot.running or snapshot.error:
             self.release_all()
             return self.state()
@@ -72,7 +73,6 @@ class SpatialInteractionEngine:
             for item in snapshot.detections
             if item.handedness in {"Left", "Right"}
         }
-        self.last_event = None
 
         for side in tuple(self._held_by):
             if side not in hands or gestures.get(side) != "pinch":
