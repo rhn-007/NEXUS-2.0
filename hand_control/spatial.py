@@ -38,6 +38,7 @@ class SpatialInteractionEngine:
         self.grab_radius = float(grab_radius)
         self.smoothing = float(smoothing)
         self._held_by = {}
+        self._hand_positions = {}
         self.last_event = None
 
     @property
@@ -59,6 +60,9 @@ class SpatialInteractionEngine:
             if side in {"Left", "Right"}
             and all(math.isfinite(float(v)) for v in (x, y, z))
             and 0.0 <= float(x) <= 1.0 and 0.0 <= float(y) <= 1.0
+        }
+        self._hand_positions = {
+            side: (x, y, z) for side, (x, y, z) in hands.items()
         }
         gestures = {
             item.handedness: item.gesture.value
@@ -104,6 +108,7 @@ class SpatialInteractionEngine:
             side, panel_id = next(iter(self._held_by.items()))
             self.last_event = ("released", side, panel_id)
         self._held_by.clear()
+        self._hand_positions.clear()
 
     def state(self):
         return {
@@ -116,6 +121,7 @@ class SpatialInteractionEngine:
                 for panel in self.panels.values()
             ),
             "held_by": dict(self._held_by),
+            "hands": dict(self._hand_positions),
             "last_event": self.last_event,
         }
 
