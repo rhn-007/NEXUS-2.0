@@ -168,6 +168,19 @@ class HandControlServiceTests(unittest.TestCase):
         self.assertEqual(restored.pointer_handedness, original.pointer_handedness)
         self.assertEqual(restored.fps, original.fps)
 
+    def test_protocol_round_trip_preserves_spatial_hand_positions(self):
+        original = HandWorkerSnapshot(
+            detections=(),
+            activation=ActivationStatus(True, "active", 0.0),
+            fps=30.0,
+            hands_detected=2,
+            running=True,
+            hand_positions=(("Left", 0.25, 0.4, -0.1), ("Right", 0.75, 0.6, 0.1)),
+        )
+        from hand_control.protocol import snapshot_from_payload
+        restored = snapshot_from_payload(snapshot_to_payload(original))
+        self.assertEqual(restored.hand_positions, original.hand_positions)
+
     def test_invalid_pointer_payload_is_rejected(self):
         from hand_control.protocol import snapshot_from_payload
         payload = snapshot_to_payload(make_snapshot(True, True))
