@@ -47,7 +47,7 @@ def run_spatial_workspace(controller) -> int:
             painter.setPen(QColor(155, 164, 177))
             painter.setFont(QFont("Segoe UI", 10))
             instruction = (
-                "PINCH TO MOVE  •  PINCH CORNER TO RESIZE  •  TWO FINGERS + WRIST TURN TO ROTATE"
+                "PINCH TO MOVE  •  PINCH CORNER TO RESIZE  •  TWIST WRIST WHILE PINCHING TO ROTATE"
                 if state.get("active")
                 else "HOLD RIGHT-HAND PEACE FOR 2 SECONDS TO ACTIVATE"
             )
@@ -94,7 +94,7 @@ def run_spatial_workspace(controller) -> int:
                 painter.setFont(QFont("Segoe UI", 9))
                 painter.drawText(rect.adjusted(16, 38, -12, -10),
                                  Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                                 "PINCH CENTER: MOVE  /  CORNER: RESIZE  /  TWO FINGERS: ROTATE")
+                                 "PINCH CENTER: MOVE + WRIST TWIST: ROTATE  /  CORNER: RESIZE")
                 painter.restore()
 
             side_colors = {
