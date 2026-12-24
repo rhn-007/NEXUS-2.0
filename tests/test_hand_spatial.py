@@ -148,6 +148,21 @@ class SpatialInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(panel["x"], 0.47)
         self.assertAlmostEqual(panel["y"], 0.465)
 
+    def test_resize_handle_follows_rotated_panel(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.50, 0.50, 0.24, 0.18, 1.57079632679)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        state = engine.update(frame(positions=(("Right", 0.41, 0.62, 0.0),)))
+        self.assertEqual(state["held_modes"], {"Right": "resize"})
+
+        state = engine.update(frame(positions=(("Right", 0.35, 0.70, 0.0),)))
+        panel = state["panels"][0]
+        self.assertAlmostEqual(panel["width"], 0.32)
+        self.assertAlmostEqual(panel["height"], 0.24)
+        self.assertAlmostEqual(panel["x"], 0.47)
+        self.assertAlmostEqual(panel["y"], 0.54)
+
     def test_two_finger_cursor_rotates_panel_with_wrist(self):
         engine = SpatialInteractionEngine(
             panels=[SpatialPanel("p1", 0.30, 0.40)],
