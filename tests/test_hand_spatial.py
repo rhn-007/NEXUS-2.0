@@ -163,13 +163,13 @@ class SpatialInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(panel["x"], 0.47)
         self.assertAlmostEqual(panel["y"], 0.54)
 
-    def test_two_finger_cursor_rotates_panel_with_wrist(self):
+    def test_closed_fist_rotates_panel_with_wrist(self):
         engine = SpatialInteractionEngine(
             panels=[SpatialPanel("p1", 0.30, 0.40)],
             mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
         )
         state = engine.update(frame(
-            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            "fist", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", 0.0),),
         ))
         self.assertEqual(state["held_by"], {"Right": "p1"})
