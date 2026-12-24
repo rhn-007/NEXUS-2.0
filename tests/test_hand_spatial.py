@@ -208,7 +208,7 @@ class SpatialInteractionTests(unittest.TestCase):
             angles=(("Right", 3.10),),
         ))
         state = engine.update(frame(
-            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            "pinch", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", -2.70),),
         ))
         self.assertAlmostEqual(state["panels"][0]["rotation"], -2.88, places=6)
@@ -219,7 +219,7 @@ class SpatialInteractionTests(unittest.TestCase):
             mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
         )
         engine.update(frame(
-            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            "pinch", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", 0.0),),
         ))
         state = engine.update(frame(
