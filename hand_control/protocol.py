@@ -22,6 +22,7 @@ class HandWorkerSnapshot:
     pointer_position: tuple[float, float] | None = None
     pointer_handedness: str | None = None
     hand_positions: tuple[tuple[str, float, float, float], ...] = ()
+    hand_angles: tuple[tuple[str, float], ...] = ()
     motion_events: tuple[str, ...] = ()
     two_hand_events: tuple[str, ...] = ()
     sequence: int = 0
@@ -51,6 +52,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "pointer_position": snapshot.pointer_position,
         "pointer_handedness": snapshot.pointer_handedness,
         "hand_positions": snapshot.hand_positions,
+        "hand_angles": snapshot.hand_angles,
         "motion_events": snapshot.motion_events,
         "two_hand_events": snapshot.two_hand_events,
         "sequence": snapshot.sequence,
@@ -119,6 +121,12 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         pointer_position=position,
         pointer_handedness=pointer_handedness,
         hand_positions=tuple(hand_positions),
+        hand_angles=tuple(
+            (str(item[0]), float(item[1]))
+            for item in payload.get("hand_angles") or ()
+            if len(item) == 2 and item[0] in {"Left", "Right"}
+            and math.isfinite(float(item[1]))
+        ),
         motion_events=tuple(str(item) for item in payload.get("motion_events") or ()),
         two_hand_events=tuple(str(item) for item in payload.get("two_hand_events") or ()),
         sequence=int(payload.get("sequence") or 0),
