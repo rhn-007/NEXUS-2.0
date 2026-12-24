@@ -194,7 +194,7 @@ class SpatialInteractionEngine:
             if count < self.grab_confirm_frames:
                 continue
 
-            x, y, _ = hands[side]
+            x, y, _ = filtered_hands[side]
             candidates = []
             for panel_id, panel in self.panels.items():
                 if panel_id in occupied:
