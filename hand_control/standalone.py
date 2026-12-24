@@ -10,7 +10,9 @@ import argparse
 import os
 import sys
 import time
+from types import SimpleNamespace
 
+from .controller import HandControlController
 from .service import HandControlService
 
 
@@ -37,9 +39,9 @@ class _StandaloneDesktop:
     def execute(self, query):
         # THUMBS_UP confirms NEXUS-owned pending actions. A standalone session
         # has no such queue, so never route that gesture into the assistant.
-        from tools.response import ToolResponse
-        return ToolResponse.failure(
-            "There is no pending confirmation in standalone desktop-control mode."
+        return SimpleNamespace(
+            success=False,
+            message="There is no pending confirmation in standalone desktop-control mode.",
         )
 
 
@@ -74,9 +76,7 @@ def main(argv=None) -> int:
         return 2
 
     try:
-        controller = __import__(
-            "hand_control.controller", fromlist=["HandControlController"]
-        ).HandControlController(desktop=_StandaloneDesktop())
+        controller = HandControlController(desktop=_StandaloneDesktop())
         service = HandControlService(
             controller=controller,
             debug_preview=args.preview,
