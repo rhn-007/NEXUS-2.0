@@ -173,13 +173,22 @@ class SpatialInteractionTests(unittest.TestCase):
             angles=(("Right", 0.0),),
         ))
         self.assertEqual(state["held_by"], {"Right": "p1"})
-        self.assertEqual(state["held_modes"], {"Right": "rotate"})
+        self.assertEqual(state["held_modes"], {"Right": "move"})
 
         state = engine.update(frame(
             "pinch", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", 0.65),),
         ))
         self.assertAlmostEqual(state["panels"][0]["rotation"], 0.47, places=6)
+
+    def test_small_wrist_angle_noise_does_not_rotate_panel(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        engine.update(frame("pinch", angles=(("Right", 0.0),)))
+        state = engine.update(frame("pinch", angles=(("Right", 0.10),)))
+        self.assertAlmostEqual(state["panels"][0]["rotation"], 0.0)
 
     def test_closed_fist_does_not_grab_or_rotate_panel(self):
         state = self.engine.update(frame(
@@ -195,14 +204,14 @@ class SpatialInteractionTests(unittest.TestCase):
             mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
         )
         engine.update(frame(
-            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            "pinch", (("Right", 0.30, 0.40, 0.0),),
             angles=(("Right", 3.10),),
         ))
         state = engine.update(frame(
             "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
-            angles=(("Right", -3.10),),
+            angles=(("Right", -2.70),),
         ))
-        self.assertAlmostEqual(state["panels"][0]["rotation"], -3.10, places=6)
+        self.assertAlmostEqual(state["panels"][0]["rotation"], -2.88, places=6)
 
     def test_open_hand_releases_rotating_panel(self):
         engine = SpatialInteractionEngine(
