@@ -30,6 +30,7 @@ class GestureActivation:
         hold_seconds: float = 2.0,
         tracking_timeout: float = 5.0,
         cooldown_seconds: float = 1.0,
+        max_frame_gap: float | None = None,
     ):
         if hold_seconds <= 0:
             raise ValueError("hold_seconds must be positive.")
@@ -38,6 +39,11 @@ class GestureActivation:
         if cooldown_seconds < 0:
             raise ValueError("cooldown_seconds cannot be negative.")
 
+        if max_frame_gap is not None and max_frame_gap <= 0:
+            raise ValueError("max_frame_gap must be positive.")
+
+        self.max_frame_gap = max_frame_gap
+        self._last_update: float | None = None
         self.hold_seconds = float(hold_seconds)
         self.tracking_timeout = float(tracking_timeout)
         self.cooldown_seconds = float(cooldown_seconds)
@@ -56,6 +62,7 @@ class GestureActivation:
         self._last_right_hand_seen = None
         self._tracking_lost_since = None
         self._last_transition = None
+        self._last_update = None
 
     def update(
         self,
@@ -70,6 +77,26 @@ class GestureActivation:
         )
 
         event = None
+        # Frames that never arrived cannot count towards a hold.
+        if (
+            self.max_frame_gap is not None
+            and self._last_update is not None
+            and now - self._last_update > self.max_frame_gap
+        ):
+            self._clear_hold()
+        self._last_update = now
+        # The timeout also applies if the hand returns after a stall.
+        if (
+            self.active
+            and self._tracking_lost_since is not None
+            and now - self._tracking_lost_since >= self.tracking_timeout
+        ):
+            self.active = False
+            self._last_transition = now
+            self._tracking_lost_since = None
+            self._clear_hold()
+            event = "tracking_lost"
+
         if right_hand is None:
             self._clear_hold()
             if self.active:
@@ -85,7 +112,7 @@ class GestureActivation:
             self._last_right_hand_seen = now
             self._tracking_lost_since = None
 
-        if right_hand is not None:
+        if right_hand is not None and event is None:
             if (
                 self._last_transition is not None
                 and now - self._last_transition < self.cooldown_seconds

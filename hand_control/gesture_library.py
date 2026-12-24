@@ -58,9 +58,11 @@ class GestureLibrary:
             return []
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return []
         profiles = data.get("gestures", []) if isinstance(data, dict) else []
+        if not isinstance(profiles, list):
+            return []
         valid = []
         for item in profiles:
             try:
@@ -73,7 +75,31 @@ class GestureLibrary:
                 continue
         return valid
 
+    def _unrecognised_entries(self):
+        """Raw entries this version cannot use; refuse to touch a corrupt file."""
+        if not self.path.exists():
+            return []
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            entries = data.get("gestures", [])
+            if not isinstance(entries, list):
+                raise ValueError("'gestures' is not a list")
+        except (OSError, ValueError, AttributeError) as error:
+            raise ValueError(
+                f"Gesture file is unreadable and was left unchanged: {self.path}"
+            ) from error
+        unknown = []
+        for item in entries:
+            try:
+                self._validate_name(item.get("name"))
+                self._validate_sequence(item.get("sequence"))
+                self._validate_action(item.get("action_id"))
+            except (AttributeError, TypeError, ValueError):
+                unknown.append(item)
+        return unknown
+
     def _save(self, profiles):
+        profiles = list(profiles) + self._unrecognised_entries()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps({"version": 1, "gestures": profiles}, indent=2)
         temporary = None

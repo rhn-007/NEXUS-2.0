@@ -22,6 +22,9 @@ class HandWorkerSnapshot:
     pointer_handedness: str | None = None
     motion_events: tuple[str, ...] = ()
     two_hand_events: tuple[str, ...] = ()
+    # Frame counter from one worker run. Events belong to exactly one sequence
+    # number; 0 means the sender did not provide one.
+    sequence: int = 0
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
@@ -50,7 +53,15 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "pointer_handedness": snapshot.pointer_handedness,
         "motion_events": snapshot.motion_events,
         "two_hand_events": snapshot.two_hand_events,
+        "sequence": snapshot.sequence,
     }
+
+
+def _gesture(value) -> Gesture:
+    try:
+        return Gesture(value)
+    except ValueError:
+        return Gesture.UNKNOWN
 
 
 def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
@@ -64,7 +75,7 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
     )
     detections = tuple(
         GestureDetection(
-            gesture=Gesture(item.get("gesture", Gesture.UNKNOWN.value)),
+            gesture=_gesture(item.get("gesture", Gesture.UNKNOWN.value)),
             handedness=str(item.get("handedness", "Unknown")),
             confidence=float(item.get("confidence", 0.0)),
             details={
@@ -72,7 +83,7 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
                 for key, value in (item.get("details") or {}).items()
             },
         )
-        for item in payload.get("detections", ())
+        for item in (payload.get("detections") or ())
     )
     position = payload.get("pointer_position")
     if position is not None:
@@ -97,6 +108,7 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         error=payload.get("error"),
         pointer_position=position,
         pointer_handedness=pointer_handedness,
-        motion_events=tuple(str(item) for item in payload.get("motion_events", ())),
-        two_hand_events=tuple(str(item) for item in payload.get("two_hand_events", ())),
+        motion_events=tuple(str(item) for item in payload.get("motion_events") or ()),
+        two_hand_events=tuple(str(item) for item in payload.get("two_hand_events") or ()),
+        sequence=int(payload.get("sequence") or 0),
     )

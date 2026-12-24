@@ -166,6 +166,10 @@ class HandControlController:
             if item.handedness in {"Right", "Left"}
         }
 
+        if self._last_cursor_handedness not in by_side:
+            self._last_cursor_position = None
+            self._last_cursor_handedness = None
+
         # A hand disappearing cancels an unfinished drawing. A stable pose
         # transition ends it and attempts a match before other pose handling.
         right_detection = by_side.get("Right")

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 import threading
-import time
 
 from .protocol import snapshot_to_payload
 from .worker import HandControlWorker
@@ -21,8 +20,9 @@ def _emit(snapshot):
 def _listen_for_stop(worker):
     for line in sys.stdin:
         if line.strip().casefold() == "stop":
-            worker.stop(timeout=5.0)
-            return
+            break
+    # "stop", or end of input because the parent process went away.
+    worker.stop(timeout=5.0)
 
 
 def main():
@@ -40,13 +40,18 @@ def main():
     )
     listener.start()
     try:
-        while worker.is_running:
-            _emit(worker.snapshot)
-            time.sleep(1.0 / 30.0)
-        _emit(worker.snapshot)
+        while True:
+            running = worker.is_running
+            snapshot = worker.next_snapshot(timeout=0.1)
+            if snapshot is not None:
+                _emit(snapshot)
+            elif not running:
+                break
     except KeyboardInterrupt:
         worker.stop(timeout=5.0)
         _emit(worker.snapshot)
+    except OSError:
+        pass  # the parent closed the pipe; shut down below
     finally:
         if worker.is_running:
             worker.stop(timeout=5.0)

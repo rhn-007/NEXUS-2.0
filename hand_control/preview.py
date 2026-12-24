@@ -15,6 +15,7 @@ from .activation import GestureActivation
 from .gesture_recognizer import GestureRecognizer, Gesture
 from .runtime import GestureStabilizer, recognize_result
 from .tracker import HandTracker
+from .worker import _open_camera
 
 
 CONNECTIONS = (
@@ -64,24 +65,6 @@ def draw_hands(frame, recognized_hands):
     return frame
 
 
-def open_camera():
-    """Open the configured camera, trying DirectShow before default backend."""
-    camera = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
-    if not camera.isOpened():
-        camera.release()
-        camera = cv2.VideoCapture(config.CAMERA_INDEX)
-
-    if not camera.isOpened():
-        camera.release()
-        raise RuntimeError(
-            f"Unable to open camera index {config.CAMERA_INDEX}."
-        )
-
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
-    return camera
-
-
 def main():
     camera = None
     tracker = None
@@ -93,7 +76,7 @@ def main():
 
     try:
         print("Opening NEXUS hand-recognition camera...")
-        camera = open_camera()
+        camera = _open_camera()
         tracker = HandTracker()
 
         print("Live gesture recognition ready. Hold a pose briefly.")

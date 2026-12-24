@@ -67,6 +67,13 @@ class HandControlService:
             raise RuntimeError("Hand-control service is already running.")
         self._stop_event.clear()
         self.last_error = None
+        self._publish(HandWorkerSnapshot(
+            detections=(),
+            activation=ActivationStatus(
+                active=False, prompt="HAND CONTROL DISABLED", hold_progress=0.0,
+            ),
+            fps=0.0, hands_detected=0, running=False,
+        ))
         self.controller.start()
         command = [
             str(self.python_executable), "-m", "hand_control.worker_process"

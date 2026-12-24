@@ -6,7 +6,8 @@ stabilizes labels, but never sends keyboard, mouse, or desktop commands.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import math
 
 from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
 from .landmarks import HandLandmarks
@@ -29,7 +30,7 @@ def hands_from_result(result) -> list[HandLandmarks]:
             side = getattr(category, "category_name", "Unknown")
             if side not in {"Left", "Right"}:
                 side = "Unknown"
-            score = float(getattr(category, "score", 0.0) or 0.0)
+            score = min(1.0, max(0.0, float(getattr(category, "score", 0.0) or 0.0)))
 
         hands.append(
             HandLandmarks.from_mediapipe(
@@ -37,6 +38,109 @@ def hands_from_result(result) -> list[HandLandmarks]:
             )
         )
     return hands
+
+
+def palm_center(hand: HandLandmarks) -> tuple[float, float]:
+    """Mean of the wrist and knuckles; stable under finger movement."""
+    points = [hand.points[index] for index in (0, 5, 9, 13, 17)]
+    return (
+        sum(point.x for point in points) / len(points),
+        sum(point.y for point in points) / len(points),
+    )
+
+
+def hand_size(hand: HandLandmarks, aspect_ratio: float = 1.0) -> float:
+    """Apparent palm length in frame-height units (a camera-distance proxy)."""
+    wrist, knuckle = hand.points[0], hand.points[9]
+    return math.hypot((knuckle.x - wrist.x) * aspect_ratio, knuckle.y - wrist.y)
+
+
+@dataclass
+class _Track:
+    center: tuple[float, float]
+    side: str
+    contrary: int = 0
+
+
+class HandednessStabilizer:
+    """Keep Left/Right labels consistent across frames.
+
+    Hands are matched by position. A tracked hand changes side only after
+    ``switch_frames`` contrary frames, two hands never share a label, and a
+    second detection of the same physical hand is dropped. A hand that is not
+    seen is forgotten immediately.
+    """
+
+    def __init__(self, switch_frames: int = 5, match_distance: float = 0.25):
+        if switch_frames < 1 or match_distance <= 0:
+            raise ValueError("switch_frames and match_distance must be positive.")
+        self.switch_frames = int(switch_frames)
+        self.match_distance = float(match_distance)
+        self._tracks: list[_Track] = []
+
+    def reset(self) -> None:
+        self._tracks = []
+
+    def _dedupe(self, hands):
+        kept: list[HandLandmarks] = []
+        for hand in hands:
+            twin = next(
+                (i for i, other in enumerate(kept)
+                 if math.dist(palm_center(hand), palm_center(other))
+                 < 0.4 * min(hand_size(hand), hand_size(other))),
+                None,
+            )
+            if twin is None:
+                kept.append(hand)
+            elif hand.handedness_score > kept[twin].handedness_score:
+                kept[twin] = hand
+        return kept
+
+    def update(self, hands: list[HandLandmarks]) -> list[HandLandmarks]:
+        hands = self._dedupe(hands)
+        pairs = sorted(
+            (math.dist(palm_center(hand), track.center), h, t)
+            for h, hand in enumerate(hands)
+            for t, track in enumerate(self._tracks)
+        )
+        matched: dict[int, _Track] = {}
+        used: set[int] = set()
+        for distance, h, t in pairs:
+            if distance <= self.match_distance and h not in matched and t not in used:
+                matched[h] = self._tracks[t]
+                used.add(t)
+
+        tracks = []
+        for index, hand in enumerate(hands):
+            track = matched.get(index)
+            center = palm_center(hand)
+            if track is None:
+                track = _Track(center, hand.handedness)
+            else:
+                track.center = center
+                if hand.handedness == track.side or hand.handedness == "Unknown":
+                    track.contrary = 0
+                else:
+                    track.contrary += 1
+                    if track.side == "Unknown" or track.contrary >= self.switch_frames:
+                        track.side, track.contrary = hand.handedness, 0
+            tracks.append(track)
+
+        if len(tracks) == 2 and tracks[0].side == tracks[1].side != "Unknown":
+            # Keep the established (matched), then higher-scoring, hand.
+            keeper = max(
+                range(2),
+                key=lambda i: (i in matched, hands[i].handedness_score),
+            )
+            other = tracks[1 - keeper]
+            other.side = "Left" if tracks[keeper].side == "Right" else "Right"
+            other.contrary = 0
+
+        self._tracks = tracks
+        return [
+            replace(hand, handedness=track.side)
+            for hand, track in zip(hands, tracks)
+        ]
 
 
 def recognize_result(result, recognizer: GestureRecognizer | None = None):
@@ -52,6 +156,8 @@ class _HandState:
     candidate: Gesture = Gesture.UNKNOWN
     consecutive_frames: int = 0
     stable: Gesture = Gesture.UNKNOWN
+    contrary_frames: int = 0
+    published: GestureDetection | None = None
 
 
 class GestureStabilizer:
@@ -61,10 +167,14 @@ class GestureStabilizer:
     disappears is removed immediately, so stale gestures cannot persist.
     """
 
-    def __init__(self, required_frames: int = 4):
+    def __init__(self, required_frames: int = 4, release_frames: int = 1):
         if not isinstance(required_frames, int) or required_frames < 1:
             raise ValueError("required_frames must be a positive integer.")
+        if not isinstance(release_frames, int) or release_frames < 1:
+            raise ValueError("release_frames must be a positive integer.")
         self.required_frames = required_frames
+        # A confirmed gesture survives release_frames - 1 noisy frames.
+        self.release_frames = release_frames
         self._states: dict[str, _HandState] = {}
 
     def reset(self):
@@ -104,8 +214,16 @@ class GestureStabilizer:
                 state.stable = state.candidate
 
             if state.stable is detection.gesture:
+                state.contrary_frames = 0
+                state.published = detection
                 output.append(detection)
+                continue
+            state.contrary_frames += 1
+            if state.published is not None and state.contrary_frames < self.release_frames:
+                output.append(state.published)
             else:
+                state.stable = Gesture.UNKNOWN
+                state.published = None
                 output.append(
                     GestureDetection(
                         Gesture.UNKNOWN, side, 0.0, detection.details

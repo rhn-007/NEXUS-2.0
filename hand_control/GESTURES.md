@@ -48,3 +48,23 @@ profile.
 The current branch provides the recognition and profile-storage backend. A
 dedicated in-app add/edit/delete settings screen is not wired into this
 branch yet.
+
+## Swipe and two-hand events (detection only)
+
+These are published in worker snapshots; no desktop action is attached.
+
+- `swipe_left`, `swipe_right`, `swipe_up`, `swipe_down`: a quick straight hand
+  movement. Let the hand rest briefly before the next swipe. Cursor, pinch and
+  point poses never swipe.
+- `two_hands_open`: both palms open and still for half a second.
+- `zoom_in` / `zoom_out`: both palms open, moving apart or together. Pause
+  before the next zoom.
+
+Swipe directions are from your point of view. If your right hand is reported
+as "Left", set `NEXUS_HAND_MIRROR=1`; the cursor keeps the same direction.
+
+Test without any desktop actions:
+
+```
+D:\NEXUS_MODELS\hand_control\venv\Scripts\python.exe hand_control_live_test.py
+```

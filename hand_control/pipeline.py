@@ -1,0 +1,137 @@
+"""Camera-free recognition pipeline: one MediaPipe result in, one frame out."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import config
+from .activation import ActivationStatus, GestureActivation
+from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
+from .landmarks import HandLandmarks
+from .motion_recognizer import SwipeDirection, SwipeRecognizer
+from .runtime import GestureStabilizer, HandednessStabilizer, hands_from_result
+from .two_hand_recognizer import TwoHandRecognizer
+
+_POINTER_GESTURES = frozenset(
+    {Gesture.TWO_FINGER_CURSOR, Gesture.PINCH, Gesture.POINT}
+)
+
+
+@dataclass(frozen=True)
+class PipelineFrame:
+    hands: tuple[HandLandmarks, ...]
+    detections: tuple[GestureDetection, ...]
+    activation: ActivationStatus
+    pointer_position: tuple[float, float] | None
+    pointer_handedness: str | None
+    motion_events: tuple[str, ...]
+    two_hand_events: tuple[str, ...]
+
+
+class HandPipeline:
+    """Owns all temporal recognition state. It never touches the desktop."""
+
+    def __init__(
+        self, *, recognizer=None, stabilizer=None, activation=None,
+        mirrored: bool | None = None,
+    ):
+        # True when frames are flipped before detection. Events are named from
+        # the user's point of view, while pointer_position always stays in raw
+        # camera coordinates because the desktop layer mirrors it itself.
+        self.mirrored = config.MIRROR_FRAMES if mirrored is None else bool(mirrored)
+        self.recognizer = recognizer or GestureRecognizer()
+        self.stabilizer = stabilizer or GestureStabilizer(
+            required_frames=config.GESTURE_CONFIRM_FRAMES,
+            release_frames=config.GESTURE_RELEASE_FRAMES,
+        )
+        self.activation = activation or GestureActivation(
+            max_frame_gap=config.ACTIVATION_MAX_FRAME_GAP
+        )
+        self.handedness = HandednessStabilizer(
+            config.HANDEDNESS_SWITCH_FRAMES, config.TRACK_MATCH_DISTANCE
+        )
+        self.swipes = SwipeRecognizer(
+            settle_seconds=config.SWIPE_SETTLE_SECONDS,
+            max_sample_gap=config.SWIPE_MAX_SAMPLE_GAP,
+        )
+        self.two_hands = TwoHandRecognizer()
+        self._pointers: dict[str, tuple[float, float]] = {}
+
+    def reset(self) -> None:
+        self.activation.reset()
+        self.stabilizer.reset()
+        self.recognizer.reset()
+        self.handedness.reset()
+        self.swipes.reset()
+        self.two_hands.reset()
+        self._pointers.clear()
+
+    def _user_direction(self, event: SwipeDirection) -> SwipeDirection:
+        if self.mirrored:
+            return event
+        swapped = {
+            SwipeDirection.LEFT: SwipeDirection.RIGHT,
+            SwipeDirection.RIGHT: SwipeDirection.LEFT,
+        }
+        return swapped.get(event, event)
+
+    def set_aspect_ratio(self, ratio: float) -> None:
+        self.recognizer.aspect_ratio = ratio
+        self.swipes.aspect_ratio = ratio
+        self.two_hands.aspect_ratio = ratio
+
+    def process(self, result, *, now: float) -> PipelineFrame:
+        hands = self.handedness.update(hands_from_result(result))
+        sides = [hand.handedness for hand in hands]
+        self.recognizer.reset_missing_hands(sides)
+        raw = [self.recognizer.recognize(hand) for hand in hands]
+        stable = self.stabilizer.update(raw)
+        status = self.activation.update(stable, now=now)
+
+        two_hand_events = self.two_hands.update(hands, stable, now=now)
+        both_open = len(stable) == 2 and all(
+            item.gesture is Gesture.OPEN_PALM for item in stable
+        )
+
+        motion_events = []
+        self.swipes.reset_missing_hands(sides)
+        for hand, seen, held in zip(hands, raw, stable):
+            # Pointing, cursor and pinch movement is never a swipe, and two
+            # open hands moving together belong to zoom.
+            if both_open or _POINTER_GESTURES & {seen.gesture, held.gesture}:
+                self.swipes.reset_hand(hand.handedness)
+                continue
+            event = self.swipes.update(hand, now=now)
+            if event:
+                motion_events.append(self._user_direction(event).value)
+
+        candidates = {}
+        for hand, seen, held in zip(hands, raw, stable):
+            side = held.handedness
+            if side not in {"Left", "Right"} or held.gesture not in _POINTER_GESTURES:
+                continue
+            if seen.gesture is held.gesture or side not in self._pointers:
+                tip = hand.points[8]
+                x = 1.0 - tip.x if self.mirrored else tip.x
+                self._pointers[side] = (
+                    min(1.0, max(0.0, x)),
+                    min(1.0, max(0.0, tip.y)),
+                )
+            # During a noisy frame the pointer stays where it last was.
+            candidates[side] = self._pointers[side]
+        for side in list(self._pointers):
+            if side not in candidates:
+                del self._pointers[side]
+        pointer_side = next(
+            (side for side in ("Right", "Left") if side in candidates), None
+        )
+
+        return PipelineFrame(
+            hands=tuple(hands),
+            detections=tuple(stable),
+            activation=status,
+            pointer_position=candidates.get(pointer_side),
+            pointer_handedness=pointer_side,
+            motion_events=tuple(motion_events),
+            two_hand_events=two_hand_events,
+        )
