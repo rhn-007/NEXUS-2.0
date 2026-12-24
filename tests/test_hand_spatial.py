@@ -25,7 +25,27 @@ class SpatialInteractionTests(unittest.TestCase):
         self.engine = SpatialInteractionEngine(
             panels=[SpatialPanel("p1", 0.30, 0.40), SpatialPanel("p2", 0.70, 0.40)],
             smoothing=1.0,
+            mirror_x=False,
         )
+
+    def test_default_workspace_mirrors_horizontal_hand_coordinates(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)],
+            smoothing=1.0,
+        )
+        # Raw camera x=0.70 is displayed at workspace x=0.30.
+        state = engine.update(frame(positions=(("Right", 0.70, 0.40, 0.0),)))
+        self.assertEqual(state["held_by"], {"Right": "p1"})
+        self.assertAlmostEqual(state["hands"]["Right"][0], 0.30)
+
+        state = engine.update(frame(positions=(("Right", 0.48, 0.40, 0.0),)))
+        self.assertAlmostEqual(engine.panels["p1"].x, 0.52)
+        self.assertAlmostEqual(state["hands"]["Right"][0], 0.52)
+
+    def test_default_smoothing_and_grab_radius_are_responsive(self):
+        engine = SpatialInteractionEngine()
+        self.assertAlmostEqual(engine.smoothing, 0.85)
+        self.assertAlmostEqual(engine.grab_radius, 0.28)
 
     def test_pinching_hand_grabs_nearest_panel_and_moves_it(self):
         state = self.engine.update(frame(positions=(("Right", 0.30, 0.40, 0.0),)))
