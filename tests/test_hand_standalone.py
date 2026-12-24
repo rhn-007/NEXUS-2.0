@@ -1,58 +1,52 @@
-import sys
 import types
 import unittest
 from unittest.mock import patch
 
 from hand_control import standalone
+from hand_control.activation import ActivationStatus
+from hand_control.gesture_recognizer import Gesture, GestureDetection
+from hand_control.protocol import HandWorkerSnapshot
 
 
-class StandaloneDesktopTests(unittest.TestCase):
-    def test_pointer_calls_delegate_to_guarded_desktop_backend(self):
-        calls = []
+def make_snapshot(gesture, x, y):
+    return HandWorkerSnapshot(
+        detections=(GestureDetection(Gesture(gesture), "Right", 0.9, {}),),
+        activation=ActivationStatus(True, "active", 0.0),
+        fps=30.0,
+        hands_detected=1,
+        running=True,
+        hand_positions=(("Right", x, y, 0.0),),
+    )
 
-        class FakeDesktopControlTool:
-            def move_pointer_normalized(self, x, y):
-                calls.append(("move", x, y))
-                return "move-result"
 
-            def click_pointer_normalized(self, x, y):
-                calls.append(("click", x, y))
-                return "click-result"
-
-            def perform_mouse_action(self, action, **kwargs):
-                calls.append(("mouse", action, kwargs))
-                return "mouse-result"
-
-            def execute(self, query):
-                calls.append(("execute", query))
-                return "must-not-be-used"
-
-        fake_module = types.ModuleType("tools.desktop")
-        fake_module.DesktopControlTool = FakeDesktopControlTool
-        with patch.dict(sys.modules, {"tools.desktop": fake_module}):
-            desktop = standalone._StandaloneDesktop()
-
-        self.assertEqual(desktop.move_pointer_normalized(0.2, 0.3), "move-result")
-        self.assertEqual(desktop.click_pointer_normalized(0.4, 0.5), "click-result")
-        self.assertEqual(
-            desktop.perform_mouse_action("scroll", direction="down", amount=3),
-            "mouse-result",
+class StandaloneSpatialTests(unittest.TestCase):
+    def test_spatial_controller_manipulates_virtual_panel_without_desktop_input(self):
+        controller = standalone._SpatialOnlyController()
+        controller.start()
+        controller.update(make_snapshot("pinch", 0.32, 0.46))
+        self.assertEqual(controller.last_state["held_by"], {"Right": "panel-1"})
+        controller.update(make_snapshot("pinch", 0.55, 0.62))
+        panel = next(
+            item for item in controller.last_state["panels"]
+            if item["id"] == "panel-1"
         )
-        self.assertFalse(desktop.execute("confirm").success)
-        self.assertEqual(
-            calls,
-            [
-                ("move", 0.2, 0.3),
-                ("click", 0.4, 0.5),
-                ("mouse", "scroll", {"target": None, "direction": "down", "amount": 3}),
-            ],
-        )
+        self.assertGreater(panel["x"], 0.32)
+        self.assertGreater(panel["y"], 0.46)
+        self.assertFalse(hasattr(controller, "move_pointer_normalized"))
+        self.assertFalse(hasattr(controller, "click_pointer_normalized"))
+
+    def test_releasing_pinch_leaves_panel_at_its_last_position(self):
+        controller = standalone._SpatialOnlyController()
+        controller.start()
+        controller.update(make_snapshot("pinch", 0.32, 0.46))
+        controller.update(make_snapshot("pinch", 0.50, 0.60))
+        before = controller.last_state["panels"][0]
+        controller.update(make_snapshot("open_palm", 0.50, 0.60))
+        after = controller.last_state["panels"][0]
+        self.assertEqual(controller.last_state["held_by"], {})
+        self.assertEqual((after["x"], after["y"]), (before["x"], before["y"]))
 
     def test_standalone_runner_exits_cleanly_when_service_is_already_stopped(self):
-        class FakeController:
-            def __init__(self, desktop):
-                self.desktop = desktop
-
         class FakeService:
             def __init__(self, controller, debug_preview=False):
                 self.controller = controller
@@ -76,8 +70,6 @@ class StandaloneDesktopTests(unittest.TestCase):
 
         with (
             patch.object(standalone.os, "name", "nt"),
-            patch.object(standalone, "_StandaloneDesktop", lambda: object()),
-            patch.object(standalone, "HandControlController", FakeController),
             patch.object(standalone, "HandControlService", FakeService),
         ):
             self.assertEqual(standalone.main([]), 0)
