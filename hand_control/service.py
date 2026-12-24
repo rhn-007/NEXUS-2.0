@@ -1,7 +1,8 @@
 """Main-process bridge to the dedicated hand-control Python environment.
 
 Camera inference runs in the configured D: virtual environment subprocess.
-The main NEXUS process owns the desktop controller.
+The main NEXUS process applies snapshots to the spatial-only interaction
+controller; it does not issue Windows pointer or keyboard actions.
 """
 
 from __future__ import annotations
