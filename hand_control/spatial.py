@@ -72,6 +72,14 @@ class SpatialInteractionEngine:
     def held_objects(self):
         return dict(self._held_by)
 
+    @staticmethod
+    def _clamp_panel_center(panel):
+        cos_r, sin_r = math.cos(panel.rotation), math.sin(panel.rotation)
+        half_x = abs(cos_r) * panel.width / 2 + abs(sin_r) * panel.height / 2
+        half_y = abs(sin_r) * panel.width / 2 + abs(cos_r) * panel.height / 2
+        panel.x = min(1.0 - half_x, max(half_x, panel.x))
+        panel.y = min(1.0 - half_y, max(half_y, panel.y))
+
     def update(self, snapshot):
         """Update virtual objects from one HandWorkerSnapshot."""
         self.last_event = None
@@ -217,8 +225,7 @@ class SpatialInteractionEngine:
             else:
                 panel.x += self.smoothing * (x - panel.x)
                 panel.y += self.smoothing * (y - panel.y)
-                panel.x = min(1.0 - panel.width / 2, max(panel.width / 2, panel.x))
-                panel.y = min(1.0 - panel.height / 2, max(panel.height / 2, panel.y))
+            self._clamp_panel_center(panel)
 
         return self.state()
 
