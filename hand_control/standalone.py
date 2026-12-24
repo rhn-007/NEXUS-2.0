@@ -17,7 +17,9 @@ class _SpatialOnlyController:
     """Controller adapter: spatial updates only, no desktop-input methods."""
 
     def __init__(self):
-        self.engine = SpatialInteractionEngine()
+        self.engine = SpatialInteractionEngine(
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
         self.last_state = self.engine.state()
 
     def start(self):
