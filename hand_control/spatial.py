@@ -39,6 +39,7 @@ class SpatialInteractionEngine:
         self.smoothing = float(smoothing)
         self._held_by = {}
         self._hand_positions = {}
+        self._active = False
         self.last_event = None
 
     @property
@@ -47,10 +48,7 @@ class SpatialInteractionEngine:
 
     def update(self, snapshot):
         """Update virtual objects from one HandWorkerSnapshot."""
-        if (
-            snapshot is None or not snapshot.running or snapshot.error
-            or not snapshot.activation.active
-        ):
+        if snapshot is None or not snapshot.running or snapshot.error:
             self.release_all()
             return self.state()
 
@@ -64,6 +62,11 @@ class SpatialInteractionEngine:
         self._hand_positions = {
             side: (x, y, z) for side, (x, y, z) in hands.items()
         }
+        self._active = bool(snapshot.activation.active)
+        if not self._active:
+            self._release_held()
+            return self.state()
+
         gestures = {
             item.handedness: item.gesture.value
             for item in snapshot.detections
@@ -103,12 +106,16 @@ class SpatialInteractionEngine:
             panel.y = min(1.0, max(0.0, panel.y))
         return self.state()
 
-    def release_all(self):
+    def _release_held(self):
         if self._held_by:
             side, panel_id = next(iter(self._held_by.items()))
             self.last_event = ("released", side, panel_id)
         self._held_by.clear()
+
+    def release_all(self):
+        self._release_held()
         self._hand_positions.clear()
+        self._active = False
 
     def state(self):
         return {
@@ -122,6 +129,7 @@ class SpatialInteractionEngine:
             ),
             "held_by": dict(self._held_by),
             "hands": dict(self._hand_positions),
+            "active": self._active,
             "last_event": self.last_event,
         }
 
