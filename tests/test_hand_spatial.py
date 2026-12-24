@@ -131,6 +131,35 @@ class SpatialInteractionTests(unittest.TestCase):
         state = self.engine.update(frame(positions=(("Right", float("nan"), 0.4, 0.0),)))
         self.assertEqual(state["held_by"], {})
 
+    def test_pinch_on_bottom_right_handle_resizes_panel(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.40, 0.40, 0.24, 0.18)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        # The lower-right handle is at (0.52, 0.49).
+        state = engine.update(frame(positions=(("Right", 0.52, 0.49, 0.0),)))
+        self.assertEqual(state["held_by"], {"Right": "p1"})
+        self.assertEqual(state["held_modes"], {"Right": "resize"})
+
+        state = engine.update(frame(positions=(("Right", 0.66, 0.62, 0.0),)))
+        panel = state["panels"][0]
+        self.assertAlmostEqual(panel["width"], 0.38)
+        self.assertAlmostEqual(panel["height"], 0.31)
+        self.assertAlmostEqual(panel["x"], 0.45)
+        self.assertAlmostEqual(panel["y"], 0.465)
+
+    def test_panel_move_keeps_entire_panel_inside_workspace(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+            smoothing=1.0,
+        )
+        engine.update(frame())
+        state = engine.update(frame(positions=(("Right", 1.0, 1.0, 0.0),)))
+        panel = state["panels"][0]
+        self.assertLessEqual(panel["x"] + panel["width"] / 2, 1.0)
+        self.assertLessEqual(panel["y"] + panel["height"] / 2, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
