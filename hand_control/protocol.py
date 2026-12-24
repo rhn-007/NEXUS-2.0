@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 from .activation import ActivationStatus
 from .gesture_recognizer import Gesture, GestureDetection
@@ -20,15 +21,13 @@ class HandWorkerSnapshot:
     error: str | None = None
     pointer_position: tuple[float, float] | None = None
     pointer_handedness: str | None = None
+    hand_positions: tuple[tuple[str, float, float, float], ...] = ()
     motion_events: tuple[str, ...] = ()
     two_hand_events: tuple[str, ...] = ()
-    # Frame counter from one worker run. Events belong to exactly one sequence
-    # number; 0 means the sender did not provide one.
     sequence: int = 0
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
-    """Convert a snapshot to JSON-compatible primitive values."""
     return {
         "detections": [
             {
@@ -51,6 +50,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "error": snapshot.error,
         "pointer_position": snapshot.pointer_position,
         "pointer_handedness": snapshot.pointer_handedness,
+        "hand_positions": snapshot.hand_positions,
         "motion_events": snapshot.motion_events,
         "two_hand_events": snapshot.two_hand_events,
         "sequence": snapshot.sequence,
@@ -65,7 +65,6 @@ def _gesture(value) -> Gesture:
 
 
 def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
-    """Validate and reconstruct a worker snapshot received over IPC."""
     activation_data = payload.get("activation") or {}
     activation = ActivationStatus(
         active=bool(activation_data.get("active", False)),
@@ -99,6 +98,17 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
     if position is None:
         pointer_handedness = None
 
+    hand_positions = []
+    for item in payload.get("hand_positions") or ():
+        if len(item) != 4 or item[0] not in {"Left", "Right"}:
+            raise ValueError("Each hand position must be (Left|Right, x, y, z).")
+        values = tuple(float(value) for value in item[1:])
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Hand positions must contain finite coordinates.")
+        if not 0.0 <= values[0] <= 1.0 or not 0.0 <= values[1] <= 1.0:
+            raise ValueError("Hand x/y positions must be normalized to 0..1.")
+        hand_positions.append((item[0], *values))
+
     return HandWorkerSnapshot(
         detections=detections,
         activation=activation,
@@ -108,6 +118,7 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         error=payload.get("error"),
         pointer_position=position,
         pointer_handedness=pointer_handedness,
+        hand_positions=tuple(hand_positions),
         motion_events=tuple(str(item) for item in payload.get("motion_events") or ()),
         two_hand_events=tuple(str(item) for item in payload.get("two_hand_events") or ()),
         sequence=int(payload.get("sequence") or 0),
