@@ -219,7 +219,7 @@ class HandControlWorker:
             f"FPS: {fps:.1f}    Hands: {len(raw_pairs)}",
             status.prompt,
             "EVENTS: " + (", ".join(motion_events).upper() if motion_events else "none"),
-            "LIVE DEBUG: REAL MOUSE ACTIONS ENABLED",
+            "SPATIAL DEBUG: VIRTUAL PANELS ONLY",
             "Q / ESC: stop live debug",
         ]
         for index, line in enumerate(lines):
