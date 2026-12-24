@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 from . import config
 from .activation import ActivationStatus, GestureActivation
@@ -143,7 +144,7 @@ class HandPipeline:
             wrist, middle_mcp = hand.points[0], hand.points[9]
             hand_angles.append((
                 hand.handedness,
-                __import__("math").atan2(
+                math.atan2(
                     middle_mcp.y - wrist.y, middle_mcp.x - wrist.x
                 ),
             ))
