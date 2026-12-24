@@ -1,8 +1,8 @@
 """Camera-relative spatial objects and two-hand manipulation.
 
-This module is deliberately independent of Windows input and UI frameworks.
-It turns stable hand snapshots into virtual-panel state; it never moves or
-clicks the operating-system pointer.
+This module is independent of Windows input and UI frameworks. It converts
+stable hand snapshots into virtual-panel state; it never moves or clicks the
+operating-system pointer.
 """
 from __future__ import annotations
 
@@ -28,17 +28,16 @@ class SpatialInteractionEngine:
             raise ValueError("grab_radius must be between 0.05 and 0.5.")
         if not 0.0 < smoothing <= 1.0:
             raise ValueError("smoothing must be greater than 0 and at most 1.")
-        source = panels if panels is not None else (
+        source = list(panels) if panels is not None else [
             SpatialPanel("panel-1", 0.32, 0.46),
             SpatialPanel("panel-2", 0.68, 0.46),
-        )
-        self.panels = {p.panel_id: p for p in source}
-        if len(self.panels) != len(tuple(source)):
+        ]
+        self.panels = {panel.panel_id: panel for panel in source}
+        if len(self.panels) != len(source):
             raise ValueError("panel IDs must be unique.")
         self.grab_radius = float(grab_radius)
         self.smoothing = float(smoothing)
         self._held_by = {}
-        self._pinching = set()
         self.last_event = None
 
     @property
@@ -68,17 +67,14 @@ class SpatialInteractionEngine:
         }
         self.last_event = None
 
-        # Release hands that disappeared or left the pinch pose.
         for side in tuple(self._held_by):
             if side not in hands or gestures.get(side) != "pinch":
                 panel_id = self._held_by.pop(side)
-                self._pinching.discard(side)
                 self.last_event = ("released", side, panel_id)
 
         occupied = set(self._held_by.values())
         for side in ("Left", "Right"):
             if side not in hands or gestures.get(side) != "pinch":
-                self._pinching.discard(side)
                 continue
             x, y, _ = hands[side]
             if side not in self._held_by:
@@ -94,7 +90,6 @@ class SpatialInteractionEngine:
                     continue
                 self._held_by[side] = panel_id
                 occupied.add(panel_id)
-                self._pinching.add(side)
                 self.last_event = ("grabbed", side, panel_id)
 
             panel = self.panels[self._held_by[side]]
@@ -102,7 +97,6 @@ class SpatialInteractionEngine:
             panel.y += self.smoothing * (y - panel.y)
             panel.x = min(1.0, max(0.0, panel.x))
             panel.y = min(1.0, max(0.0, panel.y))
-
         return self.state()
 
     def release_all(self):
@@ -110,17 +104,16 @@ class SpatialInteractionEngine:
             side, panel_id = next(iter(self._held_by.items()))
             self.last_event = ("released", side, panel_id)
         self._held_by.clear()
-        self._pinching.clear()
 
     def state(self):
         return {
             "panels": tuple(
                 {
-                    "id": p.panel_id, "x": p.x, "y": p.y,
-                    "width": p.width, "height": p.height,
-                    "rotation": p.rotation,
+                    "id": panel.panel_id, "x": panel.x, "y": panel.y,
+                    "width": panel.width, "height": panel.height,
+                    "rotation": panel.rotation,
                 }
-                for p in self.panels.values()
+                for panel in self.panels.values()
             ),
             "held_by": dict(self._held_by),
             "last_event": self.last_event,
