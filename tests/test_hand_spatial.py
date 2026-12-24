@@ -7,7 +7,7 @@ from hand_control.protocol import HandWorkerSnapshot
 from hand_control.spatial import SpatialInteractionEngine, SpatialPanel
 
 
-def frame(gesture="pinch", positions=(("Right", 0.32, 0.46, 0.0),), active=True):
+def frame(gesture="pinch", positions=(("Right", 0.32, 0.46, 0.0),), active=True, angles=(("Right", 0.0),)):
     detections = tuple(
         GestureDetection(Gesture(gesture), side, 0.9, {})
         for side, *_ in positions
@@ -16,7 +16,7 @@ def frame(gesture="pinch", positions=(("Right", 0.32, 0.46, 0.0),), active=True)
         detections=detections,
         activation=ActivationStatus(active, "active" if active else "disabled", 0.0),
         fps=30.0, hands_detected=len(positions), running=True,
-        hand_positions=positions,
+        hand_positions=positions, hand_angles=angles,
     )
 
 
@@ -147,6 +147,55 @@ class SpatialInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(panel["height"], 0.31)
         self.assertAlmostEqual(panel["x"], 0.47)
         self.assertAlmostEqual(panel["y"], 0.465)
+
+    def test_two_finger_cursor_rotates_panel_with_wrist(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        state = engine.update(frame(
+            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", 0.0),),
+        ))
+        self.assertEqual(state["held_by"], {"Right": "p1"})
+        self.assertEqual(state["held_modes"], {"Right": "rotate"})
+
+        state = engine.update(frame(
+            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", 0.65),),
+        ))
+        self.assertAlmostEqual(state["panels"][0]["rotation"], 0.65)
+
+    def test_rotation_uses_shortest_angle_across_pi_boundary(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40, rotation=3.10)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        engine.update(frame(
+            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", 3.10),),
+        ))
+        state = engine.update(frame(
+            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", -3.10),),
+        ))
+        self.assertAlmostEqual(state["panels"][0]["rotation"], -3.083185307, places=6)
+
+    def test_open_hand_releases_rotating_panel(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)],
+            mirror_x=False, grab_confirm_frames=1, release_confirm_frames=1,
+        )
+        engine.update(frame(
+            "two_finger_cursor", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", 0.0),),
+        ))
+        state = engine.update(frame(
+            "open_palm", (("Right", 0.30, 0.40, 0.0),),
+            angles=(("Right", 0.0),),
+        ))
+        self.assertEqual(state["held_by"], {})
+        self.assertEqual(state["last_event"], ("released", "Right", "p1"))
 
     def test_panel_move_keeps_entire_panel_inside_workspace(self):
         engine = SpatialInteractionEngine(
