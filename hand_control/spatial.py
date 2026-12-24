@@ -151,11 +151,13 @@ class SpatialInteractionEngine:
             for panel_id, panel in self.panels.items():
                 if panel_id in occupied:
                     continue
-                left = panel.x - panel.width / 2
-                top = panel.y - panel.height / 2
-                handle_x, handle_y = left + panel.width, top + panel.height
-                handle_distance = math.hypot(handle_x - x, handle_y - y)
-                center_distance = math.hypot(panel.x - x, panel.y - y)
+                dx, dy = x - panel.x, y - panel.y
+                cos_r, sin_r = math.cos(panel.rotation), math.sin(panel.rotation)
+                local_x = cos_r * dx + sin_r * dy
+                local_y = -sin_r * dx + cos_r * dy
+                handle_x, handle_y = panel.width / 2, panel.height / 2
+                handle_distance = math.hypot(handle_x - local_x, handle_y - local_y)
+                center_distance = math.hypot(dx, dy)
                 if gesture == "pinch" and handle_distance <= self.RESIZE_HANDLE_RADIUS:
                     candidates.append((0, handle_distance, panel_id, "resize"))
                 elif center_distance <= self.grab_radius:
@@ -173,8 +175,8 @@ class SpatialInteractionEngine:
             self._missing_counts[side] = 0
             if mode == "resize":
                 self._resize_origins[side] = (
-                    panel.x - panel.width / 2,
-                    panel.y - panel.height / 2,
+                    panel.x, panel.y, panel.rotation,
+                    panel.width, panel.height,
                 )
             elif mode == "rotate":
                 self._rotation_origins[side] = (panel.rotation, hand_angles[side])
@@ -187,15 +189,19 @@ class SpatialInteractionEngine:
             panel = self.panels[panel_id]
             mode = self._held_modes.get(side)
             if mode == "resize":
-                left, top = self._resize_origins[side]
-                width = min(self.MAX_PANEL_WIDTH, max(self.MIN_PANEL_WIDTH, x - left))
-                height = min(self.MAX_PANEL_HEIGHT, max(self.MIN_PANEL_HEIGHT, y - top))
-                width = min(width, 1.0 - left)
-                height = min(height, 1.0 - top)
+                origin_x, origin_y, origin_rotation, origin_width, origin_height = self._resize_origins[side]
+                dx, dy = x - origin_x, y - origin_y
+                cos_r, sin_r = math.cos(origin_rotation), math.sin(origin_rotation)
+                local_x = cos_r * dx + sin_r * dy
+                local_y = -sin_r * dx + cos_r * dy
+                width = min(self.MAX_PANEL_WIDTH, max(self.MIN_PANEL_WIDTH, local_x + origin_width / 2))
+                height = min(self.MAX_PANEL_HEIGHT, max(self.MIN_PANEL_HEIGHT, local_y + origin_height / 2))
+                shift_x = (width - origin_width) / 2
+                shift_y = (height - origin_height) / 2
                 panel.width = width
                 panel.height = height
-                panel.x = left + width / 2
-                panel.y = top + height / 2
+                panel.x = origin_x + cos_r * shift_x - sin_r * shift_y
+                panel.y = origin_y + sin_r * shift_x + cos_r * shift_y
             elif mode == "rotate":
                 if side not in hand_angles or side not in self._rotation_origins:
                     continue
