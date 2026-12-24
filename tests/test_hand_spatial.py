@@ -26,14 +26,16 @@ class SpatialInteractionTests(unittest.TestCase):
             panels=[SpatialPanel("p1", 0.30, 0.40), SpatialPanel("p2", 0.70, 0.40)],
             smoothing=1.0,
             mirror_x=False,
+            grab_confirm_frames=1,
+            release_confirm_frames=1,
         )
 
     def test_default_workspace_mirrors_horizontal_hand_coordinates(self):
         engine = SpatialInteractionEngine(
             panels=[SpatialPanel("p1", 0.30, 0.40)],
             smoothing=1.0,
+            grab_confirm_frames=1,
         )
-        # Raw camera x=0.70 is displayed at workspace x=0.30.
         state = engine.update(frame(positions=(("Right", 0.70, 0.40, 0.0),)))
         self.assertEqual(state["held_by"], {"Right": "p1"})
         self.assertAlmostEqual(state["hands"]["Right"][0], 0.30)
@@ -46,6 +48,9 @@ class SpatialInteractionTests(unittest.TestCase):
         engine = SpatialInteractionEngine()
         self.assertAlmostEqual(engine.smoothing, 0.85)
         self.assertAlmostEqual(engine.grab_radius, 0.28)
+        self.assertEqual(engine.grab_confirm_frames, 2)
+        self.assertEqual(engine.release_confirm_frames, 2)
+        self.assertEqual(engine.tracking_loss_frames, 3)
 
     def test_pinching_hand_grabs_nearest_panel_and_moves_it(self):
         state = self.engine.update(frame(positions=(("Right", 0.30, 0.40, 0.0),)))
@@ -62,6 +67,38 @@ class SpatialInteractionTests(unittest.TestCase):
         self.assertEqual(state["held_by"], {})
         self.assertEqual(state["last_event"], ("released", "Right", "p1"))
         self.assertAlmostEqual(self.engine.panels["p1"].x, 0.30)
+
+    def test_grab_requires_consecutive_pinch_frames(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)], mirror_x=False,
+            grab_confirm_frames=2,
+        )
+        self.assertEqual(engine.update(frame())["held_by"], {})
+        self.assertEqual(engine.update(frame())["held_by"], {"Right": "p1"})
+
+    def test_brief_pinch_dropout_does_not_release_panel(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)], mirror_x=False,
+            grab_confirm_frames=1, release_confirm_frames=2,
+        )
+        engine.update(frame())
+        self.assertEqual(engine.update(frame("open_palm"))["held_by"], {"Right": "p1"})
+        self.assertEqual(engine.update(frame())["held_by"], {"Right": "p1"})
+        self.assertEqual(engine.update(frame("open_palm"))["held_by"], {"Right": "p1"})
+        self.assertEqual(engine.update(frame("open_palm"))["held_by"], {})
+
+    def test_brief_tracking_dropout_keeps_grab_and_panel_position(self):
+        engine = SpatialInteractionEngine(
+            panels=[SpatialPanel("p1", 0.30, 0.40)], mirror_x=False,
+            grab_confirm_frames=1, tracking_loss_frames=2,
+        )
+        engine.update(frame())
+        before = (engine.panels["p1"].x, engine.panels["p1"].y)
+        missing = frame(positions=())
+        self.assertEqual(engine.update(missing)["held_by"], {"Right": "p1"})
+        self.assertEqual(engine.update(missing)["held_by"], {"Right": "p1"})
+        self.assertEqual((engine.panels["p1"].x, engine.panels["p1"].y), before)
+        self.assertEqual(engine.update(missing)["held_by"], {})
 
     def test_both_hands_can_hold_different_panels(self):
         state = self.engine.update(frame(positions=(
