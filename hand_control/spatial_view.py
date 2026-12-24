@@ -73,6 +73,15 @@ def run_spatial_workspace(controller) -> int:
                 painter.setPen(QPen(accent, 2 if is_held else 1.4))
                 painter.setBrush(QBrush(fill))
                 painter.drawRoundedRect(rect, 13, 13)
+
+                # The lower-right grip is the dedicated resize target.
+                handle_x, handle_y = rect.right(), rect.bottom()
+                painter.setPen(QPen(accent, 1.5))
+                painter.setBrush(QBrush(QColor(255, 155, 55, 70)))
+                painter.drawEllipse(QRectF(handle_x - 7, handle_y - 7, 14, 14))
+                painter.drawLine(int(handle_x - 3), int(handle_y + 3),
+                                 int(handle_x + 3), int(handle_y - 3))
+
                 painter.setPen(QColor(255, 190, 120))
                 painter.setFont(QFont("Segoe UI", 12, QFont.Weight.DemiBold))
                 painter.drawText(rect.adjusted(16, 12, -12, -12),
@@ -82,7 +91,7 @@ def run_spatial_workspace(controller) -> int:
                 painter.setFont(QFont("Segoe UI", 9))
                 painter.drawText(rect.adjusted(16, 38, -12, -10),
                                  Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                                 "SPATIAL PANEL  /  READY")
+                                 "PINCH CENTER TO MOVE  /  CORNER TO RESIZE")
 
             side_colors = {
                 "Left": QColor(90, 190, 255),
