@@ -65,6 +65,7 @@ class SpatialInteractionEngine:
         self._release_counts = {}
         self._missing_counts = {}
         self._resize_origins = {}
+        self._rotation_origins = {}
         self.last_event = None
 
     @property
@@ -93,6 +94,10 @@ class SpatialInteractionEngine:
             hands[side] = (x, y, z)
 
         self._hand_positions = dict(hands)
+        hand_angles = {
+            side: float(angle) for side, angle in getattr(snapshot, "hand_angles", ())
+            if side in {"Left", "Right"} and math.isfinite(float(angle))
+        }
         self._active = bool(snapshot.activation.active)
         if not self._active:
             self._release_held()
@@ -113,7 +118,10 @@ class SpatialInteractionEngine:
                 continue
 
             self._missing_counts[side] = 0
-            if gestures.get(side) == "pinch":
+            expected_gesture = (
+                "two_finger_cursor" if self._held_modes.get(side) == "rotate" else "pinch"
+            )
+            if gestures.get(side) == expected_gesture:
                 self._release_counts[side] = 0
             else:
                 count = self._release_counts.get(side, 0) + 1
@@ -128,7 +136,8 @@ class SpatialInteractionEngine:
                 continue
             if side in self._held_by:
                 continue
-            if gestures.get(side) != "pinch":
+            gesture = gestures.get(side)
+            if gesture not in {"pinch", "two_finger_cursor"}:
                 self._grab_counts[side] = 0
                 continue
 
@@ -147,10 +156,12 @@ class SpatialInteractionEngine:
                 handle_x, handle_y = left + panel.width, top + panel.height
                 handle_distance = math.hypot(handle_x - x, handle_y - y)
                 center_distance = math.hypot(panel.x - x, panel.y - y)
-                if handle_distance <= self.RESIZE_HANDLE_RADIUS:
+                if gesture == "pinch" and handle_distance <= self.RESIZE_HANDLE_RADIUS:
                     candidates.append((0, handle_distance, panel_id, "resize"))
                 elif center_distance <= self.grab_radius:
-                    candidates.append((1, center_distance, panel_id, "move"))
+                    mode = "rotate" if gesture == "two_finger_cursor" else "move"
+                    if mode != "rotate" or side in hand_angles:
+                        candidates.append((1, center_distance, panel_id, mode))
             if not candidates:
                 continue
             _, _, panel_id, mode = min(candidates)
@@ -165,6 +176,8 @@ class SpatialInteractionEngine:
                     panel.x - panel.width / 2,
                     panel.y - panel.height / 2,
                 )
+            elif mode == "rotate":
+                self._rotation_origins[side] = (panel.rotation, hand_angles[side])
             self.last_event = ("grabbed", side, panel_id)
 
         for side, panel_id in tuple(self._held_by.items()):
@@ -172,7 +185,8 @@ class SpatialInteractionEngine:
                 continue
             x, y, _ = hands[side]
             panel = self.panels[panel_id]
-            if self._held_modes.get(side) == "resize":
+            mode = self._held_modes.get(side)
+            if mode == "resize":
                 left, top = self._resize_origins[side]
                 width = min(self.MAX_PANEL_WIDTH, max(self.MIN_PANEL_WIDTH, x - left))
                 height = min(self.MAX_PANEL_HEIGHT, max(self.MIN_PANEL_HEIGHT, y - top))
@@ -182,6 +196,18 @@ class SpatialInteractionEngine:
                 panel.height = height
                 panel.x = left + width / 2
                 panel.y = top + height / 2
+            elif mode == "rotate":
+                if side not in hand_angles or side not in self._rotation_origins:
+                    continue
+                start_rotation, start_angle = self._rotation_origins[side]
+                delta = math.atan2(
+                    math.sin(hand_angles[side] - start_angle),
+                    math.cos(hand_angles[side] - start_angle),
+                )
+                panel.rotation = math.atan2(
+                    math.sin(start_rotation + delta),
+                    math.cos(start_rotation + delta),
+                )
             else:
                 panel.x += self.smoothing * (x - panel.x)
                 panel.y += self.smoothing * (y - panel.y)
@@ -194,6 +220,7 @@ class SpatialInteractionEngine:
         panel_id = self._held_by.pop(side, None)
         self._held_modes.pop(side, None)
         self._resize_origins.pop(side, None)
+        self._rotation_origins.pop(side, None)
         self._release_counts.pop(side, None)
         self._missing_counts.pop(side, None)
         self._grab_counts[side] = 0
@@ -208,6 +235,7 @@ class SpatialInteractionEngine:
         self._release_counts.clear()
         self._missing_counts.clear()
         self._resize_origins.clear()
+        self._rotation_origins.clear()
 
     def release_all(self):
         self._release_held()
