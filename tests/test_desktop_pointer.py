@@ -15,11 +15,11 @@ class DesktopPointerTests(unittest.TestCase):
         with patch.object(DesktopControlTool, "_screen_dimensions", return_value=(1920, 1080)):
             self.assertEqual(
                 self.tool._normalized_screen_point(1.0, 0.5),
-                (0, 540),
+                (1919, 540),
             )
             self.assertEqual(
                 self.tool._normalized_screen_point(0.0, 0.5),
-                (1919, 540),
+                (0, 540),
             )
 
     def test_normalized_pointer_rejects_invalid_coordinates(self):

@@ -1,128 +1,276 @@
-"""Fullscreen PySide6 renderer for the standalone spatial workspace."""
+"""PySide6 presentation: the panel overlay and the control/settings window.
 
+Both widgets only read the HandIntelligence host, so another Qt front end can
+embed them.
+"""
 from __future__ import annotations
 
+from dataclasses import fields, replace
 
-def run_spatial_workspace(controller) -> int:
-    """Display virtual panels and tracked hands; no desktop input is emitted."""
-    from PySide6.QtCore import Qt, QTimer, QRectF
-    from PySide6.QtGui import QColor, QFont, QPainter, QPen, QBrush
-    from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import Qt, QTimer, QRectF
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
+    QLabel, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+)
 
-    class Workspace(QWidget):
-        def __init__(self):
-            super().__init__()
-            self.setWindowTitle("NEXUS Spatial Workspace")
-            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            self.setStyleSheet("background-color: #08090c;")
-            self.timer = QTimer(self)
-            self.timer.timeout.connect(self.update)
-            self.timer.start(33)
+from .settings import ASSIGNABLE_GESTURES, HandSettings
 
-        def keyPressEvent(self, event):
-            if event.key() in (Qt.Key.Key_Q, Qt.Key.Key_Escape):
-                self.close()
+ORANGE = QColor(255, 140, 40)
+SIDE_COLORS = {"Right": QColor(255, 180, 70), "Left": QColor(255, 110, 40)}
+STYLE = """
+QWidget { background: #0b0b0d; color: #f2e6da; font-family: 'Segoe UI'; font-size: 10pt; }
+QPushButton { border: 1px solid #ff8c28; border-radius: 6px; padding: 6px 12px; }
+QPushButton:hover { background: #2a1a0c; }
+QLabel#title { color: #ff8c28; font-size: 15pt; font-weight: 600; }
+"""
+
+
+class Overlay(QWidget):
+    """Full-screen panels and hand markers.
+
+    Transparent and click-through over Windows; opaque in spatial-only mode.
+    """
+
+    def __init__(self, host, *, transparent=True):
+        super().__init__()
+        self.host, self.transparent = host, transparent
+        self.setWindowTitle("NEXUS Spatial Workspace")
+        if transparent:
+            self.setWindowFlags(
+                Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput
+                | Qt.WindowType.WindowDoesNotAcceptFocus)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Q, Qt.Key.Key_Escape):
+            self.close()
+
+    def paintEvent(self, _event):
+        state = self.host.dispatcher.last_state
+        width, height = self.width(), self.height()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.transparent:
+            painter.fillRect(self.rect(), QColor(7, 8, 10))
+        held = set(state["held_by"].values())
+        for panel in state["panels"]:
+            painter.save()
+            painter.translate(panel["x"] * width, panel["y"] * height)
+            painter.rotate(panel["rotation"] * 57.295779513)
+            rect = QRectF(-panel["width"] * width / 2, -panel["height"] * height / 2,
+                          panel["width"] * width, panel["height"] * height)
+            painter.setPen(QPen(ORANGE, 3 if panel["id"] in held else 1.4))
+            painter.setBrush(QColor(20, 20, 24, 225))
+            painter.drawRoundedRect(rect, 13, 13)
+            painter.setBrush(QColor(255, 155, 55, 110))
+            painter.drawEllipse(rect.bottomRight(), 9, 9)
+            painter.setPen(QColor(255, 190, 120))
+            painter.drawText(rect.adjusted(16, 12, -12, -12), Qt.AlignmentFlag.AlignTop,
+                             panel["id"].replace("-", " ").upper())
+            painter.restore()
+        for side, hand in state["hands"].items():
+            x, y = hand["x"] * width, hand["y"] * height
+            color = QColor(SIDE_COLORS[side])
+            color.setAlpha(90 if hand["lost"] or not state["active"] else 255)
+            painter.setPen(QPen(color, 4 if hand["action"] not in ("idle", "cursor") else 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QRectF(x - 16, y - 16, 32, 32))
+            painter.drawText(int(x + 22), int(y - 8), f"{side.upper()}  {hand['action']}")
+        snapshot = self.host.snapshot
+        status = "ACTIVE" if state["active"] else "STANDBY - hold right-hand PEACE to activate"
+        if snapshot is None or not snapshot.running:
+            status = "HAND CONTROL OFF"
+        elif snapshot.activation.hold_progress > 0:
+            status += f"  {int(snapshot.activation.hold_progress * 100)}%"
+        painter.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
+        painter.setPen(QColor(255, 174, 82))
+        painter.drawText(24, height - 60, f"NEXUS HAND  •  {status}  •  CTRL+ALT+H STOPS")
+        painter.end()
+
+
+SETTING_LABELS = {
+    "camera_index": "Camera number", "tracking_confidence": "Tracking confidence",
+    "mirror_frames": "Camera already mirrored", "swap_hands": "Swap left/right hand",
+    "activation_seconds": "Activation hold (s)", "windows_enabled": "Windows control",
+    "nexus_enabled": "NEXUS panels", "window_swipes": "Swipe window actions",
+    "confirm_sensitive_clicks": "Confirm sensitive clicks", "all_monitors": "Use all monitors",
+    "cursor_sensitivity": "Cursor sensitivity", "movement_smoothing": "Movement smoothing",
+    "movement_deadzone": "Movement dead zone", "rotation_smoothing": "Rotation smoothing",
+    "rotation_sensitivity": "Rotation sensitivity",
+    "rotation_deadzone_degrees": "Rotation dead zone (deg)",
+    "scroll_sensitivity": "Scroll sensitivity", "scroll_natural": "Natural scrolling",
+    "drag_threshold": "Drag threshold", "grab_confirm_frames": "Pinch confirm (frames)",
+    "release_confirm_frames": "Release confirm (frames)",
+    "tracking_grace_frames": "Tracking-loss grace (frames)", "hold_seconds": "Click-and-hold (s)",
+    "right_click_seconds": "Right-click hold (s)", "right_click_gesture": "Right-click pose",
+    "scroll_gesture": "Scroll pose",
+}
+
+
+class ControlPanel(QWidget):
+    """Enable/disable, live status, calibration and settings."""
+
+    def __init__(self, host, overlay=None):
+        super().__init__()
+        self.host, self.overlay = host, overlay
+        self._corner = None
+        self.setWindowTitle("NEXUS Hand Control")
+        self.setStyleSheet(STYLE)
+        root = QVBoxLayout(self)
+        title = QLabel("NEXUS HAND CONTROL")
+        title.setObjectName("title")
+        root.addWidget(title)
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        root.addWidget(self.status)
+        row = QHBoxLayout()
+        for text, slot in (("Start", self.start), ("Stop", self.host.stop),
+                           ("Calibrate", self.calibrate), ("Reset settings", self.reset)):
+            button = QPushButton(text)
+            button.clicked.connect(lambda _=False, s=slot: s())
+            row.addWidget(button)
+        root.addLayout(row)
+        self.hint = QLabel("Camera at eye level, both hands visible, light in front of you.")
+        self.hint.setWordWrap(True)
+        root.addWidget(self.hint)
+        form_host = QWidget()
+        form = QFormLayout(form_host)
+        self.editors = {}
+        for item in fields(HandSettings):
+            editor = self._editor(item.name, getattr(host.settings, item.name))
+            if editor is not None:
+                self.editors[item.name] = editor
+                form.addRow(SETTING_LABELS[item.name], editor)
+        apply = QPushButton("Apply and save settings")
+        apply.clicked.connect(lambda _=False: self.apply())
+        form.addRow(apply)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(form_host)
+        root.addWidget(scroll)
+        self.resize(460, 640)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(33)
+        self._ticks = 0
+
+    def _editor(self, name, value):
+        if name in ("left", "right", "top", "bottom"):
+            return None  # set by calibration
+        if isinstance(value, bool):
+            box = QCheckBox()
+            box.setChecked(value)
+            return box
+        if isinstance(value, str):
+            box = QComboBox()
+            box.addItems(ASSIGNABLE_GESTURES)
+            box.setCurrentText(value)
+            return box
+        box = QSpinBox() if isinstance(value, int) else QDoubleSpinBox()
+        if isinstance(box, QDoubleSpinBox):
+            box.setDecimals(3)
+            box.setSingleStep(0.005 if name in ("movement_deadzone", "drag_threshold") else 0.05)
+        box.setRange(*HandSettings.LIMITS[name])
+        box.setValue(value)
+        return box
+
+    def _values(self):
+        result = {}
+        for name, editor in self.editors.items():
+            if isinstance(editor, QCheckBox):
+                result[name] = editor.isChecked()
+            elif isinstance(editor, QComboBox):
+                result[name] = editor.currentText()
             else:
-                super().keyPressEvent(event)
+                result[name] = editor.value()
+        return result
 
-        def paintEvent(self, event):
-            state = controller.last_state
-            width, height = self.width(), self.height()
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.fillRect(self.rect(), QColor(7, 9, 13))
+    def apply(self):
+        self.host.update_settings(replace(self.host.settings, **self._values()))
 
-            # Subtle spatial grid.
-            grid_pen = QPen(QColor(255, 130, 30, 22), 1)
-            painter.setPen(grid_pen)
-            step = 48
-            for x in range(0, width, step):
-                painter.drawLine(x, 0, x, height)
-            for y in range(0, height, step):
-                painter.drawLine(0, y, width, y)
+    def reset(self):
+        defaults = HandSettings()
+        self.host.update_settings(defaults)
+        for name, editor in self.editors.items():
+            value = getattr(defaults, name)
+            if isinstance(editor, QCheckBox):
+                editor.setChecked(value)
+            elif isinstance(editor, QComboBox):
+                editor.setCurrentText(value)
+            else:
+                editor.setValue(value)
 
-            painter.setPen(QColor(255, 174, 82))
-            painter.setFont(QFont("Segoe UI", 15, QFont.Weight.DemiBold))
-            painter.drawText(36, 48, "N E X U S   /   SPATIAL WORKSPACE")
-            painter.setPen(QColor(155, 164, 177))
-            painter.setFont(QFont("Segoe UI", 10))
-            instruction = (
-                "PINCH TO MOVE  •  PINCH CORNER TO RESIZE  •  TWIST WRIST WHILE PINCHING TO ROTATE"
-                if state.get("active")
-                else "HOLD RIGHT-HAND PEACE FOR 2 SECONDS TO ACTIVATE"
-            )
-            painter.drawText(38, 72, instruction)
+    def start(self):
+        try:
+            self.host.start()
+        except Exception as error:
+            self.hint.setText(f"Could not start: {type(error).__name__}: {error}")
 
-            panels = state.get("panels", ())
-            held = state.get("held_by", {})
-            for panel in panels:
-                cx = panel["x"] * width
-                cy = panel["y"] * height
-                pw = panel["width"] * width
-                ph = panel["height"] * height
-                painter.save()
-                painter.translate(cx, cy)
-                painter.rotate(panel.get("rotation", 0.0) * 57.295779513)
-                rect = QRectF(-pw / 2, -ph / 2, pw, ph)
-                is_held = panel["id"] in held.values()
-                accent = QColor(255, 155, 55) if is_held else QColor(255, 125, 35)
-                for glow_width, alpha in ((13, 18), (7, 35)):
-                    glow = QColor(accent)
-                    glow.setAlpha(alpha)
-                    painter.setPen(QPen(glow, glow_width))
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.drawRoundedRect(rect, 13, 13)
-                fill = QColor(20, 22, 28, 224)
-                painter.setPen(QPen(accent, 2 if is_held else 1.4))
-                painter.setBrush(QBrush(fill))
-                painter.drawRoundedRect(rect, 13, 13)
+    def calibrate(self):
+        """Three clicks: begin, capture top-left, capture bottom-right."""
+        snapshot = self.host.snapshot
+        hands = {side: (x, y) for side, x, y, _ in (snapshot.hand_positions if snapshot else ())}
+        if self._corner is None:
+            self._corner = ()
+            self.host.dispatcher.cancel_all("calibrating")
+            self.hint.setText("Hold your right hand at the TOP-LEFT of your comfortable reach, "
+                              "then click Calibrate again (use the mouse).")
+            return
+        if "Right" not in hands:
+            self.hint.setText("Right hand not detected. Show it and click Calibrate again.")
+        elif self._corner == ():
+            self._corner = hands["Right"]
+            self.hint.setText("Now hold it at the BOTTOM-RIGHT and click Calibrate again.")
+        else:
+            (left, top), (right, bottom) = self._corner, hands["Right"]
+            self._corner = None
+            if right - left < 0.15 or bottom - top < 0.15:
+                self.hint.setText("Those corners are too close together. Calibration unchanged.")
+                return
+            self.host.update_settings(replace(
+                self.host.settings, left=left, right=right, top=top, bottom=bottom))
+            self.hint.setText("Calibration saved.")
 
-                # The lower-right grip is the dedicated resize target.
-                handle_x, handle_y = rect.right(), rect.bottom()
-                painter.setPen(QPen(accent, 1.5))
-                painter.setBrush(QBrush(QColor(255, 155, 55, 70)))
-                painter.drawEllipse(QRectF(handle_x - 7, handle_y - 7, 14, 14))
-                painter.drawLine(int(handle_x - 3), int(handle_y + 3),
-                                 int(handle_x + 3), int(handle_y - 3))
+    def tick(self):
+        if self.host.poll() == "emergency":
+            self.hint.setText("Stopped with Ctrl+Alt+H.")
+        if self.overlay:
+            self.overlay.update()
+        self._ticks += 1
+        if self._ticks % 5:
+            return
+        snapshot, state = self.host.snapshot, self.host.dispatcher.last_state
+        connected = bool(snapshot and snapshot.running and not snapshot.error)
+        lines = [f"Camera: {'connected' if connected else 'off'}"
+                 + (f"  ({snapshot.fps:.0f} FPS)" if connected else ""),
+                 f"Activated: {'yes' if state['active'] else 'no'}"]
+        detections = {d.handedness: d for d in (snapshot.detections if snapshot else ())}
+        for side in ("Left", "Right"):
+            hand, seen = state["hands"].get(side), detections.get(side)
+            if hand is None:
+                lines.append(f"{side} hand: not detected")
+                continue
+            text = f"{side} hand: {hand['gesture']} | {hand['action']}"
+            if seen:
+                text += f" | pose {seen.confidence:.0%}"
+            if hand["target_type"]:
+                text += f" | owns {hand['target_type']} {hand['target']}"
+            if hand["lost"]:
+                text += " | TRACKING LOST"
+            lines.append(text)
+        if state["message"]:
+            lines.append(state["message"])
+        if self.host.error:
+            lines.append(f"Error: {self.host.error}")
+        self.status.setText("\n".join(lines))
 
-                painter.setPen(QColor(255, 190, 120))
-                painter.setFont(QFont("Segoe UI", 12, QFont.Weight.DemiBold))
-                painter.drawText(rect.adjusted(16, 12, -12, -12),
-                                 Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                                 panel["id"].replace("-", " ").upper())
-                painter.setPen(QColor(130, 143, 160))
-                painter.setFont(QFont("Segoe UI", 9))
-                painter.drawText(rect.adjusted(16, 38, -12, -10),
-                                 Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                                 "PINCH CENTER: MOVE + WRIST TWIST: ROTATE  /  CORNER: RESIZE")
-                painter.restore()
-
-            side_colors = {
-                "Left": QColor(90, 190, 255),
-                "Right": QColor(255, 170, 70),
-            }
-            for side, position in state.get("hands", {}).items():
-                x, y, _ = position
-                px, py = x * width, y * height
-                color = side_colors.get(side, QColor(255, 255, 255))
-                painter.setPen(QPen(color, 2))
-                painter.setBrush(QBrush(QColor(color.red(), color.green(), color.blue(), 35)))
-                painter.drawEllipse(QRectF(px - 19, py - 19, 38, 38))
-                painter.setBrush(QBrush(color))
-                painter.drawEllipse(QRectF(px - 4, py - 4, 8, 8))
-                painter.setPen(color)
-                painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
-                painter.drawText(int(px + 24), int(py - 10), side.upper())
-
-            painter.setPen(QColor(130, 140, 155))
-            painter.setFont(QFont("Segoe UI", 9))
-            painter.drawText(36, height - 28,
-                             "SPATIAL TRACKING  •  WINDOWS INPUT DISABLED  •  Q / ESC TO EXIT")
-            painter.end()
-
-    app = QApplication.instance() or QApplication([])
-    window = Workspace()
-    window.showFullScreen()
-    window.activateWindow()
-    window.setFocus()
-    return app.exec()
+    def closeEvent(self, event):
+        self.timer.stop()
+        self.host.stop()
+        if self.overlay:
+            self.overlay.close()
+        QApplication.instance().quit()
+        super().closeEvent(event)

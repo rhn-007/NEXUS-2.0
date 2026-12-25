@@ -1,20 +1,21 @@
 """Main-process bridge to the dedicated hand-control Python environment.
 
 Camera inference runs in the configured D: virtual environment subprocess.
-The main NEXUS process applies snapshots to the spatial-only interaction
-controller; it does not issue Windows pointer or keyboard actions.
+The host process applies snapshots to the interaction dispatcher, which
+touches Windows only when it has been given a desktop backend.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 import json
+import os
 import subprocess
 import threading
 
 from . import config
 from .activation import ActivationStatus
-from .spatial import SpatialInteractionController
+from .dispatcher import InteractionDispatcher
 from .protocol import HandWorkerSnapshot, snapshot_from_payload
 
 
@@ -24,19 +25,21 @@ class HandControlService:
     def __init__(
         self,
         *,
-        controller: SpatialInteractionController | None = None,
+        controller: InteractionDispatcher | None = None,
         python_executable=None,
         process_factory=subprocess.Popen,
         repository_root=None,
         debug_preview: bool = False,
+        environment: dict | None = None,
     ):
-        self.controller = controller or SpatialInteractionController()
+        self.controller = controller or InteractionDispatcher()
         self.python_executable = Path(python_executable or config.HAND_PYTHON)
         self.process_factory = process_factory
         self.repository_root = Path(
             repository_root or Path(__file__).resolve().parents[1]
         )
         self.debug_preview = bool(debug_preview)
+        self.environment = dict(environment or {})
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._process = None
@@ -91,6 +94,7 @@ class HandControlService:
                 text=True,
                 encoding="utf-8",
                 bufsize=1,
+                **({"env": {**os.environ, **self.environment}} if self.environment else {}),
             )
         except Exception:
             self.controller.stop(timeout=2.0)

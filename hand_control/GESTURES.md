@@ -1,5 +1,8 @@
 # NEXUS movement gestures
 
+> Applies to the older `HandControlController` only. The current two-hand mode and
+> its gestures are described in [STANDALONE.md](STANDALONE.md).
+
 NEXUS adapts Jarvis's grid-based movement recognition to MediaPipe fingertip
 coordinates and the existing Windows hand-control controller.
 

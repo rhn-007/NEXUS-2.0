@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 from . import config
@@ -10,7 +10,9 @@ from .activation import ActivationStatus, GestureActivation
 from .gesture_recognizer import Gesture, GestureDetection, GestureRecognizer
 from .landmarks import HandLandmarks
 from .motion_recognizer import SwipeDirection, SwipeRecognizer
-from .runtime import GestureStabilizer, HandednessStabilizer, hands_from_result
+from .runtime import (
+    GestureStabilizer, HandednessStabilizer, hand_size, hands_from_result,
+)
 from .two_hand_recognizer import TwoHandRecognizer
 
 _POINTER_GESTURES = frozenset(
@@ -46,6 +48,7 @@ class HandPipeline:
             release_frames=config.GESTURE_RELEASE_FRAMES,
         )
         self.activation = activation or GestureActivation(
+            hold_seconds=config.ACTIVATION_HOLD_SECONDS,
             max_frame_gap=config.ACTIVATION_MAX_FRAME_GAP
         )
         self.handedness = HandednessStabilizer(
@@ -76,6 +79,14 @@ class HandPipeline:
         }
         return swapped.get(event, event)
 
+    def _user_x(self, x: float) -> float:
+        """The one place camera x becomes the user's own left/right.
+
+        Everything published downstream (pointer, hand positions, palm angle)
+        uses this mirror view; nothing else may flip it again.
+        """
+        return x if self.mirrored else 1.0 - x
+
     def set_aspect_ratio(self, ratio: float) -> None:
         self.aspect_ratio = float(ratio)
         self.recognizer.aspect_ratio = ratio
@@ -83,7 +94,14 @@ class HandPipeline:
         self.two_hands.aspect_ratio = ratio
 
     def process(self, result, *, now: float) -> PipelineFrame:
-        hands = self.handedness.update(hands_from_result(result))
+        detected = hands_from_result(result)
+        if config.SWAP_HANDS:
+            swap = {"Left": "Right", "Right": "Left"}
+            detected = [
+                replace(h, handedness=swap.get(h.handedness, h.handedness))
+                for h in detected
+            ]
+        hands = self.handedness.update(detected)
         sides = [hand.handedness for hand in hands]
         self.recognizer.reset_missing_hands(sides)
         raw = [self.recognizer.recognize(hand) for hand in hands]
@@ -112,7 +130,7 @@ class HandPipeline:
                 continue
             if seen.gesture is held.gesture or side not in self._pointers:
                 tip = hand.points[8]
-                x = tip.x
+                x = self._user_x(tip.x)
                 self._pointers[side] = (
                     min(1.0, max(0.0, x)),
                     min(1.0, max(0.0, tip.y)),
@@ -136,20 +154,21 @@ class HandPipeline:
             z = sum(hand.points[i].z for i in indices) / len(indices)
             spatial_positions.append((
                 hand.handedness,
-                min(1.0, max(0.0, x)),
+                min(1.0, max(0.0, self._user_x(x))),
                 min(1.0, max(0.0, y)),
                 z,
             ))
             # The cross-palm axis tracks in-plane palm roll more reliably
             # than the wrist-to-middle-finger axis.
             index_mcp, pinky_mcp = hand.points[5], hand.points[17]
-            hand_angles.append((
-                hand.handedness,
-                math.atan2(
-                    pinky_mcp.y - index_mcp.y,
-                    (pinky_mcp.x - index_mcp.x) * self.aspect_ratio,
-                ),
-            ))
+            axis_x = (
+                self._user_x(pinky_mcp.x) - self._user_x(index_mcp.x)
+            ) * self.aspect_ratio
+            axis_y = pinky_mcp.y - index_mcp.y
+            # A palm turned edge-on has a very short axis whose angle is noise.
+            length = math.hypot(axis_x, axis_y)
+            if length >= 0.35 * hand_size(hand, self.aspect_ratio):
+                hand_angles.append((hand.handedness, math.atan2(axis_y, axis_x)))
 
         return PipelineFrame(
             hands=tuple(hands),

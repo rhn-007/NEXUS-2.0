@@ -12,17 +12,29 @@ HAND_PYTHON = Path(
 )
 
 MODEL_PATH = Path(
-    r"D:\NEXUS_MODELS\hand_control\models\hand_landmarker.task"
+    os.environ.get(
+        "NEXUS_HAND_MODEL",
+        r"D:\NEXUS_MODELS\hand_control\models\hand_landmarker.task",
+    )
 )
 
-CAMERA_INDEX = 0
+
+def _env_number(name, default, low, high):
+    try:
+        return type(default)(min(high, max(low, float(os.environ.get(name, default)))))
+    except ValueError:
+        return default
+
+
+CAMERA_INDEX = _env_number("NEXUS_HAND_CAMERA", 0, 0, 10)
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 480
 
 MAX_HANDS = 2
-DETECTION_CONFIDENCE = 0.45
-PRESENCE_CONFIDENCE = 0.45
-TRACKING_CONFIDENCE = 0.45
+_CONFIDENCE = _env_number("NEXUS_HAND_CONFIDENCE", 0.45, 0.2, 0.9)
+DETECTION_CONFIDENCE = _CONFIDENCE
+PRESENCE_CONFIDENCE = _CONFIDENCE
+TRACKING_CONFIDENCE = _CONFIDENCE
 
 WINDOW_NAME = "NEXUS - Hand Tracking Test"
 
@@ -45,6 +57,10 @@ GESTURE_LIBRARY_PATH = (
 # labels handedness as if the image were a mirror view; if your right hand is
 # reported as "Left" (and left/right motion feels reversed), turn this on.
 MIRROR_FRAMES = os.environ.get("NEXUS_HAND_MIRROR", "0") == "1"
+
+# Set NEXUS_HAND_SWAP=1 if left and right hands are reported the wrong way round.
+SWAP_HANDS = os.environ.get("NEXUS_HAND_SWAP", "0") == "1"
+ACTIVATION_HOLD_SECONDS = _env_number("NEXUS_HAND_ACTIVATION_SECONDS", 2.0, 0.5, 5.0)
 
 # Temporal filtering.
 GESTURE_CONFIRM_FRAMES = 2       # matching frames before a gesture is published
