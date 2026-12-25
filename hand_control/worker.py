@@ -32,6 +32,10 @@ def _open_camera():
     if not camera.isOpened():
         camera.release()
         raise RuntimeError(f"Unable to open camera index {config.CAMERA_INDEX}.")
+    # Keep the capture queue short so slow inference does not make the
+    # pointer act on frames that are already stale. Backends that do not
+    # support this property simply ignore the request.
+    camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
     return camera
