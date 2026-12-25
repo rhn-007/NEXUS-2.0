@@ -98,7 +98,7 @@ class WindowsTests(unittest.TestCase):
         rig.feed(times=3)
         rig.feed(hand("Right", "pinch", W1), times=3)
         self.assertEqual(rig.d.interactions, {})
-        rig.feed(hand("Left", "point", W2))
+        rig.feed(hand("Left", "two_finger_cursor", W2))
         self.assertEqual(rig.d._pointer_owner, "Left")
 
     def test_stalled_camera_releases_the_button(self):
