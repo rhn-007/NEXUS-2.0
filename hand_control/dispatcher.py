@@ -24,7 +24,7 @@ from .settings import HandSettings
 from .spatial import PanelScene
 
 SIDES = ("Right", "Left")
-POINTER_POSES = ("two_finger_cursor", "point")
+POINTER_POSES = ("two_finger_cursor",)
 STALL_SECONDS = 0.5          # no camera frames for this long cancels everything
 JUMP_LIMIT = 0.2             # camera-space jump that means "not the same hand"
 DOUBLE_CLICK_SECONDS = 0.6
