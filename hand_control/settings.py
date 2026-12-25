@@ -10,8 +10,8 @@ from pathlib import Path
 SETTINGS_PATH = Path(os.environ.get("APPDATA", str(Path.home()))) / "NEXUS" / "hand_settings.json"
 
 # Poses that may be assigned to right-click and scrolling. Pinch, open palm,
-# fist and the pointing poses have fixed meanings.
-ASSIGNABLE_GESTURES = ("three_fingers", "four_fingers", "peace", "thumbs_up", "thumbs_down")
+# fist and the two-finger cursor pose have fixed meanings.
+ASSIGNABLE_GESTURES = ("point", "three_fingers", "four_fingers", "peace", "thumbs_up", "thumbs_down")
 
 
 @dataclass
@@ -45,7 +45,7 @@ class HandSettings:
     hold_seconds: float = 0.8
     right_click_seconds: float = 0.5
     right_click_gesture: str = "three_fingers"
-    scroll_gesture: str = "peace"
+    scroll_gesture: str = "point"
     # calibration: the part of the camera view mapped to the whole screen
     left: float = 0.15
     right: float = 0.85
@@ -102,6 +102,9 @@ class HandSettings:
 def load_settings(path=SETTINGS_PATH) -> HandSettings:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+        # Migrate the former default scroll pose to one-finger pointing.
+        if data.get("scroll_gesture") == "peace":
+            data["scroll_gesture"] = "point"
         known = {item.name for item in fields(HandSettings)}
         return HandSettings(**{k: v for k, v in data.items() if k in known}).validated()
     except (OSError, ValueError, TypeError, AttributeError):
