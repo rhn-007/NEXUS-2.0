@@ -608,7 +608,11 @@ class InteractionDispatcher:
         if (not events or self.desktop is None or not self.settings.windows_enabled
                 or not self.settings.window_swipes or self.interactions
                 or now - self._last_release < 1.0
-                or not any(h.gesture == "open_palm" for h in self._hands.values())):
+                # Swipes are global window commands. Require one clearly
+                # isolated open-palm hand; another hand moving normally must
+                # never authorize an Alt+Tab / window-management action.
+                or len(self._hands) != 1
+                or next(iter(self._hands.values())).gesture != "open_palm"):
             return
         event = events[-1]
         window = self.desktop.foreground()
