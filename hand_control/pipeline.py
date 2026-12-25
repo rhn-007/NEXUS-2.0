@@ -55,8 +55,13 @@ class HandPipeline:
             config.HANDEDNESS_SWITCH_FRAMES, config.TRACK_MATCH_DISTANCE
         )
         self.swipes = SwipeRecognizer(
-            settle_seconds=config.SWIPE_SETTLE_SECONDS,
+            min_displacement=0.24,
+            min_duration=0.12,
+            dominance_ratio=1.8,
+            cooldown=0.8,
             max_sample_gap=config.SWIPE_MAX_SAMPLE_GAP,
+            min_straightness=0.88,
+            settle_seconds=config.SWIPE_SETTLE_SECONDS,
         )
         self.two_hands = TwoHandRecognizer()
         self._pointers: dict[str, tuple[float, float]] = {}
@@ -116,7 +121,12 @@ class HandPipeline:
         motion_events = []
         self.swipes.reset_missing_hands(sides)
         for hand, seen, held in zip(hands, raw, stable):
-            if both_open or _POINTER_GESTURES & {seen.gesture, held.gesture}:
+            # A swipe is only meaningful while this same hand is holding
+            # a confirmed open-palm pose. Reset on every other pose so motion
+            # during pinching, pointing, or ordinary finger changes cannot
+            # leak into a later swipe event.
+            if (both_open or seen.gesture is not Gesture.OPEN_PALM
+                    or held.gesture is not Gesture.OPEN_PALM):
                 self.swipes.reset_hand(hand.handedness)
                 continue
             event = self.swipes.update(hand, now=now)
