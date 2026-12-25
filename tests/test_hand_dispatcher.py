@@ -205,8 +205,8 @@ class UnifiedTests(unittest.TestCase):
 
     def test_panel_grab_with_one_hand_and_cursor_with_the_other(self):
         rig = Rig()
-        rig.feed(hand("Right", "pinch", P1), hand("Left", "point", W1))
-        rig.feed(("Right", "pinch", 0.6, 0.3), ("Left", "point", 0.2, 0.6))
+        rig.feed(hand("Right", "pinch", P1), hand("Left", "two_finger_cursor", W1))
+        rig.feed(("Right", "pinch", 0.6, 0.3), ("Left", "two_finger_cursor", 0.2, 0.6))
         self.assertAlmostEqual(rig.panel().x, 0.6, places=2)
         self.assertEqual(len(rig.desktop.calls("move_cursor")), 2)
         self.assertEqual(rig.desktop.calls("button"), [])
