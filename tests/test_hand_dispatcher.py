@@ -178,6 +178,14 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(rig.desktop.calls("keys"), [("keys", "alt", "tab")])
         self.assertEqual(rig.desktop.calls("minimize"), [("minimize", 1)])
 
+    def test_swipe_is_blocked_when_another_hand_is_present(self):
+        rig = Rig()
+        rig.feed(hand("Right", "open_palm", W1),
+                 hand("Left", "fist", W2), events=("swipe_right",))
+        self.assertEqual(rig.desktop.calls("keys"), [])
+        self.assertEqual(rig.desktop.calls("maximize"), [])
+        self.assertEqual(rig.desktop.calls("minimize"), [])
+
     def test_windows_disabled_sends_nothing(self):
         rig = Rig(windows_enabled=False)
         rig.feed(hand("Right", "point", W1))
