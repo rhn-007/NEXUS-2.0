@@ -308,6 +308,7 @@ class HandControlWorker:
                     pointer_handedness=output.pointer_handedness,
                     hand_positions=output.hand_positions,
                     hand_angles=output.hand_angles,
+                    diamond_points=output.diamond_points,
                     motion_events=output.motion_events,
                     two_hand_events=output.two_hand_events,
                     timestamp=captured,
