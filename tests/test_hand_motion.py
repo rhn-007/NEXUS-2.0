@@ -86,6 +86,22 @@ class CursorTests(unittest.TestCase):
             rig.feed(("Right", CURSOR, x, 1.0))
         self.assertEqual(rig.desktop.calls("move_cursor")[-1][1:], (1599, 999))
 
+    def test_smoothed_cursor_stays_stable_at_the_top_edge(self):
+        rig = Rig(**SMOOTH)
+        rig.feed(("Right", CURSOR, 0.5, 0.5), times=10)
+        for y in (0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.0):
+            rig.feed(("Right", CURSOR, 0.5, y), times=5)
+        rig.feed(("Right", CURSOR, 0.5, 0.0), times=120)
+        moves = rig.desktop.calls("move_cursor")
+        self.assertEqual(moves[-1][2], 0)
+        before = len(moves)
+        noise = random.Random(3)
+        for _ in range(60):
+            y = max(0.0, noise.gauss(0.0, 0.001))
+            rig.feed(("Right", CURSOR, 0.5, y))
+        edge_moves = rig.desktop.calls("move_cursor")[before:]
+        self.assertTrue(all(item[2] == 0 for item in edge_moves))
+
     def test_dead_zone_has_no_release_jump(self):
         rig = Rig(movement_deadzone=0.02)             # 20 px
         rig.feed(("Right", CURSOR, 0.5, 0.5))
