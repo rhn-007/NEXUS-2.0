@@ -204,13 +204,18 @@ class ScrollTests(unittest.TestCase):
         for natural, sign in ((True, 1), (False, -1)):
             rig = scrolling(scroll_natural=natural)
             rig.feed(("Right", "point", 0.1, 0.665))
-            self.assertEqual(wheel(rig), [2 * sign])
+            self.assertEqual(wheel(rig), [3 * sign])
 
     def test_horizontal(self):
         rig = scrolling()
         rig.feed(("Right", "point", 0.14, 0.6))
-        self.assertEqual(wheel(rig), [-2])
-        self.assertEqual(rig.desktop.calls("wheel")[0][1], -2)
+        self.assertEqual(wheel(rig), [-3])
+        self.assertEqual(rig.desktop.calls("wheel")[0][1], -3)
+
+    def test_scroll_starts_after_less_hand_travel(self):
+        rig = scrolling()
+        rig.feed(("Right", "point", 0.1, 0.62))
+        self.assertEqual(wheel(rig), [1])
 
     def test_sensitivity_changes_distance_per_notch(self):
         counts = []
@@ -238,7 +243,7 @@ class ScrollTests(unittest.TestCase):
         rig = scrolling()
         rig.feed(("Right", "point", 0.1, 0.665))
         rig.feed(("Right", "point", 0.1, 0.63))
-        self.assertEqual(wheel(rig), [2, -1])
+        self.assertEqual(wheel(rig), [3, -1])
 
     def test_turning_changes_axis(self):
         rig = scrolling()
