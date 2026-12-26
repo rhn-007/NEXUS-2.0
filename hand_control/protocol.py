@@ -26,8 +26,8 @@ class HandWorkerSnapshot:
     two_hand_events: tuple[str, ...] = ()
     sequence: int = 0
     hand_angles: tuple[tuple[str, float], ...] = ()
-    diamond_points: tuple[tuple[float, float], ...] = ()
     timestamp: float | None = None     # when the camera frame was captured
+    diamond_points: tuple[tuple[float, float], ...] = ()     # when the camera frame was captured
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
