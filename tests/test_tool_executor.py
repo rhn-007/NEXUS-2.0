@@ -1,0 +1,75 @@
+import time
+import unittest
+from tools.base import BaseTool
+from tools.executor import ToolExecutor
+from tools.registry import ToolRegistry
+from tools.response import ToolResponse
+
+class EchoTool:
+    name = "echo"
+    description = "Echo a query."
+    def execute(self, query): return query
+
+class SumTool(BaseTool):
+    name = "sum"
+    description = "Add two integers."
+    parameters = {"type":"object","properties":{"left":{"type":"integer"},"right":{"type":"integer"}},"required":["left","right"],"additionalProperties":False}
+    def can_handle(self, query): return False
+    def execute(self, left, right): return ToolResponse.success(str(left + right), {"value": left + right})
+
+class ProtectedTool(SumTool):
+    name = "protected"
+    requires_confirmation = True
+    required_capabilities = ("system_control",)
+
+class SlowTool(EchoTool):
+    name = "slow"
+    timeout_seconds = 0.03
+    def execute(self, query):
+        time.sleep(0.1)
+        return query
+
+class BrokenTool(EchoTool):
+    name = "broken"
+    def execute(self, query): raise RuntimeError("expected failure")
+
+class ToolExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = ToolRegistry()
+        for tool in (EchoTool(), SumTool(), ProtectedTool(), SlowTool(), BrokenTool()): self.registry.register(tool)
+        self.executor = ToolExecutor(self.registry)
+    def tearDown(self): self.executor.close(wait=True)
+    def test_legacy_query_tool(self):
+        result = self.executor.execute("echo", query="hello")
+        self.assertTrue(result.success); self.assertEqual(result.message, "hello")
+    def test_structured_dispatch(self):
+        result = self.executor.execute("sum", {"left": 4, "right": 7})
+        self.assertTrue(result.success); self.assertEqual(result.data["value"], 11)
+    def test_missing_required_argument(self):
+        self.assertIn("Missing required", self.executor.execute("sum", {"left": 4}).message)
+    def test_unknown_argument(self):
+        self.assertIn("Unexpected argument", self.executor.execute("sum", {"left": 4, "right": 7, "extra": 1}).message)
+    def test_argument_type(self):
+        self.assertIn("must be a integer", self.executor.execute("sum", {"left": "4", "right": 7}).message)
+    def test_capability_gate(self):
+        result = self.executor.execute("protected", {"left": 1, "right": 2}, approve=True)
+        self.assertIn("Missing required tool capabilities", result.message)
+    def test_confirmation_gate(self):
+        result = self.executor.execute("protected", {"left": 1, "right": 2}, granted_capabilities={"system_control"})
+        self.assertIn("Approval required", result.message)
+    def test_approval_callback(self):
+        result = self.executor.execute("protected", {"left": 1, "right": 2}, granted_capabilities={"system_control"}, approve=lambda spec: True)
+        self.assertTrue(result.success)
+    def test_exception_normalization(self):
+        result = self.executor.execute("broken", query="x")
+        self.assertFalse(result.success); self.assertIn("expected failure", result.message)
+    def test_timeout_is_not_retried(self):
+        result = self.executor.execute("slow", query="x")
+        self.assertFalse(result.success); self.assertIn("will not be retried automatically", result.message)
+    def test_unknown_tool(self):
+        self.assertFalse(self.executor.execute("missing", query="x").success)
+    def test_closed_executor(self):
+        self.executor.close(wait=True)
+        self.assertFalse(self.executor.execute("echo", query="x").success)
+
+if __name__ == "__main__": unittest.main()
