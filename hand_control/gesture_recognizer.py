@@ -45,8 +45,8 @@ class GestureRecognizer:
     def __init__(
         self,
         finger_angle_threshold: float = 150.0,
-        pinch_ratio_threshold: float = 0.45,
-        pinch_release_ratio_threshold: float = 0.60,
+        pinch_ratio_threshold: float = 0.36,
+        pinch_release_ratio_threshold: float = 0.50,
         minimum_handedness_confidence: float = 0.0,
         thumb_direction_deadzone: float = 0.035,
         cursor_gap_enter: float = 0.42,
