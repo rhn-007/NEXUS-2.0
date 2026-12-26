@@ -320,7 +320,7 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(len(rig.desktop.calls("move_cursor")), moves)
 
 
-    def test_magnifier_zoom_requires_four_fingertips_in_a_diamond(self):
+    def test_app_zoom_requires_four_fingertips_in_a_diamond(self):
         rig = Rig()
         diamond = ((0.45, 0.4), (0.5, 0.3), (0.55, 0.4), (0.5, 0.5))
 
@@ -335,7 +335,7 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(rig.desktop.calls("keys"), [])
         rig.d.update(frame(0.275, 0.725, diamond), now=0.2)
         self.assertTrue(rig.desktop.calls("keys"))
-        self.assertTrue(all(call == ("keys", "win", "plus") for call in rig.desktop.calls("keys")))
+        self.assertTrue(all(call == ("keys", "ctrl", "shift", "plus") for call in rig.desktop.calls("keys")))
         count = len(rig.desktop.calls("keys"))
         rig.d.update(frame(0.275, 0.725, diamond), now=0.3)
         self.assertEqual(len(rig.desktop.calls("keys")), count)
@@ -358,7 +358,7 @@ class ScrollTests(unittest.TestCase):
         rig.d.update(frame(0.30, 0.70, diamond), now=0.3)
         rig.d.update(frame(0.25, 0.75, diamond), now=0.4)
         self.assertTrue(rig.desktop.calls("keys"))
-        self.assertTrue(all(call == ("keys", "win", "plus") for call in rig.desktop.calls("keys")))
+        self.assertTrue(all(call == ("keys", "ctrl", "shift", "plus") for call in rig.desktop.calls("keys")))
 
     def test_bringing_hands_closer_zooms_out(self):
         rig = Rig()
@@ -372,7 +372,7 @@ class ScrollTests(unittest.TestCase):
         rig.d.update(frame(0.35, 0.65), now=0.1)
         rig.d.update(frame(0.40, 0.60), now=0.2)
         self.assertTrue(rig.desktop.calls("keys"))
-        self.assertTrue(all(call == ("keys", "win", "minus") for call in rig.desktop.calls("keys")))
+        self.assertTrue(all(call == ("keys", "ctrl", "minus") for call in rig.desktop.calls("keys")))
 
     def test_flat_fingertip_quadrilateral_cannot_activate_zoom(self):
         rig = Rig()
