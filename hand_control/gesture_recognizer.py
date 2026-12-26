@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
+import math
 
 from .landmarks import HandLandmarks, Point3D
 
@@ -31,7 +32,6 @@ class GestureDetection:
     details: dict[str, bool]
 
     def __post_init__(self):
-        # Snapshots cross threads, so the finger states must be read-only.
         object.__setattr__(self, "details", MappingProxyType(dict(self.details)))
 
     @property
@@ -45,15 +45,15 @@ class GestureRecognizer:
     def __init__(
         self,
         finger_angle_threshold: float = 150.0,
-        pinch_ratio_threshold: float = 0.28,
-        pinch_release_ratio_threshold: float = 0.42,
+        pinch_ratio_threshold: float = 0.36,
+        pinch_release_ratio_threshold: float = 0.50,
         minimum_handedness_confidence: float = 0.0,
         thumb_direction_deadzone: float = 0.035,
         cursor_gap_enter: float = 0.42,
         cursor_gap_exit: float = 0.52,
         thumb_index_clearance: float = 0.5,
         thumb_pinky_clearance: float = 1.15,
-        pinch_min_reach: float = 1.25,
+        pinch_min_reach: float = 1.08,
         max_offframe_points: int = 3,
         aspect_ratio: float = 1.0,
     ):
@@ -99,6 +99,12 @@ class GestureRecognizer:
                 if side not in current:
                     del latch[side]
 
+    @staticmethod
+    def _distance_2d(hand: HandLandmarks, first: int, second: int) -> float:
+        """Image-plane distance; ignore noisy MediaPipe depth estimates."""
+        a, b = hand.points[first], hand.points[second]
+        return math.hypot(a.x - b.x, a.y - b.y)
+
     def _thumb_direction(self, hand: HandLandmarks) -> str:
         """Classify a clearly vertical thumb pose in image coordinates."""
         base = hand.points[2]
@@ -119,14 +125,11 @@ class GestureRecognizer:
         if hand.handedness_score < self.minimum_handedness_confidence:
             handedness = "Unknown"
 
-        # MediaPipe extrapolates points it cannot see; do not classify a hand
-        # that is largely outside the frame.
         offframe = sum(
             not (-0.02 <= point.x <= 1.02 and -0.02 <= point.y <= 1.02)
             for point in hand.points
         )
         if self.aspect_ratio != 1.0:
-            # Normalized x and y have different pixel scales; make them equal.
             hand = HandLandmarks(
                 tuple(
                     Point3D(p.x * self.aspect_ratio, p.y, p.z * self.aspect_ratio)
@@ -150,18 +153,35 @@ class GestureRecognizer:
         )
 
         palm_width = max(hand.palm_width, 1e-6)
-        # A thumb folded across the palm is often straight, so joint angle
-        # alone confuses FOUR_FINGERS with OPEN_PALM. It must also stand clear.
         thumb = states["thumb"] = bool(
             thumb
             and hand.distance(4, 5) / palm_width >= self.thumb_index_clearance
             and hand.distance(4, 17) / palm_width >= self.thumb_pinky_clearance
         )
-        pinch_ratio = hand.distance(4, 8) / palm_width
 
-        # Keep the existing two-finger cursor / peace distinction ahead of
-        # pinch so a moving cursor cannot accidentally become a click.
-        if index and middle and not ring and not pinky:
+        # Pinch is evaluated before the two-finger cursor pose. In real camera
+        # frames the middle finger can remain extended during a pinch, and the
+        # old priority order incorrectly labelled that pose as cursor/peace.
+        # Use image-plane distances so noisy landmark depth does not break it.
+        pinch_palm_width = max(self._distance_2d(hand, 5, 17), 1e-6)
+        pinch_ratio = self._distance_2d(hand, 4, 8) / pinch_palm_width
+        was_pinching = self._pinch_active.get(handedness, False)
+        threshold = (
+            self.pinch_release_ratio_threshold
+            if was_pinching else self.pinch_ratio_threshold
+        )
+        # Reject a closed fist: its index tip folds back toward the wrist.
+        # A modest reach margin allows a naturally bent index finger.
+        reaching = (
+            self._distance_2d(hand, 0, 8)
+            >= self.pinch_min_reach * self._distance_2d(hand, 0, 5)
+        )
+        if pinch_ratio <= threshold and reaching:
+            self._pinch_active[handedness] = True
+            self._cursor_active[handedness] = False
+            gesture = Gesture.PINCH
+            confidence = min(1.0, max(0.0, 1.0 - pinch_ratio / threshold))
+        elif index and middle and not ring and not pinky:
             self._pinch_active[handedness] = False
             fingertip_gap = hand.distance(8, 12) / palm_width
             limit = (
@@ -175,41 +195,28 @@ class GestureRecognizer:
             else:
                 gesture, confidence = Gesture.PEACE, 0.85
         else:
+            self._pinch_active[handedness] = False
             self._cursor_active[handedness] = False
-            was_pinching = self._pinch_active.get(handedness, False)
-            threshold = (
-                self.pinch_release_ratio_threshold
-                if was_pinching else self.pinch_ratio_threshold
-            )
-            # In a fist the thumb also touches the index tip, but that tip is
-            # folded back to the palm instead of reaching out from it.
-            reaching = hand.distance(0, 8) >= self.pinch_min_reach * hand.distance(0, 5)
-            if pinch_ratio <= threshold and reaching:
-                self._pinch_active[handedness] = True
-                gesture = Gesture.PINCH
-                confidence = min(1.0, max(0.0, 1.0 - pinch_ratio / threshold))
-            else:
-                self._pinch_active[handedness] = False
-                if thumb and not index and not middle and not ring and not pinky:
-                    direction = self._thumb_direction(hand)
-                    if direction == "up":
-                        gesture, confidence = Gesture.THUMBS_UP, 0.85
-                    elif direction == "down":
-                        gesture, confidence = Gesture.THUMBS_DOWN, 0.85
-                    else:
-                        gesture, confidence = Gesture.UNKNOWN, 0.0
-                elif not thumb and index and middle and ring and not pinky:
-                    gesture, confidence = Gesture.THREE_FINGERS, 0.85
-                elif not thumb and index and middle and ring and pinky:
-                    gesture, confidence = Gesture.FOUR_FINGERS, 0.85
-                elif index and not middle and not ring and not pinky and not thumb:
-                    gesture, confidence = Gesture.POINT, 0.85
-                elif thumb and index and middle and ring and pinky:
-                    gesture, confidence = Gesture.OPEN_PALM, 0.9
-                elif not index and not middle and not ring and not pinky:
-                    gesture, confidence = Gesture.FIST, 0.8
+            if thumb and not index and not middle and not ring and not pinky:
+                direction = self._thumb_direction(hand)
+                if direction == "up":
+                    gesture, confidence = Gesture.THUMBS_UP, 0.85
+                elif direction == "down":
+                    gesture, confidence = Gesture.THUMBS_DOWN, 0.85
                 else:
                     gesture, confidence = Gesture.UNKNOWN, 0.0
+            elif not thumb and index and middle and ring and not pinky:
+                gesture, confidence = Gesture.THREE_FINGERS, 0.85
+            elif not thumb and index and middle and ring and pinky:
+                gesture, confidence = Gesture.FOUR_FINGERS, 0.85
+            elif index and not middle and not ring and not pinky and not thumb:
+                gesture, confidence = Gesture.POINT, 0.85
+            elif thumb and index and middle and ring and pinky:
+                gesture, confidence = Gesture.OPEN_PALM, 0.9
+            elif not index and not middle and not ring and not pinky:
+                gesture, confidence = Gesture.FIST, 0.8
+            else:
+                gesture, confidence = Gesture.UNKNOWN, 0.0
 
         return GestureDetection(
             gesture=gesture,
