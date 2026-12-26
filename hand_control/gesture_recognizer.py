@@ -53,7 +53,7 @@ class GestureRecognizer:
         cursor_gap_exit: float = 0.52,
         thumb_index_clearance: float = 0.5,
         thumb_pinky_clearance: float = 1.15,
-        pinch_min_reach: float = 0.88,
+        pinch_min_reach: float = 1.08,
         max_offframe_points: int = 3,
         aspect_ratio: float = 1.0,
     ):
