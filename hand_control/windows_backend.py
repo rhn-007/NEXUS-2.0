@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 DESKTOP_CLASSES = {"Progman", "WorkerW"}
 TASKBAR_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
-VK = {"escape": 0x1B, "tab": 0x09, "alt": 0x12, "shift": 0x10, "ctrl": 0x11, "h": 0x48}
+VK = {"escape": 0x1B, "tab": 0x09, "alt": 0x12, "shift": 0x10, "ctrl": 0x11, "h": 0x48, "win": 0x5B, "plus": 0x6B, "minus": 0x6D}
 
 
 @dataclass(frozen=True)
