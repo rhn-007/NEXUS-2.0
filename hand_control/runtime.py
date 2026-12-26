@@ -60,6 +60,7 @@ class _Track:
     center: tuple[float, float]
     side: str
     contrary: int = 0
+    missed: int = 0
 
 
 class HandednessStabilizer:
@@ -68,14 +69,17 @@ class HandednessStabilizer:
     Hands are matched by position. A tracked hand changes side only after
     ``switch_frames`` contrary frames, two hands never share a label, and a
     second detection of the same physical hand is dropped. A hand that is not
-    seen is forgotten immediately.
+    seen is remembered for ``memory_frames`` frames, so it keeps its label
+    through a brief dropout.
     """
 
-    def __init__(self, switch_frames: int = 5, match_distance: float = 0.25):
+    def __init__(self, switch_frames: int = 5, match_distance: float = 0.25,
+                 memory_frames: int = 0):
         if switch_frames < 1 or match_distance <= 0:
             raise ValueError("switch_frames and match_distance must be positive.")
         self.switch_frames = int(switch_frames)
         self.match_distance = float(match_distance)
+        self.memory_frames = int(memory_frames)
         self._tracks: list[_Track] = []
 
     def reset(self) -> None:
@@ -110,14 +114,14 @@ class HandednessStabilizer:
                 matched[h] = self._tracks[t]
                 used.add(t)
 
-        tracks = []
+        tracks, tracks_to_keep = [], []
         for index, hand in enumerate(hands):
             track = matched.get(index)
             center = palm_center(hand)
             if track is None:
                 track = _Track(center, hand.handedness)
             else:
-                track.center = center
+                track.center, track.missed = center, 0
                 if hand.handedness == track.side or hand.handedness == "Unknown":
                     track.contrary = 0
                 else:
@@ -136,7 +140,13 @@ class HandednessStabilizer:
             other.side = "Left" if tracks[keeper].side == "Right" else "Right"
             other.contrary = 0
 
-        self._tracks = tracks
+        for index, old in enumerate(self._tracks):
+            replaced = any(math.dist(old.center, new.center) <= self.match_distance
+                           for new in tracks)
+            if index not in used and not replaced and old.missed < self.memory_frames:
+                old.missed += 1
+                tracks_to_keep.append(old)
+        self._tracks = tracks + tracks_to_keep
         return [
             replace(hand, handedness=track.side)
             for hand, track in zip(hands, tracks)

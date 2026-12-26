@@ -270,7 +270,7 @@ class UnifiedTests(unittest.TestCase):
         rig.feed(("Right", "pinch", 0.12, 0.6))
         self.assertEqual(rig.d.interactions, {})
         rig.feed(("Right", "open_palm", 0.3, 0.45))
-        rig.feed(("Right", "open_palm", *P1))
+        rig.feed(("Right", "open_palm", *P1), times=2)
         rig.feed(hand("Right", "pinch", P1))
         self.assertEqual(rig.d.interactions["Right"].target_id, "p1")
 

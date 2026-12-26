@@ -45,7 +45,6 @@ class HandTracker:
             raise ValueError("Input frame is empty.")
 
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        rgb_frame = rgb_frame.copy()
         mp_image = mp.Image(
             image_format=mp.ImageFormat.SRGB,
             data=rgb_frame,

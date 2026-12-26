@@ -23,12 +23,12 @@ closing the control window, or a right-hand fist held for 2 seconds.
 |---|---|
 | Right-hand PEACE, 2 s | Activate |
 | Right-hand FIST, 2 s | Deactivate |
-| Point, or two fingers together | Move the Windows cursor |
+| Two fingers together | Move the Windows cursor |
 | Pinch and let go | Click (twice quickly: double-click) |
 | Pinch and move | Drag |
 | Pinch and hold still 0.8 s | Click-and-hold |
 | Three fingers, 0.5 s | Right-click |
-| Peace (spread) and move | Scroll, vertical or horizontal |
+| Point (one finger) and move | Scroll, vertical or horizontal |
 | Pinch a window title bar and move | Move the window |
 | Pinch a window corner and move | Resize the window |
 | Pinch a panel | Move it; twist the wrist to rotate |
@@ -53,7 +53,11 @@ click or drag; the other can still move or resize windows and panels, or scroll.
 
 - A lost hand, stalled camera, deactivation or Stop releases everything. A file
   drag is aborted with Escape first.
-- After a cancel the hand must leave its pose before it can act again.
+- After a cancel the hand must leave its pose before it can act again. A
+  momentary misread does not count: it must show another pose, or no
+  recognisable pose for about a quarter of a second.
+- A pinch released while the hand is out of view does not click.
+- While one hand is moving the cursor, the other cannot right-click.
 - Clicking a control on NEXUS's sensitive list (or one Windows cannot name) needs
   a second pinch within 4 seconds. Right-click menus and drop targets are not checked.
 - Windows running as administrator ignore hand input.
@@ -67,7 +71,7 @@ mouse). Settings are saved in `%APPDATA%\NEXUS\hand_settings.json`.
 ## Modules
 
 `pipeline.py` (tracking; the only place the image is mirrored), `dispatcher.py`
-(ownership and routing), `spatial.py` (panels), `windows_backend.py` (Win32),
+(ownership and routing), `latest_frame.py` (newest camera frame only), `spatial.py` (panels), `windows_backend.py` (Win32),
 `filters.py`, `settings.py`, `host.py` (service, no UI), `spatial_view.py` (Qt).
 
 ## Live test list

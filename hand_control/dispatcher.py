@@ -19,7 +19,7 @@ import math
 import threading
 import time
 
-from .filters import OneEuroFilter, RotationTracker
+from .filters import OneEuroFilter2D, RotationTracker
 from .settings import HandSettings
 from .spatial import PanelScene
 
@@ -28,6 +28,17 @@ POINTER_POSES = ("two_finger_cursor",)
 STALL_SECONDS = 0.5          # no camera frames for this long cancels everything
 JUMP_LIMIT = 0.2             # camera-space jump that means "not the same hand"
 DOUBLE_CLICK_SECONDS = 0.6
+# Cursor filter cutoff (Hz) while the hand is still, at smoothing 0 and 1, and
+# how fast it opens with speed (camera widths per second).
+CUTOFF_LIGHT, CUTOFF_HEAVY, SPEED_GAIN = 8.0, 0.8, 20.0
+RESUME_RADIUS = 0.08         # a hand returning this close keeps its filter history
+SAME_HAND_RADIUS = 0.1       # a "new" hand this close to a lost one is that hand
+RECOVERY_SECONDS = 2.0       # an action pose lost this recently must be dropped first
+RECOVERY_FRAMES = 3          # unrecognised frames tolerated while a held hand returns
+UNKNOWN_REARM_FRAMES = 8     # an unrecognised pose this long counts as letting go
+CURSOR_TO_SCROLL_FRAMES = 3  # extra proof that the cursor pose really became point
+MAX_NOTCHES = 3              # wheel notches per frame; the excess is discarded
+SWIPE_REPEAT_SECONDS = 0.8
 CONFIRM_SECONDS = 4.0
 NEAR_PIXELS = 40
 MIN_WINDOW = (240, 160)
@@ -46,16 +57,18 @@ class Interaction:
     rotation: RotationTracker | None = None
     zone: str = "client"
     state: str = "active"      # active | paused
+    recovering: int = 0        # unrecognised frames still tolerated after a dropout
     scroll_axis: str | None = None
     scrolled: tuple = (0.0, 0.0)
 
 
 class _Hand:
     def __init__(self, settings):
-        smoothing = settings.movement_smoothing
-        cutoff, beta = 12.0 - 11.0 * smoothing, 8.0
-        self.fx, self.fy = OneEuroFilter(cutoff, beta), OneEuroFilter(cutoff, beta)
+        cutoff = CUTOFF_LIGHT * (CUTOFF_HEAVY / CUTOFF_LIGHT) ** settings.movement_smoothing
+        self.filter = OneEuroFilter2D(cutoff, SPEED_GAIN)
         self.raw = None
+        self.suspect = None            # an unconfirmed large jump
+        self.previous = "unknown"      # last recognised pose before this one
         self.point = None
         self.gesture = "unknown"
         self.pose_since = 0.0
@@ -63,7 +76,7 @@ class _Hand:
         self.other_frames = 0
         self.lost_frames = 0
         self.armed = True
-        self.fired = False
+        self.fired = None              # the pose that has already acted
 
 
 class InteractionDispatcher:
@@ -98,7 +111,9 @@ class InteractionDispatcher:
         self.interactions: dict[str, Interaction] = {}
         self._pointer_owner = None
         self._button_down = getattr(self, "_button_down", False)
-        self._rearm = set()          # hands that must drop their pose first
+        self._rearm = {}             # side -> until when it must drop its pose
+        self._last_swipe = None      # (time, event)
+        self._last_timestamp = None  # camera capture time of the last frame
         self._last_cursor = None
         self._last_click = None      # (time, point)
         self._confirm = None         # (time, point, label)
@@ -112,7 +127,7 @@ class InteractionDispatcher:
         with self._lock:
             self.cancel_all("settings changed")
             self.settings = settings.validated()
-            self._rearm.update(self._hands)
+            self._rearm.update(dict.fromkeys(self._hands, math.inf))
             self._hands.clear()
             self._screens = None
 
@@ -209,6 +224,13 @@ class InteractionDispatcher:
         self._last_time = self._last_frame = now
         if stalled:
             self.cancel_all("camera stalled")
+        # Filter by when frames were captured; arrival times bunch up in the pipe.
+        stamp = snapshot.timestamp
+        if stamp is not None and self._last_timestamp is not None and stamp > self._last_timestamp:
+            frame_dt = stamp - self._last_timestamp
+        else:
+            frame_dt = dt
+        self._last_timestamp = stamp
 
         was_active, self._active = self._active, bool(snapshot.activation.active)
         if self._active and not was_active and self._seen_snapshot:
@@ -228,22 +250,22 @@ class InteractionDispatcher:
 
         for side in tuple(self._hands):
             if side not in positions:
-                self._lose(side)
-        for side in SIDES:
-            if side in positions:
-                self._see(side, positions[side], gestures.get(side, "unknown"), now, dt)
+                self._lose(side, now)
+        seen = [side for side in SIDES if side in positions and self._see(
+            side, positions[side], gestures.get(side, "unknown"), now, frame_dt)]
 
         if not self._active:
             self.cancel_all("hand control inactive")
             return
-        for side in SIDES:
-            if side in positions:
-                self._act(side, angles.get(side), now, dt)
-        self._swipes(snapshot.motion_events, now)
+        for side in seen:
+            self._act(side, angles.get(side), now, frame_dt)
+        if len(seen) == len(positions):
+            self._swipes(snapshot.motion_events, now)
 
-    def _lose(self, side):
+    def _lose(self, side, now):
         hand = self._hands[side]
         hand.lost_frames += 1
+        hand.suspect = None
         current = self.interactions.get(side)
         if current:
             current.state = "paused"
@@ -252,37 +274,58 @@ class InteractionDispatcher:
         if hand.lost_frames > self.settings.tracking_grace_frames:
             if current:
                 self._cancel(side, "tracking lost")
-                self._rearm.add(side)
+                self._rearm[side] = math.inf
+            elif not hand.armed or hand.gesture in self._action_poses():
+                self._rearm[side] = now + RECOVERY_SECONDS
             if self._pointer_owner == side:
                 self._pointer_owner = None
             del self._hands[side]
 
+    def _action_poses(self):
+        return ("pinch", self.settings.scroll_gesture, self.settings.right_click_gesture)
+
     def _see(self, side, raw, gesture, now, dt):
+        """Track one detected hand. False means do not act on this frame."""
         hand = self._hands.get(side)
         if hand is None:
             hand = self._hands[side] = _Hand(self.settings)
-            hand.armed = side not in self._rearm
-            self._rearm.discard(side)
-        jumped = hand.raw is not None and math.dist(raw, hand.raw) > JUMP_LIMIT
+            relabelled = any(
+                other is not hand and other.lost_frames and other.raw is not None
+                and math.dist(raw, other.raw) <= SAME_HAND_RADIUS
+                for other in self._hands.values())
+            hand.armed = now > self._rearm.pop(side, -math.inf) and not relabelled
+        jumped = False
+        if hand.raw is not None and math.dist(raw, hand.raw) > JUMP_LIMIT:
+            # One wild frame is usually a tracking glitch: wait for a second
+            # frame in the same place before believing the hand moved there.
+            if hand.suspect is None or math.dist(raw, hand.suspect) > JUMP_LIMIT:
+                hand.suspect = raw
+                return False
+            jumped = True
+        hand.suspect = None
         returned = hand.lost_frames > 0
         if jumped:
             self._cancel(side, "hand position jumped")
             hand.armed = False
-        if jumped or returned:
-            hand.fx.reset()
-            hand.fy.reset()
-        x, y = raw
-        if self.settings.movement_smoothing > 0:
-            x, y = hand.fx(x, dt), hand.fy(y, dt)
-        point = self.map_to_desktop(min(1.0, max(0.0, x)), min(1.0, max(0.0, y)))
+        if returned:
+            # Time spent out of view is not time spent holding a pose.
+            hand.pose_since, hand.pose_frames = now, 0
+        reset = jumped or hand.raw is None \
+            or (returned and math.dist(raw, hand.raw) > RESUME_RADIUS)
+        if reset:
+            hand.filter.reset()
+        x, y = hand.filter(raw, dt) if self.settings.movement_smoothing > 0 else raw
         previous = hand.point
-        dead = self.settings.movement_deadzone * self._geometry()[1][3]
-        if hand.point is None or jumped or returned or math.dist(point, hand.point) >= dead:
-            hand.point = point
+        hand.point = self._follow(None if reset else previous, self.map_to_desktop(
+            min(1.0, max(0.0, x)), min(1.0, max(0.0, y))))
         current = self.interactions.get(side)
         if current and current.state == "paused":
-            moved = previous is None or math.dist(point, previous) > NEAR_PIXELS * 2
-            if current.kind in ("drag", "hold") and moved:
+            moved = previous is None or math.dist(hand.point, previous) > NEAR_PIXELS * 2
+            if current.kind == "pending":
+                # Resuming past the drag threshold would start a drag at once.
+                threshold = self.settings.drag_threshold * self._geometry()[0][3]
+                moved = math.dist(hand.point, current.start_point) > threshold
+            if current.kind in ("pending", "drag", "hold") and moved:
                 # A mouse drag cannot be re-based, so do not jump it.
                 self._cancel(side, "tracking lost during drag")
                 hand.armed = False
@@ -290,15 +333,36 @@ class InteractionDispatcher:
                 self._reanchor(current, hand)
         hand.raw, hand.lost_frames = raw, 0
         if gesture != hand.gesture:
-            hand.gesture, hand.pose_since, hand.pose_frames, hand.fired = gesture, now, 0, False
+            if hand.gesture != "unknown":
+                hand.previous = hand.gesture
+            hand.gesture, hand.pose_since, hand.pose_frames = gesture, now, 0
         hand.pose_frames += 1
-        if gesture != "pinch" and gesture != self.settings.scroll_gesture \
-                and gesture != self.settings.right_click_gesture:
-            hand.armed = True
+        if gesture not in self._action_poses():
+            # A flicker to "unknown" is not letting go of a pose.
+            needed = UNKNOWN_REARM_FRAMES if gesture == "unknown" \
+                else self.settings.release_confirm_frames
+            if hand.pose_frames >= needed:
+                hand.armed, hand.fired = True, None
+        return True
+
+    def _follow(self, held, target):
+        """Trailing dead zone: ignore tremor without moving in visible steps."""
+        left, top, width, height = self._geometry()[1]
+        radius = self.settings.movement_deadzone * height
+        if held is None or radius <= 0:
+            return target
+        distance = math.dist(target, held)
+        keep = max(0.0, distance - radius) / distance if distance else 0.0
+        point = [h + (t - h) * keep for h, t in zip(held, target)]
+        for axis, (low, size) in enumerate(((left, width), (top, height))):
+            if target[axis] <= low or target[axis] >= low + size - 1:
+                point[axis] = target[axis]      # screen edges stay reachable
+        return tuple(point)
 
     def _reanchor(self, current, hand):
         """Resume after a dropout without moving the target."""
         current.state = "active"
+        current.recovering = RECOVERY_FRAMES
         point = hand.point
         if current.kind == "move":
             panel = self.scene.panels.get(current.target_id)
@@ -322,8 +386,15 @@ class InteractionDispatcher:
         if current:
             expected = settings.scroll_gesture if current.kind == "scroll" else "pinch"
             if hand.gesture == expected:
-                hand.other_frames = 0
+                if hand.other_frames and current.kind == "scroll":
+                    self._reanchor(current, hand)   # ignore travel made out of pose
+                hand.other_frames = current.recovering = 0
                 self._continue(current, hand, angle, now, dt)
+            elif current.recovering > 1 and hand.gesture == "unknown":
+                current.recovering -= 1       # the pose is still being re-read
+            elif current.recovering and current.kind == "pending":
+                # It was let go out of sight: that is not a deliberate click.
+                self._cancel(side, "released during tracking loss")
             else:
                 hand.other_frames += 1
                 if hand.other_frames >= settings.release_confirm_frames:
@@ -332,8 +403,9 @@ class InteractionDispatcher:
 
         gesture = hand.gesture
         if gesture == "pinch":
-            if hand.armed and hand.pose_frames >= settings.grab_confirm_frames and not hand.fired:
-                hand.fired = True
+            if hand.armed and hand.pose_frames >= settings.grab_confirm_frames \
+                    and hand.fired != gesture:
+                hand.fired = gesture
                 self._begin_pinch(side, hand, angle, now, dt)
             return
         if self.desktop is None or not settings.windows_enabled:
@@ -348,11 +420,15 @@ class InteractionDispatcher:
         if not hand.armed:
             return
         if gesture == settings.right_click_gesture:
-            if not hand.fired and now - hand.pose_since >= settings.right_click_seconds:
-                hand.fired = True
+            if hand.fired != gesture and now - hand.pose_since >= settings.right_click_seconds:
+                hand.fired = gesture
                 self._right_click(side, hand)
-        elif gesture == settings.scroll_gesture and hand.pose_frames >= settings.grab_confirm_frames:
-            self._begin_scroll(side, hand, now)
+        elif gesture == settings.scroll_gesture:
+            needed = settings.grab_confirm_frames
+            if hand.previous in POINTER_POSES:
+                needed += CURSOR_TO_SCROLL_FRAMES
+            if hand.pose_frames >= needed:
+                self._begin_scroll(side, hand, now)
 
     def _owned(self, target_id):
         return any(item.target_id == target_id for item in self.interactions.values())
@@ -513,6 +589,9 @@ class InteractionDispatcher:
 
     def _finish(self, side, now):
         current = self.interactions.pop(side)
+        hand = self._hands.get(side)
+        if hand:
+            hand.fired = None          # the release has been confirmed
         if current.kind in ("drag", "hold"):
             self._button(False)
         elif current.kind == "pending":
@@ -564,7 +643,8 @@ class InteractionDispatcher:
         self.message = "Click"
 
     def _right_click(self, side, hand):
-        if self._mouse_user() or self._panel_at(hand.point):
+        if self._mouse_user() or self._pointer_owner not in (None, side) \
+                or self._panel_at(hand.point):
             return
         self._move_cursor(hand.point)
         self.desktop.right_click()
@@ -582,22 +662,33 @@ class InteractionDispatcher:
 
     def _scroll(self, current, dx, dy):
         step = 0.03 * self._geometry()[0][3] / self.settings.scroll_sensitivity
+        travel, done = (dx, dy), current.scrolled
         if current.scroll_axis is None:
             if max(abs(dx), abs(dy)) < step:
                 return
             current.scroll_axis = "x" if abs(dx) > abs(dy) else "y"
-        travel = dx if current.scroll_axis == "x" else dy
-        done = current.scrolled[0]
-        notches = int((travel - done) / step)
+        axis = 0 if current.scroll_axis == "x" else 1
+        along, across = travel[axis] - done[axis], travel[1 - axis] - done[1 - axis]
+        if abs(across) >= 3 * step and abs(across) > 2 * abs(along):
+            # A clear turn to the other direction: start counting from here.
+            current.scroll_axis = "y" if axis == 0 else "x"
+            current.scrolled = travel
+            return
+        notches = int(along / step)
         if not notches:
             return
-        current.scrolled = (done + notches * step, 0.0)
+        anchor = list(travel)
+        if abs(notches) <= MAX_NOTCHES:
+            anchor[axis] = done[axis] + notches * step
+        else:
+            notches = max(-MAX_NOTCHES, min(MAX_NOTCHES, notches))
+        current.scrolled = tuple(anchor)
         # Wheel sign: positive is up / right. Natural scrolling drags the content.
         if current.scroll_axis == "y":
             amount = notches if self.settings.scroll_natural else -notches
         else:
             amount = -notches if self.settings.scroll_natural else notches
-        move = not self._mouse_user()
+        move = not self._mouse_user() and self._pointer_owner in (None, current.hand)
         if move:
             self._move_cursor(current.start_point)
         self.desktop.wheel(amount, horizontal=current.scroll_axis == "x",
@@ -615,6 +706,10 @@ class InteractionDispatcher:
                 or next(iter(self._hands.values())).gesture != "open_palm"):
             return
         event = events[-1]
+        if self._last_swipe and self._last_swipe[1] == event \
+                and now - self._last_swipe[0] < SWIPE_REPEAT_SECONDS:
+            return
+        self._last_swipe = (now, event)
         window = self.desktop.foreground()
         if event == "swipe_right":
             self.desktop.keys("alt", "tab")

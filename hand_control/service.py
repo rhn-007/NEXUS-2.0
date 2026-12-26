@@ -7,6 +7,7 @@ touches Windows only when it has been given a desktop backend.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import json
 import os
@@ -17,6 +18,42 @@ from . import config
 from .activation import ActivationStatus
 from .dispatcher import InteractionDispatcher
 from .protocol import HandWorkerSnapshot, snapshot_from_payload
+
+
+class LatestSnapshot:
+    """One-slot mailbox: newest state wins, one-off events are never dropped."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._snapshot = None
+        self._closed = False
+
+    def put(self, snapshot):
+        with self._changed:
+            old = self._snapshot
+            if old is not None:
+                activation = snapshot.activation
+                if old.activation.event and not activation.event:
+                    activation = replace(activation, event=old.activation.event)
+                snapshot = replace(
+                    snapshot, activation=activation,
+                    motion_events=old.motion_events + snapshot.motion_events,
+                    two_hand_events=old.two_hand_events + snapshot.two_hand_events,
+                )
+            self._snapshot = snapshot
+            self._changed.notify_all()
+
+    def close(self):
+        with self._changed:
+            self._closed = True
+            self._changed.notify_all()
+
+    def take(self, timeout):
+        with self._changed:
+            self._changed.wait_for(
+                lambda: self._snapshot is not None or self._closed, timeout)
+            snapshot, self._snapshot = self._snapshot, None
+            return snapshot, self._closed
 
 
 class HandControlService:
@@ -144,9 +181,8 @@ class HandControlService:
         with self._lock:
             self._snapshot = snapshot
 
-    def _bridge_snapshots(self):
-        process = self._process
-        received_snapshot = False
+    def _read_snapshots(self, process, inbox):
+        """Drain the pipe at once so a slow action cannot build up stale frames."""
         try:
             while not self._stop_event.is_set():
                 line = process.stdout.readline()
@@ -157,13 +193,33 @@ class HandControlService:
                 except (json.JSONDecodeError, TypeError, ValueError) as error:
                     self.last_error = f"Invalid hand-worker snapshot: {error}"
                     continue
-                received_snapshot = True
-                self._publish(snapshot)
-                self.controller.update(snapshot)
+                inbox.put(snapshot)
                 if not snapshot.running:
                     break
         except (OSError, ValueError) as error:
             self.last_error = f"Hand-worker bridge failed: {error}"
+        finally:
+            inbox.close()
+
+    def _bridge_snapshots(self):
+        process = self._process
+        received_snapshot = False
+        inbox = LatestSnapshot()
+        threading.Thread(
+            target=self._read_snapshots, args=(process, inbox),
+            name="NEXUS-HandControl-Reader", daemon=True,
+        ).start()
+        while not self._stop_event.is_set():
+            snapshot, closed = inbox.take(timeout=0.1)
+            if snapshot is None:
+                if closed:
+                    break
+                continue
+            received_snapshot = True
+            self._publish(snapshot)
+            self.controller.update(snapshot)
+            if not snapshot.running:
+                break
 
         if not received_snapshot and not self._stop_event.is_set():
             return_code = process.poll() if process is not None else None

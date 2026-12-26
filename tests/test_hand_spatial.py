@@ -54,6 +54,8 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(rig.feed(times=3)["held_by"], {})
         rig.feed(("Right", "open_palm", 0.3, 0.4))
         rig.feed(("Right", "pinch", 0.3, 0.4))
+        # One wild frame is ignored; a second one confirms the jump.
+        self.assertEqual(rig.feed(("Right", "pinch", 0.9, 0.9))["held_by"], {"Right": "p1"})
         self.assertEqual(rig.feed(("Right", "pinch", 0.9, 0.9))["held_by"], {})
         self.assertAlmostEqual(rig.panel().x, 0.30, places=3)
 

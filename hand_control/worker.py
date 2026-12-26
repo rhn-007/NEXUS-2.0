@@ -16,6 +16,7 @@ from . import config
 from .activation import ActivationStatus, GestureActivation
 from .camera_lock import CameraLock
 from .gesture_recognizer import Gesture, GestureRecognizer
+from .latest_frame import LatestFrameCamera
 from .pipeline import HandPipeline
 from .runtime import GestureStabilizer
 from .tracker import HandTracker
@@ -38,7 +39,8 @@ def _open_camera():
     camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, config.FRAME_WIDTH)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, config.FRAME_HEIGHT)
-    return camera
+    # Not every backend honours the buffer size, so also drain it continuously.
+    return LatestFrameCamera(camera, retry_seconds=config.CAMERA_RETRY_SECONDS)
 
 
 class HandControlWorker:
@@ -287,6 +289,7 @@ class HandControlWorker:
                 shape = getattr(frame, "shape", None)
                 if shape is not None and shape[0]:
                     self._pipeline.set_aspect_ratio(shape[1] / shape[0])
+                captured = getattr(camera, "captured_at", None) or time.perf_counter()
                 result = tracker.detect(frame)
                 output = self._pipeline.process(result, now=time.monotonic())
                 now = time.perf_counter()
@@ -307,6 +310,7 @@ class HandControlWorker:
                     hand_angles=output.hand_angles,
                     motion_events=output.motion_events,
                     two_hand_events=output.two_hand_events,
+                    timestamp=captured,
                 ))
                 raw_pairs = list(zip(output.hands, output.detections))
                 if self._frame_listener is not None and self._frame_listener(frame, raw_pairs, self.snapshot):

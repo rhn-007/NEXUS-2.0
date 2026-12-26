@@ -52,7 +52,8 @@ class HandPipeline:
             max_frame_gap=config.ACTIVATION_MAX_FRAME_GAP
         )
         self.handedness = HandednessStabilizer(
-            config.HANDEDNESS_SWITCH_FRAMES, config.TRACK_MATCH_DISTANCE
+            config.HANDEDNESS_SWITCH_FRAMES, config.TRACK_MATCH_DISTANCE,
+            memory_frames=config.TRACK_MEMORY_FRAMES,
         )
         self.swipes = SwipeRecognizer(
             min_displacement=0.24,

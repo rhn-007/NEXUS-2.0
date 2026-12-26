@@ -67,6 +67,7 @@ GESTURE_CONFIRM_FRAMES = 2       # matching frames before a gesture is published
 GESTURE_RELEASE_FRAMES = 3       # the 3rd contrary frame drops the old gesture
 HANDEDNESS_SWITCH_FRAMES = 5     # contrary frames before a hand changes side
 TRACK_MATCH_DISTANCE = 0.25      # max normalized palm movement between frames
+TRACK_MEMORY_FRAMES = 6          # frames a vanished hand keeps its left/right label
 ACTIVATION_MAX_FRAME_GAP = 0.5   # a longer stall restarts the 2 s hold
 SWIPE_SETTLE_SECONDS = 0.25      # ignore motion while a hand is entering view
 SWIPE_MAX_SAMPLE_GAP = 0.25

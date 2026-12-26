@@ -26,6 +26,7 @@ class HandWorkerSnapshot:
     two_hand_events: tuple[str, ...] = ()
     sequence: int = 0
     hand_angles: tuple[tuple[str, float], ...] = ()
+    timestamp: float | None = None     # when the camera frame was captured
 
 
 def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
@@ -56,6 +57,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "motion_events": snapshot.motion_events,
         "two_hand_events": snapshot.two_hand_events,
         "sequence": snapshot.sequence,
+        "timestamp": snapshot.timestamp,
     }
 
 
@@ -111,7 +113,14 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
             raise ValueError("Hand x/y positions must be normalized to 0..1.")
         hand_positions.append((item[0], *values))
 
+    timestamp = payload.get("timestamp")
+    if timestamp is not None:
+        timestamp = float(timestamp)
+        if not math.isfinite(timestamp):
+            timestamp = None
+
     return HandWorkerSnapshot(
+        timestamp=timestamp,
         detections=detections,
         activation=activation,
         fps=float(payload.get("fps", 0.0)),
