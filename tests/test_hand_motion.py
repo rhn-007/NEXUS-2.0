@@ -35,7 +35,7 @@ def wheel(rig):
 
 def scrolling(x=0.1, y=0.6, **settings):
     rig = Rig(**settings)
-    rig.feed(("Right", "point", x, y), times=2)
+    rig.feed(("Right", "point", x, y), times=7)
     return rig
 
 
@@ -150,6 +150,18 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(len(rig.desktop.log), count, pose)
             self.assertEqual(rig.d.interactions, {}, pose)
 
+    def test_pinch_works_again_after_relaxing_from_a_loss(self):
+        for relaxed in ("unknown", "point", "open_palm"):
+            rig = Rig(release_confirm_frames=2, grab_confirm_frames=2)
+            rig.feed(("Right", "pinch", 0.1, 0.6), times=5)
+            rig.feed(times=12)
+            rig.feed(("Right", "pinch", 0.1, 0.6), times=3)
+            clicks = len(rig.desktop.calls("button"))
+            rig.feed(("Right", relaxed, 0.1, 0.6), times=5)
+            rig.feed(("Right", "pinch", 0.1, 0.6), times=5)
+            rig.feed(("Right", "open_palm", 0.1, 0.6), times=4)
+            self.assertEqual(len(rig.desktop.calls("button")) - clicks, 2, relaxed)
+
     def test_unrecognised_frame_does_not_rearm_a_cancelled_hand(self):
         rig = Rig()
         rig.feed(("Right", "pinch", 0.1, 0.6))
@@ -243,18 +255,42 @@ class ScrollTests(unittest.TestCase):
         rig.feed(("Right", "point", 0.1, 0.75))
         self.assertEqual(wheel(rig), [])
 
-    def test_cursor_turning_into_point_needs_longer_confirmation(self):
+    def test_point_must_be_held_briefly_before_it_scrolls(self):
         rig = Rig()
         rig.feed(("Right", CURSOR, 0.1, 0.6), times=3)
-        rig.feed(("Right", "point", 0.1, 0.6), times=3)
+        rig.feed(("Right", "point", 0.1, 0.6), times=4)
         self.assertEqual(rig.d.interactions, {})
-        rig.feed(("Right", "point", 0.1, 0.6))
+        rig.feed(("Right", "point", 0.1, 0.6), times=2)
         self.assertEqual(rig.d.interactions["Right"].kind, "scroll")
+
+    def test_quick_scroll_from_the_cursor_keeps_its_travel(self):
+        rig = Rig()
+        rig.feed(("Right", CURSOR, 0.1, 0.6), times=5)
+        rig.feed(("Right", "point", 0.1, 0.6), times=4)
+        rig.feed(("Right", "point", 0.1, 0.7), times=3)
+        self.assertEqual(wheel(rig), [3])
+
+    def test_passing_through_point_into_a_pinch_does_not_scroll(self):
+        rig = Rig(release_confirm_frames=2)
+        rig.feed(("Right", "open_palm", 0.1, 0.6), times=4)
+        rig.feed(("Right", "point", 0.1, 0.6), times=3)
+        rig.feed(("Right", "point", 0.1, 0.67), times=2)
+        rig.feed(("Right", "pinch", 0.1, 0.67), times=5)
+        self.assertEqual(wheel(rig), [])
+
+    def test_no_scroll_just_after_a_pinch(self):
+        rig = Rig(release_confirm_frames=2)
+        rig.feed(("Right", "pinch", 0.1, 0.6), times=5)
+        rig.feed(("Right", "point", 0.1, 0.6), times=6)
+        rig.feed(("Right", "point", 0.1, 0.7), times=10)
+        self.assertEqual(wheel(rig), [])
+        rig.feed(("Right", "point", 0.1, 0.765))
+        self.assertEqual(wheel(rig), [2])          # scrolling works afterwards
 
     def test_scroll_does_not_steal_the_other_hands_cursor(self):
         rig = Rig()
         rig.feed(("Left", CURSOR, 0.5, 0.9))
-        rig.feed(("Left", CURSOR, 0.5, 0.9), ("Right", "point", 0.1, 0.6))
+        rig.feed(("Left", CURSOR, 0.5, 0.9), ("Right", "point", 0.1, 0.6), times=7)
         moves = len(rig.desktop.calls("move_cursor"))
         rig.feed(("Left", CURSOR, 0.5, 0.9), ("Right", "point", 0.1, 0.67))
         self.assertTrue(wheel(rig))

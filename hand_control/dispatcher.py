@@ -35,8 +35,9 @@ RESUME_RADIUS = 0.08         # a hand returning this close keeps its filter hist
 SAME_HAND_RADIUS = 0.1       # a "new" hand this close to a lost one is that hand
 RECOVERY_SECONDS = 2.0       # an action pose lost this recently must be dropped first
 RECOVERY_FRAMES = 3          # unrecognised frames tolerated while a held hand returns
-UNKNOWN_REARM_FRAMES = 8     # an unrecognised pose this long counts as letting go
-CURSOR_TO_SCROLL_FRAMES = 3  # extra proof that the cursor pose really became point
+REARM_SECONDS = 0.095        # ~0.1 s out of a blocked pose counts as letting go
+SCROLL_HOLD_SECONDS = 0.15   # point must last this long, so passing through it is safe
+PINCH_SCROLL_LOCKOUT = 0.4   # no new scroll this soon after a pinch
 MAX_NOTCHES = 3              # wheel notches per frame; the excess is discarded
 SWIPE_REPEAT_SECONDS = 0.8
 CONFIRM_SECONDS = 4.0
@@ -68,7 +69,9 @@ class _Hand:
         self.filter = OneEuroFilter2D(cutoff, SPEED_GAIN)
         self.raw = None
         self.suspect = None            # an unconfirmed large jump
-        self.previous = "unknown"      # last recognised pose before this one
+        self.locked = None             # pose a disarmed hand has to drop
+        self.pose_point = None         # where the hand was when this pose began
+        self.pinch_at = -math.inf      # last frame that showed a pinch
         self.point = None
         self.gesture = "unknown"
         self.pose_since = 0.0
@@ -333,17 +336,29 @@ class InteractionDispatcher:
                 self._reanchor(current, hand)
         hand.raw, hand.lost_frames = raw, 0
         if gesture != hand.gesture:
-            if hand.gesture != "unknown":
-                hand.previous = hand.gesture
             hand.gesture, hand.pose_since, hand.pose_frames = gesture, now, 0
+        if hand.pose_frames == 0 or reset:
+            hand.pose_point = hand.point
         hand.pose_frames += 1
-        if gesture not in self._action_poses():
-            # A flicker to "unknown" is not letting go of a pose.
-            needed = UNKNOWN_REARM_FRAMES if gesture == "unknown" \
-                else self.settings.release_confirm_frames
-            if hand.pose_frames >= needed:
-                hand.armed, hand.fired = True, None
+        if gesture == "pinch":
+            hand.pinch_at = now
+        self._rearm_if_released(hand, now)
         return True
+
+    def _rearm_if_released(self, hand, now):
+        """Let the hand act again once it has clearly left the blocked pose."""
+        gesture = hand.gesture
+        if not hand.armed and hand.locked is None and gesture != "unknown":
+            hand.locked = gesture
+        other_action = gesture in self._action_poses() and gesture != (hand.locked or hand.fired)
+        if gesture == "unknown" or (other_action and (hand.locked or hand.fired)):
+            # A single misread frame is not letting go.
+            released = hand.pose_frames >= 2 and now - hand.pose_since >= REARM_SECONDS
+        else:
+            released = gesture not in self._action_poses() \
+                and hand.pose_frames >= self.settings.release_confirm_frames
+        if released:
+            hand.armed, hand.fired, hand.locked = True, None, None
 
     def _follow(self, held, target):
         """Trailing dead zone: ignore tremor without moving in visible steps."""
@@ -424,10 +439,9 @@ class InteractionDispatcher:
                 hand.fired = gesture
                 self._right_click(side, hand)
         elif gesture == settings.scroll_gesture:
-            needed = settings.grab_confirm_frames
-            if hand.previous in POINTER_POSES:
-                needed += CURSOR_TO_SCROLL_FRAMES
-            if hand.pose_frames >= needed:
+            if (hand.pose_frames >= settings.grab_confirm_frames
+                    and now - hand.pose_since >= SCROLL_HOLD_SECONDS
+                    and now - hand.pinch_at >= PINCH_SCROLL_LOCKOUT):
                 self._begin_scroll(side, hand, now)
 
     def _owned(self, target_id):
@@ -651,13 +665,17 @@ class InteractionDispatcher:
         self.message = "Right click"
 
     def _begin_scroll(self, side, hand, now):
-        if self._panel_at(hand.point):
+        # Count travel made while the pose was being confirmed, except just
+        # after a pinch, when the hand is often still settling.
+        settled = hand.pose_since - hand.pinch_at >= PINCH_SCROLL_LOCKOUT
+        start = hand.pose_point if settled else hand.point
+        if self._panel_at(start):
             return
-        target = self.desktop.target_at(hand.point)
+        target = self.desktop.target_at(start)
         if target is None:
             return
         self.interactions[side] = Interaction(side, ("scroll", target.hwnd), target.kind,
-                                              "scroll", hand.point, None, now)
+                                              "scroll", start, None, now)
         hand.other_frames = 0
 
     def _scroll(self, current, dx, dy):

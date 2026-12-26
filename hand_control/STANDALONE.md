@@ -54,8 +54,9 @@ click or drag; the other can still move or resize windows and panels, or scroll.
 - A lost hand, stalled camera, deactivation or Stop releases everything. A file
   drag is aborted with Escape first.
 - After a cancel the hand must leave its pose before it can act again. A
-  momentary misread does not count: it must show another pose, or no
-  recognisable pose for about a quarter of a second.
+  momentary misread does not count: relaxing or changing pose for about a
+  tenth of a second is enough.
+- Point must be held briefly before it scrolls, and not straight after a pinch.
 - A pinch released while the hand is out of view does not click.
 - While one hand is moving the cursor, the other cannot right-click.
 - Clicking a control on NEXUS's sensitive list (or one Windows cannot name) needs

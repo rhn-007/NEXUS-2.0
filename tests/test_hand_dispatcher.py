@@ -148,7 +148,7 @@ class WindowsTests(unittest.TestCase):
     def test_scroll_both_axes_and_stops_with_the_pose(self):
         for moved, horizontal in (((0.1, 0.4), False), ((0.2, 0.6), True)):
             rig = Rig()
-            rig.feed(hand("Right", "point", W1), times=2)
+            rig.feed(hand("Right", "point", W1), times=7)
             rig.feed(("Right", "point", *moved))
             self.assertTrue(rig.desktop.calls("wheel"), horizontal)
             rig.feed(("Right", "open_palm", *moved))
@@ -232,7 +232,7 @@ class UnifiedTests(unittest.TestCase):
         rig = Rig()
         rig.feed(hand("Right", "pinch", W1), times=30)
         moves = len(rig.desktop.calls("move_cursor"))
-        rig.feed(hand("Right", "pinch", W1), hand("Left", "point", W2), times=2)
+        rig.feed(hand("Right", "pinch", W1), hand("Left", "point", W2), times=7)
         rig.feed(hand("Right", "pinch", W1), ("Left", "point", 0.85, 0.4))
         self.assertTrue(rig.desktop.calls("wheel"))
         self.assertEqual(len(rig.desktop.calls("move_cursor")), moves)
