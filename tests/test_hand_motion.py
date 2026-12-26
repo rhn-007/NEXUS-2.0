@@ -12,7 +12,7 @@ from pathlib import Path
 
 from hand_control.activation import ActivationStatus
 from hand_control.filters import OneEuroFilter2D
-from hand_control.gesture_recognizer import Gesture
+from hand_control.gesture_recognizer import Gesture, GestureDetection
 from hand_control.latest_frame import LatestFrameCamera
 from hand_control.protocol import snapshot_from_payload, snapshot_to_payload
 from hand_control.runtime import HandednessStabilizer
@@ -116,9 +116,11 @@ class CursorTests(unittest.TestCase):
         self.assertEqual(smooth((0.8, 0.7), 1 / 30), (0.8, 0.7))
 
     def test_capture_timestamp_survives_the_pipe(self):
-        original = replace(snap(), timestamp=12.5)
+        original = replace(snap(), timestamp=12.5, diamond_points=((0.45, 0.4), (0.5, 0.3), (0.55, 0.4), (0.5, 0.5)))
         payload = json.loads(json.dumps(snapshot_to_payload(original)))
-        self.assertEqual(snapshot_from_payload(payload).timestamp, 12.5)
+        restored = snapshot_from_payload(payload)
+        self.assertEqual(restored.timestamp, 12.5)
+        self.assertEqual(restored.diamond_points, original.diamond_points)
         del payload["timestamp"]
         self.assertIsNone(snapshot_from_payload(payload).timestamp)
 
@@ -317,6 +319,57 @@ class ScrollTests(unittest.TestCase):
         self.assertTrue(wheel(rig))
         self.assertEqual(len(rig.desktop.calls("move_cursor")), moves)
 
+
+    def test_magnifier_zoom_requires_four_fingertips_in_a_diamond(self):
+        rig = Rig()
+        diamond = ((0.45, 0.4), (0.5, 0.3), (0.55, 0.4), (0.5, 0.5))
+
+        def frame(left, right, points):
+            snapshot = snap(("Left", "unknown", left, 0.5), ("Right", "unknown", right, 0.5))
+            detections = tuple(GestureDetection(Gesture.UNKNOWN, side, 0.9,
+                {"thumb": True, "index": True, "middle": False, "ring": False, "pinky": False})
+                for side in ("Left", "Right"))
+            return replace(snapshot, detections=detections, diamond_points=points)
+
+        rig.d.update(frame(0.35, 0.65, diamond), now=0.1)
+        self.assertEqual(rig.desktop.calls("keys"), [])
+        rig.d.update(frame(0.275, 0.725, diamond), now=0.2)
+        self.assertTrue(rig.desktop.calls("keys"))
+        self.assertTrue(all(call == ("keys", "win", "plus") for call in rig.desktop.calls("keys")))
+        count = len(rig.desktop.calls("keys"))
+        rig.d.update(frame(0.275, 0.725, diamond), now=0.3)
+        self.assertEqual(len(rig.desktop.calls("keys")), count)
+
+    def test_breaking_diamond_stops_zoom_and_reforming_sets_new_baseline(self):
+        rig = Rig()
+        diamond = ((0.45, 0.4), (0.5, 0.3), (0.55, 0.4), (0.5, 0.5))
+        broken = ((0.40, 0.50), (0.45, 0.50), (0.55, 0.50), (0.60, 0.50))
+
+        def frame(left, right, points):
+            snapshot = snap(("Left", "unknown", left, 0.5), ("Right", "unknown", right, 0.5))
+            detections = tuple(GestureDetection(Gesture.UNKNOWN, side, 0.9,
+                {"thumb": True, "index": True, "middle": False, "ring": False, "pinky": False})
+                for side in ("Left", "Right"))
+            return replace(snapshot, detections=detections, diamond_points=points)
+
+        rig.d.update(frame(0.35, 0.65, diamond), now=0.1)
+        rig.d.update(frame(0.30, 0.70, broken), now=0.2)
+        self.assertEqual(rig.desktop.calls("keys"), [])
+        rig.d.update(frame(0.30, 0.70, diamond), now=0.3)
+        rig.d.update(frame(0.25, 0.75, diamond), now=0.4)
+        self.assertTrue(rig.desktop.calls("keys"))
+        self.assertTrue(all(call == ("keys", "win", "plus") for call in rig.desktop.calls("keys")))
+
+    def test_flat_fingertip_quadrilateral_cannot_activate_zoom(self):
+        rig = Rig()
+        flat = ((0.40, 0.50), (0.45, 0.50), (0.55, 0.50), (0.60, 0.50))
+        snapshot = snap(("Left", "unknown", 0.3, 0.5), ("Right", "unknown", 0.7, 0.5))
+        detections = tuple(GestureDetection(Gesture.UNKNOWN, side, 0.9,
+            {"thumb": True, "index": True, "middle": False, "ring": False, "pinky": False})
+            for side in ("Left", "Right"))
+        snapshot = replace(snapshot, detections=detections, diamond_points=flat)
+        rig.d.update(snapshot, now=0.1)
+        self.assertEqual(rig.desktop.calls("keys"), [])
 
 class ProtectionTests(unittest.TestCase):
     def test_flicker_does_not_repeat_a_right_click(self):
