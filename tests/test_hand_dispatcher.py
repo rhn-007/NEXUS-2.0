@@ -171,6 +171,21 @@ class WindowsTests(unittest.TestCase):
         rig.feed(hand("Right", "peace", W1), times=3)
         self.assertEqual(rig.d.interactions, {})
 
+    def test_fist_minimizes_foreground_window_after_a_short_hold(self):
+        rig = Rig()
+        rig.feed(hand("Right", "fist", W1), dt=0.1, times=3)
+        self.assertEqual(rig.desktop.calls("minimize"), [])
+        rig.feed(hand("Right", "fist", W1), dt=0.1)
+        self.assertEqual(rig.desktop.calls("minimize"), [("minimize", 1)])
+
+    def test_held_fist_minimizes_only_once_until_released(self):
+        rig = Rig()
+        rig.feed(hand("Right", "fist", W1), dt=0.1, times=15)
+        self.assertEqual(rig.desktop.calls("minimize"), [("minimize", 1)])
+        rig.feed(hand("Right", "open_palm", W1), dt=0.1, times=2)
+        rig.feed(hand("Right", "fist", W1), dt=0.1, times=5)
+        self.assertEqual(rig.desktop.calls("minimize"), [("minimize", 1), ("minimize", 1)])
+
     def test_swipes_switch_and_minimise(self):
         rig = Rig()
         rig.feed(hand("Right", "open_palm", W1), events=("swipe_right",))
