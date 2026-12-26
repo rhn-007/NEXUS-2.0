@@ -40,6 +40,21 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.36, 0.5), (0.64, 0.5))
         self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "minus")])
 
+    def test_faster_separation_produces_more_zoom_steps(self):
+        rig = Rig()
+        feed(rig)
+        feed(rig, (0.30, 0.5), (0.70, 0.5))
+        self.assertEqual(
+            rig.desktop.calls("keys"),
+            [("keys", "win", "plus"), ("keys", "win", "plus")],
+        )
+
+    def test_large_tracking_jump_does_not_zoom(self):
+        rig = Rig()
+        feed(rig)
+        feed(rig, (0.15, 0.5), (0.85, 0.5))
+        self.assertEqual(rig.desktop.calls("keys"), [])
+
     def test_stationary_hands_do_not_repeat_zoom(self):
         rig = Rig()
         feed(rig)
