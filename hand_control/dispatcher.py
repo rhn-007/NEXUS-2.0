@@ -303,8 +303,13 @@ class InteractionDispatcher:
             self._reset_zoom()
             return False
 
-        left = self._norm(self._hands["Left"].point)
-        right = self._norm(self._hands["Right"].point)
+        mapped_left, mapped_top, mapped_width, mapped_height = self._geometry()[1]
+        left_point = self._hands["Left"].point
+        right_point = self._hands["Right"].point
+        left = ((left_point[0] - mapped_left) / (mapped_width - 1),
+                (left_point[1] - mapped_top) / (mapped_height - 1))
+        right = ((right_point[0] - mapped_left) / (mapped_width - 1),
+                 (right_point[1] - mapped_top) / (mapped_height - 1))
         distance = math.dist(left, right)
         if not 0.06 <= distance <= 1.0:
             self._reset_zoom()
