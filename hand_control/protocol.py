@@ -26,6 +26,7 @@ class HandWorkerSnapshot:
     two_hand_events: tuple[str, ...] = ()
     sequence: int = 0
     hand_angles: tuple[tuple[str, float], ...] = ()
+    diamond_points: tuple[tuple[float, float], ...] = ()
     timestamp: float | None = None     # when the camera frame was captured
 
 
@@ -54,6 +55,7 @@ def snapshot_to_payload(snapshot: HandWorkerSnapshot) -> dict:
         "pointer_handedness": snapshot.pointer_handedness,
         "hand_positions": snapshot.hand_positions,
         "hand_angles": snapshot.hand_angles,
+        "diamond_points": snapshot.diamond_points,
         "motion_events": snapshot.motion_events,
         "two_hand_events": snapshot.two_hand_events,
         "sequence": snapshot.sequence,
@@ -113,6 +115,17 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
             raise ValueError("Hand x/y positions must be normalized to 0..1.")
         hand_positions.append((item[0], *values))
 
+    diamond_points = []
+    for point in payload.get("diamond_points") or ():
+        if len(point) != 2:
+            raise ValueError("Each diamond point must contain x and y.")
+        x, y = float(point[0]), float(point[1])
+        if not math.isfinite(x) or not math.isfinite(y) or not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            raise ValueError("Diamond points must be finite and normalized to 0..1.")
+        diamond_points.append((x, y))
+    if diamond_points and len(diamond_points) != 4:
+        raise ValueError("diamond_points must contain exactly four fingertips.")
+
     timestamp = payload.get("timestamp")
     if timestamp is not None:
         timestamp = float(timestamp)
@@ -139,4 +152,5 @@ def snapshot_from_payload(payload: dict) -> HandWorkerSnapshot:
         motion_events=tuple(str(item) for item in payload.get("motion_events") or ()),
         two_hand_events=tuple(str(item) for item in payload.get("two_hand_events") or ()),
         sequence=int(payload.get("sequence") or 0),
+        diamond_points=tuple(diamond_points),
     )
