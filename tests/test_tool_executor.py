@@ -63,6 +63,8 @@ class ToolExecutorTests(unittest.TestCase):
     def test_exception_normalization(self):
         result = self.executor.execute("broken", query="x")
         self.assertFalse(result.success); self.assertIn("expected failure", result.message)
+    def test_legacy_timeout_metadata_is_preserved(self):
+        self.assertEqual(self.registry.get_spec("slow").timeout_seconds, 0.03)
     def test_timeout_is_not_retried(self):
         result = self.executor.execute("slow", query="x")
         self.assertFalse(result.success); self.assertIn("will not be retried automatically", result.message)
