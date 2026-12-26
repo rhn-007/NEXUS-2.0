@@ -106,6 +106,7 @@ class GestureRecognizerTests(unittest.TestCase):
         points[4] = type(points[4])(0.405, 0.24, points[4].z)
         points[7] = type(points[7])(0.405, 0.34, points[7].z)
         points[8] = type(points[8])(0.400, 0.24, points[8].z)
+        points[12] = type(points[12])(0.410, 0.24, points[12].z)
         bent_pinch = HandLandmarks(tuple(points), "Right", 0.95)
         self.assertEqual(self.recognizer.recognize(bent_pinch).gesture, Gesture.PINCH)
 
