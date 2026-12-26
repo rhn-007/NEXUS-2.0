@@ -10,7 +10,6 @@ def make_hand(extended=(), pinch=False, joined=False, thumb_down=False):
     points = [(0.5, 0.5, 0.0) for _ in range(21)]
     points[0] = (0.5, 0.85, 0.0)
 
-    # Keep the thumb straight in either vertical direction.
     points[2] = (0.37, 0.63, 0.0)
     if "thumb" in extended:
         if thumb_down:
@@ -77,6 +76,18 @@ class GestureRecognizerTests(unittest.TestCase):
 
     def test_recognizes_pinch(self):
         self.assertEqual(self.recognizer.recognize(make_hand(pinch=True)).gesture, Gesture.PINCH)
+
+    def test_pinch_takes_priority_over_two_finger_cursor_pose(self):
+        hand = make_hand(("middle",), pinch=True)
+        self.assertEqual(self.recognizer.recognize(hand).gesture, Gesture.PINCH)
+
+    def test_pinch_ignores_unreliable_landmark_depth(self):
+        hand = make_hand(pinch=True)
+        points = list(hand.points)
+        points[4] = type(points[4])(points[4].x, points[4].y, 0.8)
+        points[8] = type(points[8])(points[8].x, points[8].y, -0.8)
+        noisy_depth = HandLandmarks(tuple(points), "Right", 0.95)
+        self.assertEqual(self.recognizer.recognize(noisy_depth).gesture, Gesture.PINCH)
 
     def test_recognizes_thumbs_up(self):
         self.assertEqual(self.recognizer.recognize(make_hand(("thumb",))).gesture, Gesture.THUMBS_UP)
