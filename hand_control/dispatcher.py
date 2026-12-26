@@ -46,6 +46,7 @@ MAX_NOTCHES = 3              # wheel notches per frame; the excess is discarded
 SWIPE_REPEAT_SECONDS = 0.8
 CONFIRM_SECONDS = 4.0
 NEAR_PIXELS = 40
+EDGE_SNAP_PIXELS = 4.0
 MIN_WINDOW = (240, 160)
 
 
@@ -453,9 +454,13 @@ class InteractionDispatcher:
         distance = math.dist(target, held)
         keep = max(0.0, distance - radius) / distance if distance else 0.0
         point = [h + (t - h) * keep for h, t in zip(held, target)]
+        edge_radius = max(radius, EDGE_SNAP_PIXELS)
         for axis, (low, size) in enumerate(((left, width), (top, height))):
-            if target[axis] <= low or target[axis] >= low + size - 1:
-                point[axis] = target[axis]      # screen edges stay reachable
+            edge = low + size - 1
+            if target[axis] <= low + edge_radius:
+                point[axis] = low               # snap through edge tremor
+            elif target[axis] >= edge - edge_radius:
+                point[axis] = edge
         return tuple(point)
 
     def _reanchor(self, current, hand):
