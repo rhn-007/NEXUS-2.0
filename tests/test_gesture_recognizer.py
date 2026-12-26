@@ -46,6 +46,7 @@ def make_hand(extended=(), pinch=False, joined=False, thumb_down=False):
         points[3] = (0.40, 0.35, 0.0)
         points[4] = (0.405, 0.15, 0.0)
         points[8] = (0.40, 0.14, 0.0)
+        points[12] = (0.41, 0.14, 0.0)
 
     objects = [
         type("Point", (), {"x": x, "y": y, "z": z})()
@@ -80,6 +81,14 @@ class GestureRecognizerTests(unittest.TestCase):
     def test_pinch_takes_priority_over_two_finger_cursor_pose(self):
         hand = make_hand(("middle",), pinch=True)
         self.assertEqual(self.recognizer.recognize(hand).gesture, Gesture.PINCH)
+
+    def test_two_finger_thumb_index_touch_is_not_a_pinch_without_middle(self):
+        hand = make_hand(pinch=True)
+        points = list(hand.points)
+        points[12] = type(points[12])(0.70, 0.14, points[12].z)
+        two_finger_touch = HandLandmarks(tuple(points), "Right", 0.95)
+        self.assertNotEqual(self.recognizer.recognize(two_finger_touch).gesture, Gesture.PINCH)
+
 
     def test_pinch_ignores_unreliable_landmark_depth(self):
         hand = make_hand(pinch=True)
