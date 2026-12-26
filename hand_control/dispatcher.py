@@ -360,7 +360,7 @@ class InteractionDispatcher:
         if self._zoom_distance is None:
             self._zoom_distance = distance
             self._zoom_accumulator = 0.0
-            self.message = "Desktop zoom ready"
+            self.message = "App zoom ready"
             return True
 
         delta = distance - self._zoom_distance
