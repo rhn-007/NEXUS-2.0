@@ -45,15 +45,15 @@ class GestureRecognizer:
     def __init__(
         self,
         finger_angle_threshold: float = 150.0,
-        pinch_ratio_threshold: float = 0.36,
-        pinch_release_ratio_threshold: float = 0.50,
+        pinch_ratio_threshold: float = 0.45,
+        pinch_release_ratio_threshold: float = 0.60,
         minimum_handedness_confidence: float = 0.0,
         thumb_direction_deadzone: float = 0.035,
         cursor_gap_enter: float = 0.42,
         cursor_gap_exit: float = 0.52,
         thumb_index_clearance: float = 0.5,
         thumb_pinky_clearance: float = 1.15,
-        pinch_min_reach: float = 1.08,
+        pinch_min_reach: float = 0.88,
         max_offframe_points: int = 3,
         aspect_ratio: float = 1.0,
     ):
@@ -171,7 +171,8 @@ class GestureRecognizer:
             if was_pinching else self.pinch_ratio_threshold
         )
         # Reject a closed fist: its index tip folds back toward the wrist.
-        # A modest reach margin allows a naturally bent index finger.
+        # A permissive reach margin rejects fully folded fists without rejecting
+        # the naturally bent index finger used in many real pinch poses.
         reaching = (
             self._distance_2d(hand, 0, 8)
             >= self.pinch_min_reach * self._distance_2d(hand, 0, 5)
