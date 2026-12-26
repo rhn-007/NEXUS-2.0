@@ -164,7 +164,13 @@ class GestureRecognizer:
         # old priority order incorrectly labelled that pose as cursor/peace.
         # Use image-plane distances so noisy landmark depth does not break it.
         pinch_palm_width = max(self._distance_2d(hand, 5, 17), 1e-6)
-        pinch_ratio = self._distance_2d(hand, 4, 8) / pinch_palm_width
+        # A three-finger pinch requires the thumb, index, and middle
+        # fingertips to converge. Using the larger gap means both fingers
+        # must be close to the thumb, not just the index finger.
+        pinch_ratio = max(
+            self._distance_2d(hand, 4, 8),
+            self._distance_2d(hand, 4, 12),
+        ) / pinch_palm_width
         was_pinching = self._pinch_active.get(handedness, False)
         threshold = (
             self.pinch_release_ratio_threshold
