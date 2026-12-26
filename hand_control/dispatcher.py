@@ -37,6 +37,7 @@ SAME_HAND_RADIUS = 0.1       # a "new" hand this close to a lost one is that han
 RECOVERY_SECONDS = 2.0       # an action pose lost this recently must be dropped first
 RECOVERY_FRAMES = 3          # unrecognised frames tolerated while a held hand returns
 REARM_SECONDS = 0.095        # ~0.1 s out of a blocked pose counts as letting go
+FIST_MINIMIZE_SECONDS = 0.35  # require a deliberate, briefly held fist
 SCROLL_HOLD_SECONDS = 0.15   # point must last this long, so passing through it is safe
 SCROLL_STEP_FACTOR = 0.018   # was 0.03: start scrolling with less hand travel
 ZOOM_STEP_DISTANCE = 0.018   # normalized hand-separation change per app zoom step
@@ -410,7 +411,7 @@ class InteractionDispatcher:
             del self._hands[side]
 
     def _action_poses(self):
-        return ("pinch", self.settings.scroll_gesture, self.settings.right_click_gesture)
+        return ("pinch", "fist", self.settings.scroll_gesture, self.settings.right_click_gesture)
 
     def _see(self, side, raw, gesture, now, dt):
         """Track one detected hand. False means do not act on this frame."""
@@ -562,6 +563,14 @@ class InteractionDispatcher:
         if self._pointer_owner == side:
             self._pointer_owner = None
         if not hand.armed:
+            return
+        if gesture == "fist":
+            if hand.fired != gesture and now - hand.pose_since >= FIST_MINIMIZE_SECONDS:
+                window = self.desktop.foreground()
+                hand.fired = gesture
+                if window:
+                    self.desktop.minimize(window)
+                    self.message = "Window minimized"
             return
         if gesture == settings.right_click_gesture:
             if hand.fired != gesture and now - hand.pose_since >= settings.right_click_seconds:
