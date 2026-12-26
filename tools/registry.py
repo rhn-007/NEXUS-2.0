@@ -9,9 +9,7 @@ import logging
 
 from tools.base import ToolSpec
 
-
 logger = logging.getLogger(__name__)
-
 
 class ToolRegistry:
     def __init__(self):
@@ -20,12 +18,10 @@ class ToolRegistry:
     def register(self, tool):
         if not tool:
             return
-
         name = getattr(tool, "name", None)
         if not name:
             logger.warning("Tool missing name.")
             return
-
         self.tools[name] = tool
         logger.info("Registered tool: %s", name)
 
@@ -39,48 +35,44 @@ class ToolRegistry:
         return self.tools.values()
 
     def get_spec(self, name):
-        """Return a ToolSpec, including a legacy-compatible fallback."""
-
+        """Return a ToolSpec, preserving metadata on legacy tool classes."""
         tool = self.get(name)
         if tool is None:
             return None
-
         try:
             spec = getattr(tool, "spec", None)
         except Exception as error:
             logger.warning("Could not read spec for tool %s: %s", name, error)
             spec = None
-
         if isinstance(spec, ToolSpec):
             return spec
 
-        # Some older tools (for example CalculatorTool) do not inherit
-        # BaseTool. Keep them discoverable without requiring an immediate
-        # migration of their public interface.
+        # Legacy tools may not inherit BaseTool, but class-level policy and
+        # timeout attributes must still be honored by the central executor.
+        parameters = getattr(tool, "parameters", None)
+        if parameters is None:
+            parameters = ToolSpec.__dataclass_fields__["parameters"].default_factory()
         return ToolSpec(
             name=str(getattr(tool, "name", name)),
             description=str(getattr(tool, "description", "")),
+            parameters=parameters,
+            category=str(getattr(tool, "category", "") or ""),
+            requires_confirmation=bool(getattr(tool, "requires_confirmation", False)),
+            timeout_seconds=float(getattr(tool, "timeout_seconds", 30.0) or 30.0),
+            capabilities=list(getattr(tool, "capabilities", ()) or ()),
+            required_capabilities=list(getattr(tool, "required_capabilities", ()) or ()),
         )
 
     def describe_tools(self, capabilities=None):
-        """Return JSON-serializable tool descriptions for planner/agent use.
-
-        When capabilities are supplied, only tools advertising at least one
-        matching capability are returned. An empty/None filter returns all.
-        """
-
+        """Return JSON-serializable descriptions, optionally capability-filtered."""
         requested = set(capabilities or ())
         descriptions = []
-
-        for name, tool in self.tools.items():
+        for name in self.tools:
             spec = self.get_spec(name)
             if spec is None:
                 continue
-
-            available = set(spec.capabilities)
-            if requested and not requested.intersection(available):
+            if requested and not requested.intersection(set(spec.capabilities)):
                 continue
-
             descriptions.append({
                 "name": spec.name,
                 "description": spec.description,
@@ -92,37 +84,27 @@ class ToolRegistry:
                 "timeout_seconds": spec.timeout_seconds,
                 "metadata": dict(spec.metadata),
             })
-
         return descriptions
 
     def find_by_capability(self, capability):
-        """Return registered tools that advertise the requested capability."""
-
+        """Return registered tools advertising the requested capability."""
         capability = str(capability or "").strip().lower()
         if not capability:
             return []
-
         matches = []
         for name, tool in self.tools.items():
             spec = self.get_spec(name)
-            if spec and capability in {
-                str(item).lower() for item in spec.capabilities
-            }:
+            if spec and capability in {str(item).lower() for item in spec.capabilities}:
                 matches.append(tool)
-
         return matches
 
     def to_openai_functions(self, capabilities=None):
         """Return function-calling descriptions for compatible tools."""
-
-        return [
-            {
-                "type": "function",
-                "function": {
-                    "name": item["name"],
-                    "description": item["description"],
-                    "parameters": item["parameters"],
-                },
-            }
-            for item in self.describe_tools(capabilities=capabilities)
-        ]
+        return [{
+            "type": "function",
+            "function": {
+                "name": item["name"],
+                "description": item["description"],
+                "parameters": item["parameters"],
+            },
+        } for item in self.describe_tools(capabilities=capabilities)]
