@@ -270,7 +270,7 @@ class InteractionDispatcher:
         if not self._active:
             self.cancel_all("hand control inactive")
             return
-        if self._update_zoom(detections, seen):
+        if self._update_zoom(snapshot, detections, seen):
             return
         for side in seen:
             self._act(side, angles.get(side), now, frame_dt)
@@ -290,7 +290,45 @@ class InteractionDispatcher:
         self._zoom_accumulator = 0.0
         self._zoom_active = False
 
-    def _update_zoom(self, detections, seen):
+    @staticmethod
+    def _valid_diamond(points):
+        """Accept a convex, roughly rhombus-shaped quadrilateral of four tips."""
+        if len(points) != 4:
+            return False
+        if any(
+            len(point) != 2
+            or not all(math.isfinite(float(value)) for value in point)
+            or not all(0.0 <= float(value) <= 1.0 for value in point)
+            for point in points
+        ):
+            return False
+        cx = sum(point[0] for point in points) / 4
+        cy = sum(point[1] for point in points) / 4
+        ordered = sorted(points, key=lambda point: math.atan2(point[1] - cy, point[0] - cx))
+        sides = [
+            math.dist(ordered[index], ordered[(index + 1) % 4])
+            for index in range(4)
+        ]
+        if min(sides) < 0.025 or max(sides) / min(sides) > 2.5:
+            return False
+        crosses = []
+        for index in range(4):
+            a, b, c = ordered[index], ordered[(index + 1) % 4], ordered[(index + 2) % 4]
+            crosses.append(
+                (b[0] - a[0]) * (c[1] - b[1])
+                - (b[1] - a[1]) * (c[0] - b[0])
+            )
+        if not (all(value > 1e-4 for value in crosses)
+                or all(value < -1e-4 for value in crosses)):
+            return False
+        diagonal_a = math.dist(ordered[0], ordered[2])
+        diagonal_b = math.dist(ordered[1], ordered[3])
+        return (
+            min(diagonal_a, diagonal_b) >= 0.04
+            and max(diagonal_a, diagonal_b) / min(diagonal_a, diagonal_b) <= 2.8
+        )
+
+    def _update_zoom(self, snapshot, detections, seen):
         """Drive Windows Magnifier while both hands hold the diamond pose.
 
         The hand-separation delta is accumulated, so slow motion still registers.
@@ -299,6 +337,7 @@ class InteractionDispatcher:
         """
         if (self.desktop is None or not self.settings.windows_enabled
                 or self.interactions or set(seen) != set(SIDES)
+                or not self._valid_diamond(snapshot.diamond_points)
                 or any(side not in detections for side in SIDES)
                 or not all(self._diamond_hand(detections[side].details) for side in SIDES)):
             self._reset_zoom()
