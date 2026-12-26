@@ -360,6 +360,20 @@ class ScrollTests(unittest.TestCase):
         self.assertTrue(rig.desktop.calls("keys"))
         self.assertTrue(all(call == ("keys", "win", "plus") for call in rig.desktop.calls("keys")))
 
+    def test_bringing_hands_closer_zooms_out(self):
+        rig = Rig()
+        diamond = ((0.45, 0.4), (0.5, 0.3), (0.55, 0.4), (0.5, 0.5))
+        def frame(left, right):
+            snapshot = snap(("Left", "unknown", left, 0.5), ("Right", "unknown", right, 0.5))
+            detections = tuple(GestureDetection(Gesture.UNKNOWN, side, 0.9,
+                {"thumb": True, "index": True, "middle": False, "ring": False, "pinky": False})
+                for side in ("Left", "Right"))
+            return replace(snapshot, detections=detections, diamond_points=diamond)
+        rig.d.update(frame(0.35, 0.65), now=0.1)
+        rig.d.update(frame(0.40, 0.60), now=0.2)
+        self.assertTrue(rig.desktop.calls("keys"))
+        self.assertTrue(all(call == ("keys", "win", "minus") for call in rig.desktop.calls("keys")))
+
     def test_flat_fingertip_quadrilateral_cannot_activate_zoom(self):
         rig = Rig()
         flat = ((0.40, 0.50), (0.45, 0.50), (0.55, 0.50), (0.60, 0.50))
