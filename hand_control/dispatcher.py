@@ -39,7 +39,7 @@ RECOVERY_FRAMES = 3          # unrecognised frames tolerated while a held hand r
 REARM_SECONDS = 0.095        # ~0.1 s out of a blocked pose counts as letting go
 SCROLL_HOLD_SECONDS = 0.15   # point must last this long, so passing through it is safe
 SCROLL_STEP_FACTOR = 0.018   # was 0.03: start scrolling with less hand travel
-ZOOM_STEP_DISTANCE = 0.018   # normalized hand-separation change per Magnifier step
+ZOOM_STEP_DISTANCE = 0.018   # normalized hand-separation change per app zoom step
 MAX_ZOOM_STEPS_PER_FRAME = 2
 PINCH_SCROLL_LOCKOUT = 0.4   # no new scroll this soon after a pinch
 MAX_NOTCHES = 3              # wheel notches per frame; the excess is discarded
@@ -329,11 +329,12 @@ class InteractionDispatcher:
         )
 
     def _update_zoom(self, snapshot, detections, seen):
-        """Drive Windows Magnifier while both hands hold the diamond pose.
+        """Send app-level Ctrl+Plus/Minus while both hands hold the diamond pose.
 
-        The hand-separation delta is accumulated, so slow motion still registers.
-        A stationary hold produces no repeated zoom commands. Large one-frame
-        jumps are discarded, and each frame is capped to avoid zoom bursts.
+        The focused application receives the shortcut, so it zooms its own
+        content rather than invoking Windows Magnifier. The hand-separation
+        delta is accumulated, stationary holds do not repeat, and large
+        one-frame jumps are discarded to avoid accidental zoom bursts.
         """
         if (self.desktop is None or not self.settings.windows_enabled
                 or self.interactions or set(seen) != set(SIDES)
@@ -383,10 +384,10 @@ class InteractionDispatcher:
         else:
             self._zoom_accumulator -= direction * steps * ZOOM_STEP_DISTANCE
 
-        key = "plus" if direction > 0 else "minus"
+        keys = ("ctrl", "shift", "plus") if direction > 0 else ("ctrl", "minus")
         for _ in range(steps):
-            self.desktop.keys("win", key)
-        self.message = "Desktop zoom in" if direction > 0 else "Desktop zoom out"
+            self.desktop.keys(*keys)
+        self.message = "App zoom in" if direction > 0 else "App zoom out"
         return True
 
     def _lose(self, side, now):
