@@ -30,13 +30,17 @@ JUMP_LIMIT = 0.2             # camera-space jump that means "not the same hand"
 DOUBLE_CLICK_SECONDS = 0.6
 # Cursor filter cutoff (Hz) while the hand is still, at smoothing 0 and 1, and
 # how fast it opens with speed (camera widths per second).
-CUTOFF_LIGHT, CUTOFF_HEAVY, SPEED_GAIN = 8.0, 0.8, 20.0
+# A higher still cutoff reduces cursor lag; One Euro filtering still increases it with speed.
+CUTOFF_LIGHT, CUTOFF_HEAVY, SPEED_GAIN = 8.0, 2.0, 28.0
 RESUME_RADIUS = 0.08         # a hand returning this close keeps its filter history
 SAME_HAND_RADIUS = 0.1       # a "new" hand this close to a lost one is that hand
 RECOVERY_SECONDS = 2.0       # an action pose lost this recently must be dropped first
 RECOVERY_FRAMES = 3          # unrecognised frames tolerated while a held hand returns
 REARM_SECONDS = 0.095        # ~0.1 s out of a blocked pose counts as letting go
 SCROLL_HOLD_SECONDS = 0.15   # point must last this long, so passing through it is safe
+SCROLL_STEP_FACTOR = 0.018   # was 0.03: start scrolling with less hand travel
+ZOOM_STEP_DISTANCE = 0.018   # normalized hand-separation change per Magnifier step
+MAX_ZOOM_STEPS_PER_FRAME = 2
 PINCH_SCROLL_LOCKOUT = 0.4   # no new scroll this soon after a pinch
 MAX_NOTCHES = 3              # wheel notches per frame; the excess is discarded
 SWIPE_REPEAT_SECONDS = 0.8
@@ -125,6 +129,9 @@ class InteractionDispatcher:
         self._last_frame = None
         self._active = False
         self._seen_snapshot = False
+        self._zoom_distance = None
+        self._zoom_accumulator = 0.0
+        self._zoom_active = False
 
     def apply_settings(self, settings):
         with self._lock:
@@ -170,6 +177,7 @@ class InteractionDispatcher:
             for side in tuple(self.interactions):
                 self._cancel(side, reason)
             self._pointer_owner = None
+            self._reset_zoom()
             for hand in self._hands.values():
                 hand.armed = False
 
@@ -249,6 +257,7 @@ class InteractionDispatcher:
             and 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0
         }
         gestures = {d.handedness: d.gesture.value for d in snapshot.detections}
+        detections = {d.handedness: d for d in snapshot.detections}
         angles = dict(snapshot.hand_angles)
 
         for side in tuple(self._hands):
@@ -260,10 +269,80 @@ class InteractionDispatcher:
         if not self._active:
             self.cancel_all("hand control inactive")
             return
+        if self._update_zoom(detections, seen):
+            return
         for side in seen:
             self._act(side, angles.get(side), now, frame_dt)
         if len(seen) == len(positions):
             self._swipes(snapshot.motion_events, now)
+
+    @staticmethod
+    def _diamond_hand(details):
+        """A hand forms one corner of the diamond with thumb and index extended."""
+        return bool(
+            details.get("thumb") and details.get("index")
+            and not any(details.get(name, False) for name in ("middle", "ring", "pinky"))
+        )
+
+    def _reset_zoom(self):
+        self._zoom_distance = None
+        self._zoom_accumulator = 0.0
+        self._zoom_active = False
+
+    def _update_zoom(self, detections, seen):
+        """Drive Windows Magnifier while both hands hold the diamond pose.
+
+        The hand-separation delta is accumulated, so slow motion still registers.
+        A stationary hold produces no repeated zoom commands. Large one-frame
+        jumps are discarded, and each frame is capped to avoid zoom bursts.
+        """
+        if (self.desktop is None or not self.settings.windows_enabled
+                or self.interactions or set(seen) != set(SIDES)
+                or any(side not in detections for side in SIDES)
+                or not all(self._diamond_hand(detections[side].details) for side in SIDES)):
+            self._reset_zoom()
+            return False
+
+        left = self._norm(self._hands["Left"].point)
+        right = self._norm(self._hands["Right"].point)
+        distance = math.dist(left, right)
+        if not 0.06 <= distance <= 1.0:
+            self._reset_zoom()
+            return False
+
+        self._zoom_active = True
+        if self._zoom_distance is None:
+            self._zoom_distance = distance
+            self._zoom_accumulator = 0.0
+            self.message = "Desktop zoom ready"
+            return True
+
+        delta = distance - self._zoom_distance
+        self._zoom_distance = distance
+        if abs(delta) > JUMP_LIMIT:
+            # A tracking discontinuity must never become a sudden zoom command.
+            self._zoom_accumulator = 0.0
+            return True
+        if abs(delta) < 1e-5:
+            return True
+
+        self._zoom_accumulator += delta
+        steps = int(abs(self._zoom_accumulator) / ZOOM_STEP_DISTANCE)
+        if not steps:
+            return True
+
+        direction = 1 if self._zoom_accumulator > 0 else -1
+        steps = min(MAX_ZOOM_STEPS_PER_FRAME, steps)
+        if abs(self._zoom_accumulator) >= (MAX_ZOOM_STEPS_PER_FRAME + 1) * ZOOM_STEP_DISTANCE:
+            self._zoom_accumulator = 0.0
+        else:
+            self._zoom_accumulator -= direction * steps * ZOOM_STEP_DISTANCE
+
+        key = "plus" if direction > 0 else "minus"
+        for _ in range(steps):
+            self.desktop.keys("win", key)
+        self.message = "Desktop zoom in" if direction > 0 else "Desktop zoom out"
+        return True
 
     def _lose(self, side, now):
         hand = self._hands[side]
@@ -679,7 +758,7 @@ class InteractionDispatcher:
         hand.other_frames = 0
 
     def _scroll(self, current, dx, dy):
-        step = 0.03 * self._geometry()[0][3] / self.settings.scroll_sensitivity
+        step = SCROLL_STEP_FACTOR * self._geometry()[0][3] / self.settings.scroll_sensitivity
         travel, done = (dx, dy), current.scrolled
         if current.scroll_axis is None:
             if max(abs(dx), abs(dy)) < step:
