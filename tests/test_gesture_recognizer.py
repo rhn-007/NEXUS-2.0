@@ -89,6 +89,16 @@ class GestureRecognizerTests(unittest.TestCase):
         noisy_depth = HandLandmarks(tuple(points), "Right", 0.95)
         self.assertEqual(self.recognizer.recognize(noisy_depth).gesture, Gesture.PINCH)
 
+    def test_pinch_accepts_a_naturally_bent_index_finger(self):
+        hand = make_hand(pinch=True)
+        points = list(hand.points)
+        # A bent index tip can sit close to its MCP while still touching the
+        # thumb. This should remain a pinch, not be rejected as a fist.
+        points[4] = type(points[4])(0.405, 0.62, points[4].z)
+        points[8] = type(points[8])(0.400, 0.62, points[8].z)
+        bent_pinch = HandLandmarks(tuple(points), "Right", 0.95)
+        self.assertEqual(self.recognizer.recognize(bent_pinch).gesture, Gesture.PINCH)
+
     def test_recognizes_thumbs_up(self):
         self.assertEqual(self.recognizer.recognize(make_hand(("thumb",))).gesture, Gesture.THUMBS_UP)
 
