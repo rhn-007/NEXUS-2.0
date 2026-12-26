@@ -22,7 +22,13 @@ def feed(rig, left=(0.35, 0.5), right=(0.65, 0.5), *, diamond=True):
         GestureDetection(Gesture.UNKNOWN, side, 0.9, details)
         for side, _, _, _ in hands
     )
-    snapshot = replace(snapshot, detections=detections)
+    diamond_points = (
+        ((0.5, 0.35), (0.35, 0.5), (0.5, 0.65), (0.65, 0.5))
+        if diamond else ()
+    )
+    snapshot = replace(
+        snapshot, detections=detections, diamond_points=diamond_points
+    )
     rig.now += 1 / 30
     return rig.d.update(snapshot, now=rig.now)
 
