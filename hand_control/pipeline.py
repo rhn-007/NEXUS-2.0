@@ -31,6 +31,7 @@ class PipelineFrame:
     two_hand_events: tuple[str, ...]
     hand_positions: tuple[tuple[str, float, float, float], ...] = ()
     hand_angles: tuple[tuple[str, float], ...] = ()
+    diamond_points: tuple[tuple[float, float], ...] = ()
 
 
 class HandPipeline:
@@ -156,6 +157,7 @@ class HandPipeline:
 
         spatial_positions = []
         hand_angles = []
+        fingertips = {}
         for hand in hands:
             if hand.handedness not in {"Left", "Right"}:
                 continue
@@ -169,6 +171,13 @@ class HandPipeline:
                 min(1.0, max(0.0, y)),
                 z,
             ))
+            # Keep the four thumb/index tips separate from palm centres. The
+            # dispatcher uses these to verify the actual fingertip diamond.
+            fingertips[hand.handedness] = tuple(
+                (min(1.0, max(0.0, self._user_x(hand.points[index].x))),
+                 min(1.0, max(0.0, hand.points[index].y)))
+                for index in (4, 8)
+            )
             # The cross-palm axis tracks in-plane palm roll more reliably
             # than the wrist-to-middle-finger axis.
             index_mcp, pinky_mcp = hand.points[5], hand.points[17]
@@ -181,6 +190,13 @@ class HandPipeline:
             if length >= 0.35 * hand_size(hand, self.aspect_ratio):
                 hand_angles.append((hand.handedness, math.atan2(axis_y, axis_x)))
 
+        diamond_points = ()
+        if set(fingertips) == {"Left", "Right"}:
+            diamond_points = (
+                fingertips["Left"][0], fingertips["Left"][1],
+                fingertips["Right"][1], fingertips["Right"][0],
+            )
+
         return PipelineFrame(
             hands=tuple(hands),
             detections=tuple(stable),
@@ -191,4 +207,5 @@ class HandPipeline:
             two_hand_events=two_hand_events,
             hand_positions=tuple(spatial_positions),
             hand_angles=tuple(hand_angles),
+            diamond_points=diamond_points,
         )
