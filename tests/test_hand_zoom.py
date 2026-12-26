@@ -2,6 +2,8 @@
 import unittest
 from dataclasses import replace
 
+from hand_control.windows_backend import VK
+
 from hand_control.gesture_recognizer import Gesture, GestureDetection
 from tests.hand_fakes import Rig, snap
 
@@ -34,6 +36,9 @@ def feed(rig, left=(0.35, 0.5), right=(0.65, 0.5), *, diamond=True):
 
 
 class DesktopZoomTests(unittest.TestCase):
+    def test_shortcuts_use_standard_application_plus_and_minus_keys(self):
+        self.assertEqual((VK["plus"], VK["minus"]), (0xBB, 0xBD))
+
     def test_moving_hands_apart_zooms_in(self):
         rig = Rig()
         feed(rig)
