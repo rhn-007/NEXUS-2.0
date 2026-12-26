@@ -260,6 +260,30 @@ class HandControlWorker:
         except Exception:
             pass
 
+    def _reopen_camera(self, camera, fps):
+        """Replace a dead camera, retrying until it returns or stop is requested.
+
+        Returns ``(camera, None)``, or ``(None, error)`` when stopping. The
+        pipeline was already reset, so activation starts again from scratch.
+        """
+        error = "Camera disconnected. Waiting for it to return."
+        try:
+            camera.release()
+        except Exception:
+            pass                      # a vanished device may refuse to close
+        self._publish(self._idle_snapshot(running=True, fps=fps, error=error))
+        while not self._stop_event.wait(config.CAMERA_REOPEN_SECONDS):
+            if self.debug_preview:    # keep Q / ESC working while disconnected
+                import cv2
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    self._stop_event.set()
+                    break
+            try:
+                return self._camera_factory(), None
+            except Exception:
+                continue
+        return None, error
+
     def _run(self) -> None:
         camera = tracker = None
         error = None
@@ -279,7 +303,11 @@ class HandControlWorker:
                     self._pipeline.reset()
                     self._publish(self._idle_snapshot(running=True, fps=fps, error=error))
                     if failures >= config.MAX_CAMERA_READ_FAILURES:
-                        break
+                        camera, error = self._reopen_camera(camera, fps)
+                        if camera is None:
+                            break
+                        failures = 0
+                        continue
                     self._stop_event.wait(config.CAMERA_RETRY_SECONDS)
                     continue
                 failures, error = 0, None

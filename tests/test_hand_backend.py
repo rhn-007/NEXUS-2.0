@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -392,16 +393,68 @@ class WorkerTests(unittest.TestCase):
 
     def test_recovers_from_a_short_read_glitch(self):
         seen = []
+
+        def listener(frame, pairs, snapshot):
+            seen.append(snapshot)
+            return len(seen) == 2       # stop after the frame following the glitch
+
         self.run_worker(
-            Camera([True, False, False, True]), Tracker(),
-            lambda frame, pairs, snapshot: seen.append(snapshot),
+            Camera([True, False, False, True]), Tracker(), listener,
         )
         self.assertEqual(len(seen), 2)
         self.assertIsNone(seen[-1].error)
 
-    def test_disconnection_stops_with_error(self):
-        worker = self.run_worker(Camera([True]), Tracker())
-        self.assertEqual(worker.snapshot.error, "Camera frame could not be read.")
+    def test_disconnected_camera_is_reopened(self):
+        lost, back = Camera([True]), Camera([True])
+        opens = iter([lost, RuntimeError("still unplugged"), back])
+
+        def factory():
+            item = next(opens)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        seen = []
+
+        def listener(frame, pairs, snapshot):
+            seen.append(snapshot)
+            return len(seen) == 2       # the first frame from the new camera
+
+        with mock.patch.object(config, "CAMERA_REOPEN_SECONDS", 0.001):
+            worker = HandControlWorker(
+                camera_factory=factory, tracker_factory=Tracker,
+                frame_listener=listener,
+            )
+            worker.start()
+            worker._thread.join(2.0)
+        self.assertFalse(worker.is_running)
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(lost.released and back.released)
+        self.assertIsNone(seen[-1].error)
+        self.assertFalse(seen[-1].activation.active)
+
+    def test_stop_while_waiting_for_the_camera(self):
+        opens = iter([Camera([True])])
+
+        def factory():
+            camera = next(opens, None)
+            if camera is None:
+                raise RuntimeError("still unplugged")
+            return camera
+
+        tracker = Tracker()
+        with mock.patch.object(config, "CAMERA_REOPEN_SECONDS", 0.001):
+            worker = HandControlWorker(
+                camera_factory=factory, tracker_factory=lambda: tracker)
+            worker.start()
+            deadline = time.monotonic() + 2.0
+            while ("disconnected" not in (worker.snapshot.error or "")
+                   and time.monotonic() < deadline):
+                time.sleep(0.005)
+            self.assertIn("disconnected", worker.snapshot.error)
+            self.assertTrue(worker.is_running)
+            self.assertTrue(worker.stop(timeout=2.0))
+        self.assertTrue(tracker.closed)
         self.assertFalse(worker.snapshot.running)
 
     def test_processing_exception_cleans_up(self):

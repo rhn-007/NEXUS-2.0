@@ -28,17 +28,26 @@ class LatestSnapshot:
         self._snapshot = None
         self._closed = False
 
+    @staticmethod
+    def _interrupted(snapshot):
+        return not snapshot.running or bool(snapshot.error)
+
     def put(self, snapshot):
         with self._changed:
             old = self._snapshot
-            if old is not None:
+            if old is not None and not (
+                    self._interrupted(old) or self._interrupted(snapshot)):
                 activation = snapshot.activation
                 if old.activation.event and not activation.event:
                     activation = replace(activation, event=old.activation.event)
+                # Gesture events from before hand control switched off are stale.
+                live = old.activation.active and snapshot.activation.active
                 snapshot = replace(
                     snapshot, activation=activation,
-                    motion_events=old.motion_events + snapshot.motion_events,
-                    two_hand_events=old.two_hand_events + snapshot.two_hand_events,
+                    motion_events=(old.motion_events if live else ())
+                    + snapshot.motion_events,
+                    two_hand_events=(old.two_hand_events if live else ())
+                    + snapshot.two_hand_events,
                 )
             self._snapshot = snapshot
             self._changed.notify_all()

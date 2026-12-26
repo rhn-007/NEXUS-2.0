@@ -71,3 +71,11 @@ Test without any desktop actions:
 ```
 D:\NEXUS_MODELS\hand_control\venv\Scripts\python.exe hand_control_live_test.py
 ```
+
+## Safety behaviour
+
+- A hand that has just appeared must hold the cursor pose briefly before the pointer moves.
+- After a pinch or scroll, relax the hand before using a fist or the right-click pose.
+- After leaving the zoom diamond, relax both hands before the next action.
+- If the camera disconnects, hand control releases everything and keeps trying to
+  reopen it. Activate again with the peace sign once it returns.

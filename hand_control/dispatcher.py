@@ -134,6 +134,7 @@ class InteractionDispatcher:
         self._zoom_distance = None
         self._zoom_accumulator = 0.0
         self._zoom_active = False
+        self._zoom_frames = 0
 
     def apply_settings(self, settings):
         with self._lock:
@@ -290,6 +291,14 @@ class InteractionDispatcher:
         self._zoom_distance = None
         self._zoom_accumulator = 0.0
         self._zoom_active = False
+        self._zoom_frames = 0
+
+    def _end_zoom(self):
+        """Leaving the diamond must not turn straight into a click or minimize."""
+        if self._zoom_active:
+            for hand in self._hands.values():
+                hand.armed = False
+        self._reset_zoom()
 
     @staticmethod
     def _valid_diamond(points):
@@ -342,7 +351,7 @@ class InteractionDispatcher:
                 or not self._valid_diamond(snapshot.diamond_points)
                 or any(side not in detections for side in SIDES)
                 or not all(self._diamond_hand(detections[side].details) for side in SIDES)):
-            self._reset_zoom()
+            self._end_zoom()
             return False
 
         mapped_left, mapped_top, mapped_width, mapped_height = self._geometry()[1]
@@ -354,9 +363,12 @@ class InteractionDispatcher:
                  (right_point[1] - mapped_top) / (mapped_height - 1))
         distance = math.dist(left, right)
         if not 0.06 <= distance <= 1.0:
-            self._reset_zoom()
+            self._end_zoom()
             return False
 
+        self._zoom_frames += 1
+        if self._zoom_frames < self.settings.grab_confirm_frames:
+            return True              # one diamond-looking frame is not a pose yet
         self._zoom_active = True
         if self._zoom_distance is None:
             self._zoom_distance = distance
@@ -556,7 +568,9 @@ class InteractionDispatcher:
         if self.desktop is None or not settings.windows_enabled:
             return
         if gesture in POINTER_POSES:
-            if self._pointer_owner in (None, side) and not self._mouse_user():
+            # A hand that has only just appeared must hold the pose first.
+            if (hand.pose_frames >= settings.grab_confirm_frames
+                    and self._pointer_owner in (None, side) and not self._mouse_user()):
                 self._pointer_owner = side
                 self._move_cursor(hand.point)
             return
@@ -706,7 +720,7 @@ class InteractionDispatcher:
         current.kind = "window_move"
 
     def _press(self, current, now):
-        self._move_cursor(current.start_point)
+        self._move_cursor(current.start_point, force=True)
         if not self._allowed(current.start_point, now):
             del self.interactions[current.hand]
             self._pointer_owner = None
@@ -733,9 +747,11 @@ class InteractionDispatcher:
         self.message = f"'{label}' is sensitive - pinch it again to confirm"
         return False
 
-    def _move_cursor(self, point):
+    def _move_cursor(self, point, *, force=False):
+        """Move the pointer. ``force`` is for button input: the physical mouse
+        may have moved it since the last hand movement."""
         target = (round(point[0]), round(point[1]))
-        if target != self._last_cursor:
+        if force or target != self._last_cursor:
             self._last_cursor = target
             self.desktop.move_cursor(*target)
 
@@ -744,6 +760,9 @@ class InteractionDispatcher:
         hand = self._hands.get(side)
         if hand:
             hand.fired = None          # the release has been confirmed
+            if hand.gesture in ("fist", self.settings.right_click_gesture):
+                # One movement, one action: relax the hand before the next one.
+                hand.armed, hand.locked = False, hand.gesture
         if current.kind in ("drag", "hold"):
             self._button(False)
         elif current.kind == "pending":
@@ -786,7 +805,7 @@ class InteractionDispatcher:
         if (self._last_click and now - self._last_click[0] <= DOUBLE_CLICK_SECONDS
                 and math.dist(point, self._last_click[1]) <= NEAR_PIXELS):
             point = self._last_click[1]   # same pixel, so Windows sees a double-click
-        self._move_cursor(point)
+        self._move_cursor(point, force=True)
         if not self._allowed(point, now):
             return
         self._button(True)
@@ -798,7 +817,7 @@ class InteractionDispatcher:
         if self._mouse_user() or self._pointer_owner not in (None, side) \
                 or self._panel_at(hand.point):
             return
-        self._move_cursor(hand.point)
+        self._move_cursor(hand.point, force=True)
         self.desktop.right_click()
         self.message = "Right click"
 
@@ -846,7 +865,7 @@ class InteractionDispatcher:
             amount = -notches if self.settings.scroll_natural else notches
         move = not self._mouse_user() and self._pointer_owner in (None, current.hand)
         if move:
-            self._move_cursor(current.start_point)
+            self._move_cursor(current.start_point, force=True)
         self.desktop.wheel(amount, horizontal=current.scroll_axis == "x",
                            hwnd=current.target_id[1], point=current.start_point,
                            use_cursor=move)

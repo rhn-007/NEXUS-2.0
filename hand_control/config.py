@@ -73,3 +73,4 @@ SWIPE_SETTLE_SECONDS = 0.25      # ignore motion while a hand is entering view
 SWIPE_MAX_SAMPLE_GAP = 0.25
 MAX_CAMERA_READ_FAILURES = 15
 CAMERA_RETRY_SECONDS = 0.05
+CAMERA_REOPEN_SECONDS = 1.0   # pause between attempts to reopen a lost camera
