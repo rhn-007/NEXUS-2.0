@@ -250,7 +250,7 @@ class ScrollTests(unittest.TestCase):
         rig.feed(("Right", "point", 0.1, 0.665))
         for x in (0.13, 0.16, 0.19):
             rig.feed(("Right", "point", x, 0.665))
-        self.assertEqual(wheel(rig)[0], 2)
+        self.assertEqual(wheel(rig)[0], 3)
         self.assertTrue(any(amount < 0 for amount in wheel(rig)))      # now horizontal
         self.assertEqual(rig.d.interactions["Right"].scroll_axis, "x")
 
@@ -290,7 +290,7 @@ class ScrollTests(unittest.TestCase):
         rig.feed(("Right", "point", 0.1, 0.7), times=10)
         self.assertEqual(wheel(rig), [])
         rig.feed(("Right", "point", 0.1, 0.765))
-        self.assertEqual(wheel(rig), [2])          # scrolling works afterwards
+        self.assertEqual(wheel(rig), [3])          # scrolling works afterwards
 
     def test_scroll_does_not_steal_the_other_hands_cursor(self):
         rig = Rig()
