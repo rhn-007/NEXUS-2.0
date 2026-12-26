@@ -1,4 +1,4 @@
-"""Two-hand diamond gesture tests for Windows desktop Magnifier control."""
+"""Two-hand diamond gesture tests for active-application zoom control."""
 import unittest
 from dataclasses import replace
 
@@ -38,13 +38,13 @@ class DesktopZoomTests(unittest.TestCase):
         rig = Rig()
         feed(rig)
         feed(rig, (0.34, 0.5), (0.66, 0.5))
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "plus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "shift", "plus")])
 
     def test_moving_hands_closer_zooms_out(self):
         rig = Rig()
         feed(rig)
         feed(rig, (0.36, 0.5), (0.64, 0.5))
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "minus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "minus")])
 
     def test_faster_separation_produces_more_zoom_steps(self):
         rig = Rig()
@@ -52,7 +52,7 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.30, 0.5), (0.70, 0.5))
         self.assertEqual(
             rig.desktop.calls("keys"),
-            [("keys", "win", "plus"), ("keys", "win", "plus")],
+            [("keys", "ctrl", "shift", "plus"), ("keys", "ctrl", "shift", "plus")],
         )
 
     def test_large_tracking_jump_does_not_zoom(self):
@@ -67,7 +67,7 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.34, 0.5), (0.66, 0.5))
         for _ in range(20):
             feed(rig, (0.34, 0.5), (0.66, 0.5))
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "plus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "shift", "plus")])
 
     def test_small_movements_accumulate_until_dead_zone_is_crossed(self):
         rig = Rig()
@@ -75,7 +75,7 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.347, 0.5), (0.653, 0.5))
         self.assertEqual(rig.desktop.calls("keys"), [])
         feed(rig, (0.34, 0.5), (0.66, 0.5))
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "plus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "shift", "plus")])
 
     def test_breaking_diamond_stops_zoom(self):
         rig = Rig()
@@ -83,7 +83,7 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.34, 0.5), (0.66, 0.5))
         feed(rig, (0.34, 0.5), (0.66, 0.5), diamond=False)
         feed(rig, (0.36, 0.5), (0.64, 0.5), diamond=False)
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "plus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "shift", "plus")])
 
     def test_both_hands_are_required(self):
         rig = Rig()
@@ -98,7 +98,7 @@ class DesktopZoomTests(unittest.TestCase):
         feed(rig, (0.34, 0.5), (0.66, 0.5))
         self.assertEqual(rig.desktop.calls("keys"), [])
         feed(rig, (0.33, 0.5), (0.67, 0.5))
-        self.assertEqual(rig.desktop.calls("keys"), [("keys", "win", "plus")])
+        self.assertEqual(rig.desktop.calls("keys"), [("keys", "ctrl", "shift", "plus")])
 
 
 if __name__ == "__main__":
