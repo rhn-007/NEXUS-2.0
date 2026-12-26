@@ -173,7 +173,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_fist_minimizes_foreground_window_after_a_short_hold(self):
         rig = Rig()
-        rig.feed(hand("Right", "fist", W1), dt=0.1, times=3)
+        rig.feed(hand("Right", "fist", W1), dt=0.1, times=4)
         self.assertEqual(rig.desktop.calls("minimize"), [])
         rig.feed(hand("Right", "fist", W1), dt=0.1)
         self.assertEqual(rig.desktop.calls("minimize"), [("minimize", 1)])
