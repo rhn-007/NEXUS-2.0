@@ -231,6 +231,16 @@ class AgentLoop:
             logger.warning("Could not check agent cancellation state: %s", error)
             return False
 
+    def _task_active(self, task_id):
+        if not self.task_manager or not task_id:
+            return True
+        try:
+            task = self.task_manager.get_task(task_id)
+            return bool(task and task.get("status") in ("queued", "running"))
+        except Exception as error:
+            logger.warning("Could not confirm agent task state: %s", error)
+            return False
+
     def _set_task_status(self, task_id, status, result):
         if not self.task_manager or not task_id:
             return False
@@ -649,6 +659,12 @@ class AgentLoop:
                 return ToolResult(
                     False,
                     "Task cancellation was requested. The selected tool was not started.",
+                    handled=True
+                )
+            if not self._task_active(task_id):
+                return ToolResult(
+                    False,
+                    "The task is no longer active, so NEXUS did not start the selected tool.",
                     handled=True
                 )
 
