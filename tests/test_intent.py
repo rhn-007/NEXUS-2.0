@@ -129,6 +129,20 @@ class FastPathUnderstandsRequests(unittest.TestCase):
         self.assertEqual(commands("what's 12 times 7"), ["calculate 12 * 7"])
         self.assertEqual(commands("whats 15 percent of 80"), ["calculate (15/100*80)"])
 
+    def test_multi_outcome_pc_information_and_percentage_request(self):
+        self.assertEqual(
+            commands(
+                "Find my system's CPU and memory information, then calculate "
+                "the percentage of memory used if the used memory is 8 GB "
+                "out of 32 GB."
+            ),
+            [
+                "system info pc",
+                "system info memory",
+                "calculate (8/32*100)",
+            ],
+        )
+
 
 class FastPathLeavesChatAlone(unittest.TestCase):
     def test_questions_and_capability_talk_are_not_commands(self):
