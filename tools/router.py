@@ -47,8 +47,15 @@ class ToolRouter:
         if tool is None:
             return ToolResult(False, f"Unknown tool: {tool_name}", handled=True)
         query = str(match_query or "")
+        # Structured arguments are validated against the tool's schema by the
+        # executor; the natural-language matcher only guards legacy commands.
+        spec = self.registry.get_spec(tool_name)
+        structured = bool(
+            spec and spec.metadata.get("structured")
+            and isinstance(arguments, dict) and set(arguments) - {"query"}
+        )
         try:
-            if not tool.can_handle(query):
+            if not structured and not tool.can_handle(query):
                 return ToolResult(
                     False,
                     f"Tool {tool_name!r} rejected the request during validation.",

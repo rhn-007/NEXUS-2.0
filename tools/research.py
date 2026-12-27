@@ -22,6 +22,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from core.requirements import needs_research
 from tools.base import BaseTool
 from tools.response import ToolResponse
 from research.pipeline import ResearchPipeline
@@ -45,6 +46,16 @@ class ResearchTool(BaseTool):
     category = "research"
     capabilities = ("web_research", "knowledge_write")
     timeout_seconds = 180.0
+    parameters = {
+        "type": "object",
+        "properties": {
+            "topic": {"type": "string", "maxLength": 600},
+            "query": {"type": "string"},
+        },
+        "additionalProperties": False,
+    }
+    # Reads the web and keeps an unverified note; safe to run again.
+    metadata = {"read_only": True, "structured": True, "external_content": True}
 
     def __init__(self, knowledge_engine, llm, interactive_verification=True):
         self.knowledge = knowledge_engine
@@ -80,29 +91,16 @@ class ResearchTool(BaseTool):
         if not text:
             return False
 
-        # Explicit research/search verbs are unambiguous. Also accept ordinary
-        # requests for fresh facts so the registry agent can select this tool
-        # from its web_research capability.
+        # Explicit research/search verbs are unambiguous. Questions about
+        # changing facts use the same test as routing, so personal and PC
+        # questions are never sent to the web.
         explicit = re.match(
             r"^(?:(?:please|can you|could you|would you)\s+)?"
             r"(?:research|investigate|look up|lookup|search(?: the web)? for|"
-            r"find(?: out)?(?:\s+\w+){0,3}\s+about|"
-            r"find(?:\s+the)?\s+(?:current|latest|recent)\b|"
-            r"get(?:\s+the)?\s+(?:current|latest|recent)\b)",
+            r"find(?: out)?(?:\s+\w+){0,3}\s+about)\b",
             text,
         )
-        freshness = re.search(
-            r"\b(current|currently|latest|recent|today|as of now|"
-            r"this week|this month|this year)\b",
-            text,
-        )
-        question_or_request = re.match(
-            r"^(?:(?:please|can you|could you|would you)\s+)?"
-            r"(?:what|who|when|where|which|how many|how much|"
-            r"tell me|give me|find|get|show|compare)\b",
-            text,
-        )
-        return bool(explicit or (freshness and question_or_request))
+        return bool(explicit) or needs_research(text)
 
     def _extract_topic(self, query):
         text = str(query or "").strip()
@@ -166,6 +164,24 @@ class ResearchTool(BaseTool):
         if follow_on:
             text = text[:follow_on.start()]
 
+        return text.strip(" ,.;:!?")
+
+    def _topic_from_question(self, query):
+        """Search subject for a plain question that has no 'research' prefix."""
+        text = " ".join(str(query or "").split())
+        text = re.sub(
+            r"^(?:(?:ok|okay|hey|nexus|please|so)[, ]+)*"
+            r"(?:(?:can|could|would|will) (?:you|u) (?:please )?)?"
+            r"(?:(?:tell|give|show) me (?:about )?|find(?: out)? |get |look up |"
+            r"what(?:'s| is| are) )?",
+            "", text, flags=re.IGNORECASE
+        )
+        text = re.split(
+            r"(?:[.;?]\s+|,?\s+(?:and then|then|and)\s+)"
+            r"(?=(?:calculate|compute|work out|compare|explain|determine|"
+            r"estimate|summari[sz]e|write|show|tell|what|how)\b)",
+            text, maxsplit=1, flags=re.IGNORECASE
+        )[0]
         return text.strip(" ,.;:!?")
 
     def _is_public_http_url(self, url):
@@ -555,9 +571,13 @@ class ResearchTool(BaseTool):
                     # Ensure Playwright also releases its CDP connection.
                     browser.close()
 
-    def execute(self, query):
-        topic = self._extract_topic(query)
-        return self.research_topic(topic, research_question=query)
+    def execute(self, query=None, topic=None):
+        subject = " ".join(str(topic or "").split())
+        if not subject:
+            subject = self._extract_topic(query)
+        if not subject and self.can_handle(query):
+            subject = self._topic_from_question(query)
+        return self.research_topic(subject, research_question=query or subject)
 
     def research_topic(self, topic, research_question=None):
         topic = (topic or "").strip()
@@ -640,7 +660,20 @@ class ResearchTool(BaseTool):
                 status="completed"
             )
 
-            return ToolResponse.success(result_message)
+            sources = [
+                {
+                    "title": str(page.get("title") or "")[:200],
+                    "url": str(page.get("url") or ""),
+                    "publisher": str(page.get("publisher") or ""),
+                }
+                for page in (accepted_pages or pages)[:5]
+                if page.get("url")
+            ]
+            return ToolResponse.success(
+                result_message,
+                {"summary": summary.strip(), "sources": sources,
+                 "retrieved_at": time.strftime("%Y-%m-%d")},
+            )
 
         except PlaywrightError as error:
             logger.error("Internet research browser failed: %s", error)

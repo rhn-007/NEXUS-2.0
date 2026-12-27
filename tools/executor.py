@@ -28,23 +28,23 @@ class ToolExecutor:
         """Run a tool by name with a mapping of arguments or legacy query."""
         with self._lock:
             if self._closed:
-                return ToolResponse.failure("Tool executor is closed.")
+                return self._failure("Tool executor is closed.", "unavailable")
 
         tool = self.registry.get(tool_name)
         if tool is None:
-            return ToolResponse.failure(f"Unknown tool: {tool_name}")
+            return self._failure(f"Unknown tool: {tool_name}", "unknown_tool")
         spec = self.registry.get_spec(tool_name)
         if spec is None:
-            return ToolResponse.failure(f"Tool specification unavailable: {tool_name}")
+            return self._failure(f"Tool specification unavailable: {tool_name}", "invalid_arguments")
 
         try:
             payload = self._prepare_arguments(arguments, query)
         except TypeError as error:
-            return ToolResponse.failure(str(error))
+            return self._failure(str(error), "invalid_arguments")
         if self._contains_non_finite_number(payload):
-            return ToolResponse.failure(
-                "Tool arguments must contain only finite numbers."
-            )
+            return self._failure(
+                "Tool arguments must contain only finite numbers.",
+                "invalid_arguments")
         try:
             encoded_payload = json.dumps(
                 payload,
@@ -53,25 +53,25 @@ class ToolExecutor:
                 allow_nan=False,
             ).encode("utf-8")
         except (TypeError, ValueError, UnicodeEncodeError):
-            return ToolResponse.failure("Tool arguments must contain only valid JSON-compatible values.")
+            return self._failure("Tool arguments must contain only valid JSON-compatible values.", "invalid_arguments")
         if len(encoded_payload) > 16 * 1024:
-            return ToolResponse.failure("Tool arguments exceed the 16 KB safety limit.")
+            return self._failure("Tool arguments exceed the 16 KB safety limit.", "invalid_arguments")
 
         try:
             error = self._validate_arguments(spec.parameters, payload)
         except Exception as validation_error:
             logger.exception("Tool schema validation failed for %s", tool_name)
-            return ToolResponse.failure(
-                f"Tool {tool_name!r} has an invalid argument schema: {validation_error}"
-            )
+            return self._failure(
+                f"Tool {tool_name!r} has an invalid argument schema: {validation_error}",
+                "invalid_arguments")
         if error:
-            return ToolResponse.failure(error)
+            return self._failure(error, "invalid_arguments")
 
         granted = {str(x).strip().lower() for x in (granted_capabilities or ())}
         required = {str(x).strip().lower() for x in spec.required_capabilities}
         missing = required - granted
         if missing:
-            return ToolResponse.failure("Missing required tool capabilities: " + ", ".join(sorted(missing)))
+            return self._failure("Missing required tool capabilities: " + ", ".join(sorted(missing)), "permission")
 
         if spec.requires_confirmation:
             approved = approve is True
@@ -82,12 +82,12 @@ class ToolExecutor:
                     logger.exception("Tool approval callback failed for %s", tool_name)
                     approved = False
             if not approved:
-                return ToolResponse.failure(f"Approval required before running tool: {tool_name}")
+                return self._failure(f"Approval required before running tool: {tool_name}", "permission")
 
         try:
             call = self._build_call(tool, payload)
         except (TypeError, ValueError) as error:
-            return ToolResponse.failure(f"Invalid arguments for {tool_name}: {error}")
+            return self._failure(f"Invalid arguments for {tool_name}: {error}", "invalid_arguments")
 
         try:
             timeout = float(spec.timeout_seconds or self.default_timeout)
@@ -98,7 +98,7 @@ class ToolExecutor:
 
         with self._lock:
             if self._closed:
-                return ToolResponse.failure("Tool executor is closed.")
+                return self._failure("Tool executor is closed.", "unavailable")
             future = self._pool.submit(call)
         try:
             raw = future.result(timeout=timeout)
@@ -120,13 +120,17 @@ class ToolExecutor:
                 return self._normalize_result(raw, tool_name)
             # Threads cannot be safely killed. Never retry an uncertain side effect.
             logger.warning("Tool %s exceeded %.2fs; it may still be running", tool_name, timeout)
-            return ToolResponse.failure(
-                f"Tool {tool_name!r} timed out after {timeout:g} seconds. Its operation may still be running; it will not be retried automatically."
-            )
+            return self._failure(
+                f"Tool {tool_name!r} timed out after {timeout:g} seconds. Its operation may still be running; it will not be retried automatically.",
+                "timeout")
         except Exception as error:
             logger.exception("Tool %s raised during execution", tool_name)
             return ToolResponse.failure(f"Tool {tool_name!r} failed: {error}")
         return self._normalize_result(raw, tool_name)
+
+    @staticmethod
+    def _failure(message, error_type):
+        return ToolResponse.failure(message, {"error_type": error_type})
 
     @staticmethod
     def _contains_non_finite_number(value):

@@ -990,6 +990,7 @@ class SystemInfoTool(BaseTool):
     )
     category = "system"
     capabilities = ("system_read",)
+    metadata = {"read_only": True}
 
     def __init__(self, reader=None):
 

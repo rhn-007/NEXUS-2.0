@@ -15,6 +15,7 @@ import time
 from core.capabilities import answer as capability_answer
 from core.followups import MEDIA_HELP, MEETING_HELP, FollowUps
 from core.intent import BUILTIN_ACTIONS, Step
+from core.requirements import depends_on_result, needs_research, required_capabilities
 from tools.meet import looks_like_code_attempt, parse_meet_code
 from tools.router import ToolResult
 from tools.system_info import describe_explanation, describe_summary
@@ -128,6 +129,14 @@ class IntentRunner:
 
             steps = self.fast.fast_steps(text)
 
+            # Work whose later parts need earlier results cannot be split into
+            # independent fixed steps.
+            if self.agent_loop and self._needs_agent(text, steps):
+                agent_result = self._run_agent(text, recent)
+                if agent_result is not None:
+                    path = "agent"
+                    return agent_result
+
             if len(steps) > 1:
 
                 path = "fast_multi"
@@ -146,14 +155,24 @@ class IntentRunner:
             # Fresh external facts belong in the registry-driven agent so
             # research observations can be followed by calculations or other
             # requested tools before the agent finalizes the task.
-            if self.agent_loop and self._is_live_research_request(text):
-                agent_result = self.agent_loop.run(text, recent)
-                if agent_result is not None and (
-                    agent_result.success
-                    or getattr(agent_result, "handled", False) is True
-                ):
-                    path = "agent_research"
-                    return agent_result
+            # A plain "research X" command needs no planning model: the
+            # router runs it directly, as before.
+            plain_research = (
+                [step.action for step in steps] == ["research"]
+                and "calculation" not in required_capabilities(text)
+                and not depends_on_result(text)
+            )
+            if not plain_research and self._is_live_research_request(text):
+                if self.agent_loop:
+                    agent_result = self._run_agent(text, recent)
+                    if agent_result is not None:
+                        path = "agent_research"
+                        return agent_result
+                # Never let a live question fall through to model memory.
+                path = "research"
+                return self.router.execute_named(
+                    self._research_tools()[0].name, {"query": text}, match_query=text
+                )
 
             result = self.router.execute(text)
 
@@ -199,11 +218,8 @@ class IntentRunner:
                 # NEXUS actions. The registry-driven agent is the bounded
                 # fallback for requests that planner cannot map confidently.
                 if self.agent_loop:
-                    agent_result = self.agent_loop.run(text, recent)
-                    if agent_result is not None and (
-                        agent_result.success
-                        or getattr(agent_result, "handled", False) is True
-                    ):
+                    agent_result = self._run_agent(text, recent)
+                    if agent_result is not None:
                         path = "agent"
                         return agent_result
 
@@ -224,36 +240,37 @@ class IntentRunner:
 
                 self._record(path, actions, decision, planner_ms, started)
 
-    def _is_live_research_request(self, text):
-        """Identify freshness-oriented requests when a web research tool exists."""
+    def _run_agent(self, text, recent):
+        """The agent's result, or None when it did not take the request."""
+        result = self.agent_loop.run(text, recent)
+        if result is not None and (
+            result.success or getattr(result, "handled", False) is True
+        ):
+            return result
+        return None
+
+    def _research_tools(self):
         registry = getattr(self.router, "registry", None)
         if registry is None:
-            return False
+            return []
         try:
-            available = bool(registry.find_by_capability("web_research"))
+            return list(registry.find_by_capability("web_research"))
         except Exception:
-            available = False
-        if not available:
-            return False
+            return []
 
-        lowered = " ".join(str(text or "").casefold().split())
-        if not lowered:
-            return False
+    def _is_live_research_request(self, text):
+        """Freshness-oriented requests, when a web research tool exists."""
+        return needs_research(text) and bool(self._research_tools())
 
-        freshness = (
-            "current", "currently", "latest", "recent", "today",
-            "as of now", "this week", "this month", "this year",
-        )
-        asks_for_information = (
-            "find", "look up", "lookup", "search", "research",
-            "investigate", "what", "who", "when", "where", "which",
-            "how many", "how much", "tell me", "get", "show",
-        )
-        return (
-            any(term in lowered for term in freshness)
-            and any(lowered.startswith(term) or (" " + term + " ") in (" " + lowered + " ")
-                    for term in asks_for_information)
-        )
+    def _needs_agent(self, text, steps):
+        needed = required_capabilities(text)
+        if "web_research" in needed and self._research_tools():
+            return depends_on_result(text) or (
+                "calculation" in needed
+                and "calculate" not in [step.action for step in steps]
+            )
+        # Several kinds of work that the fixed split did not fully cover.
+        return len(needed) > 1 and len(steps) < 2 and depends_on_result(text)
 
     # ======================================================
     # FOLLOW-UP: THE MEETING CODE
