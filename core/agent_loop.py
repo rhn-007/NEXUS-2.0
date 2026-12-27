@@ -301,8 +301,17 @@ class AgentLoop:
             "a tool call with the same arguments. If a tool "
             "fails or its result is uncertain, inspect the observation and "
             "either choose a different safe tool or explain the limitation. "
+            "Decompose the user's request into all requested outcomes before acting. "
+            "After every observation, compare completed outcomes with the original "
+            "request; continue until every outcome is answered or clearly explain "
+            "what remains impossible. A tool succeeding is not the same as the "
+            "whole task succeeding. For requests involving a percentage or other "
+            "calculation, use the registered agent_calculator tool and do not "
+            "finalize until its result has been observed. For system-information "
+            "requests asking for CPU and memory information, retrieve both the "
+            "PC specifications and current usage when those are requested. "
             "Do not claim independent verification unless the observation "
-            "contains explicit verification evidence. Never produce shell "
+            "contains explicit verification evidence. Never produce shell 
             "commands, Python code, or arbitrary executable instructions. "
             f"Maximum tool turns: {max_turns}.\n\n"
             "For legacy tools with a required query string, use the query "
@@ -426,6 +435,15 @@ class AgentLoop:
             return None
 
         allowed = {item["name"] for item in catalog}
+        lowered_request = str(request).lower()
+        requires_calculation = (
+            len(__import__("re").findall(r"\\d+(?:\\.\\d+)?", lowered_request)) >= 2
+            and any(term in lowered_request for term in (
+                "calculate", "calculation", "percentage", "percent", "compute", "work out"
+            ))
+            and "agent_calculator" in allowed
+        )
+        calculation_completed = False
         messages = [
             {"role": "system", "content": self._system_message(catalog, self.max_turns)},
         ]
@@ -529,6 +547,17 @@ class AgentLoop:
                 return ToolResult(True, question, handled=True)
 
             if choice == "final":
+                if requires_calculation and not calculation_completed:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "The original request explicitly requires a calculation, "
+                            "but the registered agent_calculator has not been used. "
+                            "Call agent_calculator with the original numeric relationship "
+                            "before producing a final answer."
+                        ),
+                    })
+                    continue
                 final_message = self._clean_observation(decision.get("message"))
                 if not final_message or not had_action:
                     return None
@@ -747,6 +776,8 @@ class AgentLoop:
                     )
                 except Exception as error:
                     logger.warning("Could not record agent action history: %s", error)
+            if tool_name == "agent_calculator" and success:
+                calculation_completed = True
             observations.append({
                 "tool": tool_name,
                 "success": success,
