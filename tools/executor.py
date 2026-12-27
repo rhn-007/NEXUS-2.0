@@ -217,7 +217,7 @@ class ToolExecutor:
             "object": lambda v: isinstance(v, dict),
             "array": lambda v: isinstance(v, list),
             "null": lambda v: v is None,
-        }.get(expected, lambda v: True)(value)
+        }.get(expected, lambda v: False)(value)
 
     @staticmethod
     def _build_call(tool, arguments):
