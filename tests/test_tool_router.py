@@ -99,6 +99,30 @@ class ToolRouterExecutorTests(unittest.TestCase):
         self.assertTrue(result.handled)
         self.assertIn("returned no result", result.message)
 
+    def test_named_tool_dispatch_uses_executor_after_matcher_approval(self):
+        tool = FakeTool("research", lambda text: "robotics" in text,
+                        result="Research result.")
+        self.registry.register(tool)
+        result = self.router.execute_named(
+            "research", {"query": "research robotics"},
+            match_query="research robotics"
+        )
+        self.assertTrue(result.success)
+        self.assertTrue(result.handled)
+        self.assertEqual(result.message, "Research result.")
+
+    def test_named_tool_dispatch_rejects_matcher_mismatch(self):
+        tool = FakeTool("research", lambda text: False,
+                        result="Must not execute.")
+        self.registry.register(tool)
+        result = self.router.execute_named(
+            "research", {"query": "anything"},
+            match_query="unrelated request"
+        )
+        self.assertFalse(result.success)
+        self.assertTrue(result.handled)
+        self.assertEqual(tool.result, "Must not execute.")
+
     def test_unmatched_request_is_not_handled(self):
         self.registry.register(
             FakeTool("research", lambda text: False)
