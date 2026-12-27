@@ -71,7 +71,7 @@ class TaskManagerTests(unittest.TestCase):
             [SimpleNamespace(action="tool:browser", value="{}", command="open page")]
         )
         long_value = "x" * 800
-        long_command = "research " + ("topic " * 150)
+        long_command = ("research " + ("topic " * 150)).strip()
         position = self.manager.add_step(
             task_id,
             SimpleNamespace(
