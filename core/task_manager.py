@@ -3,8 +3,9 @@ Persistent task execution records for NEXUS.
 
 This extends the existing IntentRunner without replacing its fast path,
 planner, tool router, or action history. Task records make multi-step
-requests inspectable after a restart and provide a safe foundation for
-later goal scheduling and explicit resume support.
+requests inspectable after a restart and support explicit resume only when
+an agent task has not started any side effect. Interrupted work is never
+replayed automatically.
 """
 
 import re
