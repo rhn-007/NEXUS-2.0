@@ -431,7 +431,7 @@ class TaskManager:
             tasks = self.get_resumable_tasks(10)
             if not tasks:
                 return "There are no tasks that can be safely resumed."
-            return "Tasks safe to resume (no step has started):\\n" + "\\n".join(
+            return "Tasks safe to resume (no step has started):\n" + "\n".join(
                 f"- {task['request']}" for task in tasks
             )
 
