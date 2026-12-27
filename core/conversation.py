@@ -165,19 +165,11 @@ class ConversationManager:
         return self.get_recent_transcript(limit=limit)
 
     def drop_last_exchange_from_context(self):
-        rows = self.connection.execute("""
-            SELECT id, role FROM conversation_messages
-            WHERE conversation_id=? ORDER BY id DESC LIMIT 2
-        """, (self.conversation_id,)).fetchall()
-        if not rows:
-            return
-        ids = [row["id"] for row in rows]
-        with self.connection:
-            self.connection.executemany(
-                "DELETE FROM conversation_messages WHERE id=?",
-                [(message_id,) for message_id in ids]
-            )
-        self._restore_recent_history()
+        """Remove the latest exchange from the next model context, not the archive."""
+        if self.history and self.history[-1].get("role") == "assistant":
+            self.history.pop()
+        if self.history and self.history[-1].get("role") == "user":
+            self.history.pop()
 
     def close(self):
         self.connection.close()
