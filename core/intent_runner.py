@@ -5,7 +5,8 @@ Decides how a message is carried out, in this order:
   1. a clear multi-step request (fast path),
   2. the existing tool router, exactly as before,
   3. a clear single request in other words (fast path),
-  4. the model planner, only for messages that look like requests.
+  4. the fixed model planner for known action schemas,
+  5. the bounded registry-driven agent when the fixed planner cannot map a request.
 Anything left over is normal conversation.
 """
 
