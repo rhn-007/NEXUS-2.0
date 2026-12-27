@@ -393,7 +393,7 @@ class IntentPlanner:
                 if text is not None:
                     lowered = str(text).lower()
                     launch_requested = bool(re.search(
-                        r"\b(?:open|launch|start|run|bring up|pull up|fire up|pop open)\\b",
+                        r"\b(?:open|launch|start|run|bring up|pull up|fire up|pop open)\b",
                         lowered
                     ))
                     app_named = bool(re.search(
