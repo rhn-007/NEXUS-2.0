@@ -65,6 +65,48 @@ class TaskManagerTests(unittest.TestCase):
     def test_unrelated_messages_are_not_claimed_as_task_queries(self):
         self.assertIsNone(self.manager.answer("tell me about robotics"))
 
+    def test_agent_steps_can_be_appended_in_order(self):
+        task_id = self.manager.create_task(
+            "agent task",
+            [SimpleNamespace(action="tool:browser", value="{}", command="open page")]
+        )
+        position = self.manager.add_step(
+            task_id,
+            SimpleNamespace(action="tool:research", value="{}", command="research topic")
+        )
+        self.assertEqual(position, 1)
+        task = self.manager.get_task(task_id)
+        self.assertEqual([step["action"] for step in task["steps"]],
+                         ["tool:browser", "tool:research"])
+
+    def test_agent_traces_are_persisted_without_meeting_codes(self):
+        task_id = self.manager.create_task("agent task", self.make_steps())
+        trace_id = self.manager.record_trace(
+            task_id=task_id,
+            turn=1,
+            tool_name="research",
+            status="completed",
+            duration_ms=125.5,
+            verified=False,
+            summary="Finished meeting abc-defg-hij"
+        )
+        traces = self.manager.get_agent_traces(task_id)
+        self.assertGreater(trace_id, 0)
+        self.assertEqual(len(traces), 1)
+        self.assertEqual(traces[0]["verified"], 0)
+        self.assertNotIn("abc-defg-hij", traces[0]["summary"])
+
+    def test_interrupted_running_task_is_not_replayed(self):
+        task_id = self.manager.create_task("two steps", self.make_steps())
+        self.assertTrue(self.manager.start_step(task_id, 0))
+        recovered = self.manager.recover_interrupted_tasks()
+        task = self.manager.get_task(task_id)
+        self.assertEqual(recovered, 1)
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["steps"][0]["status"], "failed")
+        self.assertEqual(task["steps"][1]["status"], "skipped")
+        self.assertIn("Not automatically retried", task["result"])
+
     def test_meeting_codes_are_redacted(self):
         task_id = self.manager.create_task(
             "join abc-defg-hij",
