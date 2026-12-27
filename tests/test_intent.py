@@ -232,7 +232,7 @@ class PlannerChecksTheModel(unittest.TestCase):
                 {"action": "research", "value": "jazz history"}
             ],
             "question": ""
-        })
+        }, text="open spotify and research jazz history")
         self.assertEqual(plan.kind, "act")
         self.assertEqual(
             [s.command for s in plan.steps],
@@ -259,6 +259,27 @@ class PlannerChecksTheModel(unittest.TestCase):
         })
         self.assertEqual(plan.kind, "ask")
         self.assertIn("photoshop", plan.question)
+
+    def test_app_launch_requires_explicit_user_intent_and_app_name(self):
+        unrelated = plan_for({
+            "decision": "act",
+            "steps": [{"action": "open_app", "value": "calculator"}],
+            "question": ""
+        }, text=(
+            "Find my system's CPU and memory information, then calculate "
+            "the percentage of memory used if the used memory is 8 GB "
+            "out of 32 GB."
+        ))
+        self.assertFalse(unrelated.valid)
+        self.assertEqual(unrelated.kind, "chat")
+
+        valid = plan_for({
+            "decision": "act",
+            "steps": [{"action": "open_app", "value": "spotify"}],
+            "question": ""
+        }, text="can you pop open my music app")
+        self.assertTrue(valid.valid)
+        self.assertEqual(valid.steps[0].command, "open spotify")
 
     def test_research_values_over_150_characters_are_accepted(self):
         value = "autonomous vehicles " * 10
@@ -308,7 +329,10 @@ class PlannerChecksTheModel(unittest.TestCase):
 
     def test_at_most_three_steps(self):
         step = {"action": "open_app", "value": "notepad"}
-        plan = plan_for({"decision": "act", "steps": [step] * 6, "question": ""})
+        plan = plan_for(
+            {"decision": "act", "steps": [step] * 6, "question": ""},
+            text="open notepad"
+        )
         self.assertEqual(len(plan.steps), MAX_STEPS)
 
     def test_clarifying_question(self):
