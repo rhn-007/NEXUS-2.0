@@ -282,6 +282,8 @@ class MediaTool(BaseTool):
         "Plays, pauses and skips media and changes the volume by sending "
         "media keys."
     )
+    category = "media"
+    capabilities = ("media_control",)
 
     def __init__(self, sender=None):
 
