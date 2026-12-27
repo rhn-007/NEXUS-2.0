@@ -386,6 +386,28 @@ class IntentPlanner:
                 return None
 
             if self.app_checker(value):
+                # A model may confuse a task noun with an application name
+                # (for example, "calculate" -> "open Calculator"). Only allow
+                # launches when the user explicitly asked to launch something
+                # and grounded the selected app in their wording.
+                if text is not None:
+                    lowered = str(text).lower()
+                    launch_requested = bool(re.search(
+                        r"\\b(?:open|launch|start|run|bring up|pull up|fire up|pop open)\\b",
+                        lowered
+                    ))
+                    app_named = bool(re.search(
+                        r"(?<![a-z0-9])" + re.escape(value.lower()) + r"(?![a-z0-9])",
+                        lowered
+                    ))
+                    # Preserve the established natural-language alias for
+                    # opening the user's music app without naming Spotify.
+                    generic_spotify = (
+                        value.lower() == "spotify"
+                        and bool(re.search(r"\\b(?:my )?(?:music|audio) app\\b", lowered))
+                    )
+                    if not launch_requested or not (app_named or generic_spotify):
+                        return None
                 return Step(action, value, f"open {value}")
 
             return Plan(
