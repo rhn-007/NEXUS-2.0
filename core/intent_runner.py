@@ -33,7 +33,8 @@ class IntentRunner:
         run_builtin,
         observer=None,
         history=None,
-        task_manager=None
+        task_manager=None,
+        agent_loop=None
     ):
 
         self.router = router
@@ -43,6 +44,7 @@ class IntentRunner:
         self.observer = observer
         self.history = history
         self.task_manager = task_manager
+        self.agent_loop = agent_loop
 
         # Set after NEXUS asks for a meeting code, so the next message
         # is read as the code.
@@ -168,6 +170,18 @@ class IntentRunner:
                     actions = [step.action for step in plan.steps]
 
                     return self._run_steps(plan.steps, text)
+
+                # The fixed planner remains the preferred route for known
+                # NEXUS actions. The registry-driven agent is the bounded
+                # fallback for requests that planner cannot map confidently.
+                if self.agent_loop:
+                    agent_result = self.agent_loop.run(text, recent)
+                    if agent_result is not None and (
+                        agent_result.success
+                        or getattr(agent_result, "handled", False) is True
+                    ):
+                        path = "agent"
+                        return agent_result
 
             # Plain conversation: the last feature is no longer the topic.
             self.followups.clear()
