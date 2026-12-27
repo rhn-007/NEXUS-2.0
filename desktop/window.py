@@ -147,11 +147,10 @@ class NexusWindow(QMainWindow):
         root = HudBackground()
         self.main_root = root
 
-        # Start-up screen first; Home (and the other workspaces) sit behind it.
+        # Start-up is a separate full-screen workspace; the command centre is
+        # built underneath it and becomes visible when the real checks finish.
         self.startup = StartupScreen(quality)
         self.stack = QStackedWidget()
-        # The container behind both screens is dark too: while one screen
-        # fades out and the other fades in, this is what shows through.
         apply_dark_palette(self.stack)
         self.stack.setAutoFillBackground(True)
         self.stack.addWidget(self.startup)
@@ -163,33 +162,55 @@ class NexusWindow(QMainWindow):
         self.startup.quit_requested.connect(self.close)
 
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(64, 46, 64, 30)
-        outer.setSpacing(12)
+        outer.setContentsMargins(34, 24, 34, 22)
+        outer.setSpacing(16)
 
-        header = QHBoxLayout()
-        brand = QLabel("N E X U S")
-        brand.setFont(make_font(18, True, 6.0))
-        brand.setStyleSheet("color: rgb(255, 170, 70);")
-        header.addWidget(brand)
-        header.addStretch(1)
-        self.system_status = QLabel("STARTING NEXUS")
-        self.system_status.setFont(make_font(12, False, 4.0))
-        self.system_status.setStyleSheet("color: rgb(170, 134, 88);")
-        header.addWidget(self.system_status)
-        header.addStretch(1)
+        # Top command header: identity, live system state and machine readouts.
+        topbar = QHBoxLayout()
+        topbar.setContentsMargins(10, 2, 10, 10)
+        topbar.setSpacing(18)
+
+        identity = QVBoxLayout()
+        identity.setSpacing(2)
+        eyebrow = QLabel("NEXUS  /  COMMAND ENVIRONMENT")
+        eyebrow.setFont(mono_font(9, True, 1.6))
+        eyebrow.setStyleSheet("color: rgb(177, 124, 66);")
+        identity.addWidget(eyebrow)
+        self.system_status = QLabel("SYSTEM INITIALIZING")
+        self.system_status.setFont(make_font(15, True, 2.4))
+        self.system_status.setStyleSheet("color: rgb(255, 205, 120);")
+        identity.addWidget(self.system_status)
+        topbar.addLayout(identity)
+        topbar.addStretch(1)
+
         self.indicators = QLabel("")
-        self.indicators.setFont(mono_font(12, False, 1.5))
-        self.indicators.setStyleSheet("color: rgb(190, 150, 96);")
-        header.addWidget(self.indicators)
-        outer.addLayout(header)
+        self.indicators.setFont(mono_font(10, False, 1.1))
+        self.indicators.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.indicators.setStyleSheet(
+            "color: rgb(190, 155, 108); padding: 8px 14px;"
+            "border: 1px solid rgba(255, 163, 58, 45);"
+            "border-radius: 8px; background: rgba(8, 10, 13, 180);")
+        topbar.addWidget(self.indicators)
+        outer.addLayout(topbar)
+
+        # Thin instrument line separates system telemetry from the workspace.
+        rule = QLabel("")
+        rule.setFixedHeight(1)
+        rule.setStyleSheet("background: rgba(255, 163, 58, 58);")
+        outer.addWidget(rule)
 
         body = QHBoxLayout()
-        body.setSpacing(8)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(18)
+
         self.nav = NavRail()
         self.nav.selected.connect(self._select_page)
         body.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.pages = QStackedWidget()
+        self.pages.setObjectName("workspaceStack")
+        self.pages.setStyleSheet(
+            "QStackedWidget#workspaceStack { background: transparent; border: none; }")
         self.home_page = HomePage(quality)
         self.assistant_page = AssistantPage()
         self.assistant_page.regenerate_requested.connect(self._regenerate)
@@ -206,13 +227,15 @@ class NexusWindow(QMainWindow):
         body.addWidget(self.pages, 1)
         outer.addLayout(body, 1)
 
+        # Persistent interaction surface, independent of the selected workspace.
+        command_shell = QHBoxLayout()
+        command_shell.setContentsMargins(0, 0, 0, 0)
+        command_shell.addStretch(1)
         self.command_bar = CommandBar()
-        self.command_bar.setMaximumWidth(1100)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(self.command_bar, 10)
-        row.addStretch(1)
-        outer.addLayout(row)
+        self.command_bar.setMaximumWidth(1180)
+        command_shell.addWidget(self.command_bar, 10)
+        command_shell.addStretch(1)
+        outer.addLayout(command_shell)
 
         self.command_bar.submitted.connect(self._submit)
         self.command_bar.stop_requested.connect(self._stop_generation)
