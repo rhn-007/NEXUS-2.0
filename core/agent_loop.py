@@ -594,6 +594,13 @@ class AgentLoop:
                     logger.warning("Could not persist agent task step: %s", error)
                     position = -1
 
+            if self._task_cancelled(task_id):
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. The selected tool was not started.",
+                    handled=True
+                )
+
             tool_started = time.perf_counter()
             try:
                 result = self.router.execute_named(
