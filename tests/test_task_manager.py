@@ -105,6 +105,8 @@ class TaskManagerTests(unittest.TestCase):
         self.assertEqual(task["status"], "cancelled")
         self.assertEqual(task["steps"][1]["status"], "skipped")
         self.assertFalse(self.manager.start_step(task_id, 1))
+        self.assertFalse(self.manager.complete_task(task_id, "late completion"))
+        self.assertEqual(self.manager.get_task(task_id)["status"], "cancelled")
 
     def test_interrupted_running_task_is_not_replayed(self):
         task_id = self.manager.create_task("two steps", self.make_steps())
