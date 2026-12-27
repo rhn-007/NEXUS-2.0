@@ -70,14 +70,22 @@ class TaskManagerTests(unittest.TestCase):
             "agent task",
             [SimpleNamespace(action="tool:browser", value="{}", command="open page")]
         )
+        long_value = "x" * 800
+        long_command = "research " + ("topic " * 150)
         position = self.manager.add_step(
             task_id,
-            SimpleNamespace(action="tool:research", value="{}", command="research topic")
+            SimpleNamespace(
+                action="tool:research",
+                value=long_value,
+                command=long_command,
+            )
         )
         self.assertEqual(position, 1)
         task = self.manager.get_task(task_id)
         self.assertEqual([step["action"] for step in task["steps"]],
                          ["tool:browser", "tool:research"])
+        self.assertEqual(len(task["steps"][1]["value"]), 800)
+        self.assertEqual(task["steps"][1]["command"], long_command)
 
     def test_only_untouched_queued_tasks_are_resumable(self):
         task_id = self.manager.create_task(
