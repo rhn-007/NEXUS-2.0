@@ -190,7 +190,7 @@ class RequestGate(unittest.TestCase):
         self.assertFalse(f.looks_like_request("what is the capital of france"))
         self.assertFalse(f.looks_like_request("x" * 400))
 
-    def test_system_information_requests_reach_the_planner_and_agent(self):
+    def test_system_information_requests_pass_the_planner_gate(self):
         f = fast()
         request = (
             "Find my system's CPU and memory information, then calculate "
