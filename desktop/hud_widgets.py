@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -174,6 +175,7 @@ class NavRail(QWidget):
         self._hover = None
         self.setFixedWidth(184)
         self.setMinimumHeight(420)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setToolTip("NEXUS workspace navigation")
 
