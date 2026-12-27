@@ -985,6 +985,8 @@ class SystemInfoTool(BaseTool):
         "Answers read-only questions about this PC: time, date, battery, "
         "CPU, memory, disk, uptime, Wi-Fi, running apps and specs."
     )
+    category = "system"
+    capabilities = ("system_read",)
 
     def __init__(self, reader=None):
 
