@@ -100,4 +100,21 @@ class ToolExecutorTests(unittest.TestCase):
         self.executor.close(wait=True)
         self.assertFalse(self.executor.execute("echo", query="x").success)
 
+    def test_tool_raised_timeout_is_not_reported_as_worker_wait_timeout(self):
+        class SelfTimeoutTool(EchoTool):
+            name = "self_timeout"
+            def execute(self, query):
+                raise TimeoutError("internal deadline expired")
+
+        self.registry.register(SelfTimeoutTool())
+        result = self.executor.execute("self_timeout", query="x")
+        self.assertFalse(result.success)
+        self.assertIn("raised a timeout", result.message)
+        self.assertNotIn("may still be running", result.message)
+
+    def test_non_finite_numbers_are_rejected(self):
+        result = self.executor.execute("sum", {"left": float("nan"), "right": 2})
+        self.assertFalse(result.success)
+        self.assertIn("finite number", result.message)
+
 if __name__ == "__main__": unittest.main()
