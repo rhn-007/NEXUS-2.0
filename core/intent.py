@@ -399,7 +399,8 @@ _TOOL_NOUNS = (
     "performance report", "continuous", "keyboard mode", "voice mode",
     "meeting", "google meet", "volume", "music", "song",
     "specs", "battery", "wifi", "wi-fi", "my pc", "my computer",
-    "my laptop", "running"
+    "my laptop", "running", "cpu", "processor", "memory", "ram",
+    "system info", "system information"
 )
 
 
