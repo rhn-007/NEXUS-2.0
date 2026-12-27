@@ -264,7 +264,7 @@ class AgentLoop:
         """Expose only tools whose policy requirements can be satisfied here."""
         catalog = []
         registry = self.router.registry
-        for tool in registry.all():
+        for tool in list(registry.all()):
             spec = registry.get_spec(tool.name)
             if spec is None:
                 continue
