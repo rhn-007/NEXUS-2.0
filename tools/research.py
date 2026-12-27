@@ -36,8 +36,11 @@ class ResearchTool(BaseTool):
     name = "research"
 
     description = (
-        "Researches a topic using a visible browser, extracts information "
-        "from webpages, summarizes sources, and stores findings."
+        "Researches externally verifiable topics using a visible browser, "
+        "extracts webpage evidence, summarizes sources, and stores findings. "
+        "Use this capability for current, latest, recent, or otherwise "
+        "web-dependent facts. For a legacy query argument, provide a canonical "
+        "command such as 'research <topic>' and preserve the user's research goal."
     )
     category = "research"
     capabilities = ("web_research", "knowledge_write")
