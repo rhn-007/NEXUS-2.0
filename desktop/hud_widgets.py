@@ -156,20 +156,22 @@ def _draw_glyph(painter, name, cx, cy, radius, color):
 
 
 class NavRail(QWidget):
-    """Floating navigation: a thin spine with glowing nodes, not a sidebar."""
+    """Compact floating dock that opens into a five-point radial workspace menu."""
 
     selected = Signal(str)
 
     ITEMS = ("HOME", "ASSISTANT", "RESEARCH", "MEMORY", "SETTINGS")
-    ROW = 60
-    TOP = 10
+    COLLAPSED = (74, 74)
+    EXPANDED = (238, 270)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(214, self.ROW * len(self.ITEMS) + 2 * self.TOP)
-        self.setMouseTracking(True)
         self._current = self.ITEMS[0]
+        self._expanded = False
         self._hover = None
+        self.setMouseTracking(True)
+        self.setFixedSize(*self.COLLAPSED)
+        self.setToolTip("Open NEXUS workspaces")
 
     def current(self):
         return self._current
@@ -179,23 +181,36 @@ class NavRail(QWidget):
             return
         changed = name != self._current
         self._current = name
+        self._expanded = False
+        self.setFixedSize(*self.COLLAPSED)
         self.update()
         if emit and changed:
             self.selected.emit(name)
 
-    def _item_at(self, y):
-        index = int((y - self.TOP) // self.ROW)
-        if 0 <= index < len(self.ITEMS):
-            return self.ITEMS[index]
+    def _origin(self):
+        return QPointF(36.0, self.height() / 2.0)
+
+    def _item_centres(self):
+        origin = self._origin()
+        radius = 91.0
+        angles = (-68, -34, 0, 34, 68)
+        return {
+            name: QPointF(origin.x() + math.cos(math.radians(angle)) * radius,
+                          origin.y() + math.sin(math.radians(angle)) * radius)
+            for name, angle in zip(self.ITEMS, angles)
+        }
+
+    def _hit_item(self, point):
+        for name, centre in self._item_centres().items():
+            if math.hypot(point.x() - centre.x(), point.y() - centre.y()) <= 22:
+                return name
         return None
 
     def mouseMoveEvent(self, event):
-        item = self._item_at(event.position().y())
-        if item != self._hover:
-            self._hover = item
-            self.setCursor(Qt.CursorShape.PointingHandCursor if item
-                           else Qt.CursorShape.ArrowCursor)
-            self.update()
+        point = event.position()
+        self._hover = self._hit_item(point) if self._expanded else None
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update()
 
     def leaveEvent(self, event):
         self._hover = None
@@ -204,53 +219,78 @@ class NavRail(QWidget):
         super().leaveEvent(event)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            item = self._item_at(event.position().y())
-            if item:
-                self.set_current(item, emit=True)
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        point = event.position()
+        origin = self._origin()
+        on_dock = math.hypot(point.x() - origin.x(), point.y() - origin.y()) <= 25
+        if not self._expanded:
+            self._expanded = True
+            self.setFixedSize(*self.EXPANDED)
+            self.setToolTip("Choose a NEXUS workspace")
+            self.update()
+            return
+        if on_dock:
+            self._expanded = False
+            self.setFixedSize(*self.COLLAPSED)
+            self.setToolTip("Open NEXUS workspaces")
+            self.update()
+            return
+        item = self._hit_item(point)
+        if item:
+            self.set_current(item, emit=True)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        origin = self._origin()
 
-        spine_x = 26.0
-        first = self.TOP + self.ROW / 2.0
-        last = self.TOP + self.ROW * (len(self.ITEMS) - 1) + self.ROW / 2.0
-        painter.setPen(QPen(rgba(AMBER, 50), 1))
-        painter.drawLine(QPointF(spine_x, first), QPointF(spine_x, last))
-
-        for index, name in enumerate(self.ITEMS):
-            cy = self.TOP + index * self.ROW + self.ROW / 2.0
-            active = name == self._current
-            hovered = name == self._hover
-
-            if active:
-                halo = QRadialGradient(QPointF(spine_x, cy), 22)
-                halo.setColorAt(0.0, rgba(AMBER, 120))
+        if self._expanded:
+            # The radial guide is deliberately faint; the workspaces remain
+            # the focus while the dock provides a quick spatial selector.
+            painter.setPen(QPen(rgba(AMBER, 42), 1.2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawArc(QRectF(origin.x() - 91, origin.y() - 91, 182, 182),
+                            -68 * 16, 136 * 16)
+            centres = self._item_centres()
+            for name, centre in centres.items():
+                active = name == self._current
+                hovered = name == self._hover
+                painter.setPen(QPen(rgba(AMBER, 52 if not active else 125), 1))
+                painter.drawLine(origin, centre)
+                halo = QRadialGradient(centre, 25)
+                halo.setColorAt(0.0, rgba(AMBER, 58 if active or hovered else 20))
                 halo.setColorAt(1.0, rgba(AMBER, 0))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QBrush(halo))
-                painter.drawEllipse(QPointF(spine_x, cy), 22, 22)
+                painter.drawEllipse(centre, 25, 25)
+                colour = rgba(HOT if active else GOLD if hovered else DIM)
+                painter.setPen(QPen(colour, 1.3))
+                painter.setBrush(QBrush(QColor(12, 10, 8, 225)))
+                painter.drawEllipse(centre, 17, 17)
+                _draw_glyph(painter, name, centre.x(), centre.y(), 7.0, colour)
+                painter.setFont(make_font(8, active, 1.0))
+                painter.setPen(colour)
+                painter.drawText(QRectF(centre.x() + 21, centre.y() - 9, 78, 18),
+                                 LEFT_CENTER, name)
 
-                bar = QLinearGradient(spine_x, cy + 19, 205, cy + 19)
-                bar.setColorAt(0.0, rgba(AMBER, 170))
-                bar.setColorAt(1.0, rgba(AMBER, 0))
-                painter.setPen(QPen(QBrush(bar), 1.5))
-                painter.drawLine(QPointF(spine_x, cy + 19), QPointF(205, cy + 19))
-
-            node_colour = rgba(HOT) if active else rgba(AMBER, 170 if hovered else 100)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(node_colour))
-            radius = 4.5 if active else 2.8
-            painter.drawEllipse(QPointF(spine_x, cy), radius, radius)
-
-            text_colour = rgba(HOT) if active else rgba(GOLD if hovered else DIM)
-            _draw_glyph(painter, name, 64.0, cy, 8.5, text_colour)
-
-            painter.setFont(make_font(13, active, 2.8))
-            painter.setPen(text_colour)
-            painter.drawText(QRectF(88, cy - 15, 124, 30), LEFT_CENTER, name)
-
+        # Central floating dock button.
+        halo = QRadialGradient(origin, 31)
+        halo.setColorAt(0.0, rgba(AMBER, 95 if self._expanded else 65))
+        halo.setColorAt(1.0, rgba(AMBER, 0))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(halo))
+        painter.drawEllipse(origin, 31, 31)
+        painter.setPen(QPen(rgba(GOLD, 190), 1.3))
+        painter.setBrush(QBrush(QColor(8, 9, 11, 238)))
+        painter.drawEllipse(origin, 21, 21)
+        painter.setPen(QPen(rgba(HOT), 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(origin, 13, 13)
+        painter.setFont(make_font(10, True, 1.0))
+        painter.setPen(rgba(HOT))
+        painter.drawText(QRectF(origin.x() - 12, origin.y() - 9, 24, 18),
+                         int(Qt.AlignmentFlag.AlignCenter), "N")
         painter.end()
 
 
