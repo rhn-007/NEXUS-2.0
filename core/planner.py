@@ -393,7 +393,7 @@ class IntentPlanner:
                 if text is not None:
                     lowered = str(text).lower()
                     launch_requested = bool(re.search(
-                        r"\\b(?:open|launch|start|run|bring up|pull up|fire up|pop open)\\b",
+                        r"\b(?:open|launch|start|run|bring up|pull up|fire up|pop open)\\b",
                         lowered
                     ))
                     app_named = bool(re.search(
@@ -404,7 +404,7 @@ class IntentPlanner:
                     # opening the user's music app without naming Spotify.
                     generic_spotify = (
                         value.lower() == "spotify"
-                        and bool(re.search(r"\\b(?:my )?(?:music|audio) app\\b", lowered))
+                        and bool(re.search(r"\b(?:my )?(?:music|audio) app\\b", lowered))
                     )
                     if not launch_requested or not (app_named or generic_spotify):
                         return None
