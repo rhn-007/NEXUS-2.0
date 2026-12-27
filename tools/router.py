@@ -24,6 +24,7 @@ class ToolRouter:
     def __init__(self, registry, executor=None):
         self.registry = registry
         self.calculator = CalculatorTool()
+        self._owns_executor = executor is None
         self.executor = executor or ToolExecutor(registry)
 
     def _execute_registered(self, tool, text):
@@ -90,5 +91,6 @@ class ToolRouter:
         return ToolResult()
 
     def close(self, wait=False):
-        """Close the router's executor during application shutdown."""
-        self.executor.close(wait=wait)
+        """Close the executor only when this router created it."""
+        if self._owns_executor:
+            self.executor.close(wait=wait)
