@@ -48,6 +48,14 @@ class Listener:
 
         print("Listener ready.")
 
+    def load_model(self):
+        """Compatibility hook for the desktop startup worker.
+
+        This core version loads Whisper during Listener construction, so the
+        model is already available when this method is called.
+        """
+        return self.model
+
     # ======================================================
     def set_language_profile(self, vocabulary=None, corrections=None):
         """Update vocabulary hints and explicit phrase corrections."""
