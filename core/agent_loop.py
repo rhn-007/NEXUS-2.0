@@ -311,7 +311,7 @@ class AgentLoop:
             "Registered tools:\n"
             + json.dumps(catalog, ensure_ascii=False)
             + "\n\nJSON shape: "
-            '{"decision":"tool","tool":"registered_name","arguments":{"query":"..."},"reason":"brief"} '
+            '{"decision":"tool","tool":"registered_name","arguments":{"query":"..."},"match_query":"canonical request","reason":"brief"} '
             'OR {"decision":"ask","message":"one concise question"} '
             'OR {"decision":"final","message":"grounded result"}.'
         )
@@ -591,9 +591,12 @@ class AgentLoop:
                         "content": "The selected tool requires a query argument. Supply it using the declared schema.",
                     })
                     continue
-            match_query = arguments.get("query")
+            match_query = decision.get("match_query")
+            if not isinstance(match_query, str) or not match_query.strip():
+                match_query = arguments.get("query")
             if not isinstance(match_query, str) or not match_query.strip():
                 match_query = str(request)
+            match_query = str(match_query)[:1200]
             signature = json.dumps(
                 [tool_name, arguments],
                 sort_keys=True,
