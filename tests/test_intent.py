@@ -604,5 +604,47 @@ class RealToolsEndToEnd(unittest.TestCase):
         startfile.assert_called_once_with("spotify:search:Coldplay")
 
 
+class LiveResearchRoutingTests(unittest.TestCase):
+    def test_fresh_information_request_uses_agent_before_direct_router(self):
+        registry = MagicMock()
+        registry.find_by_capability.return_value = [object()]
+        router = MagicMock()
+        router.registry = registry
+        router.execute.return_value = ToolResult(False, "")
+        agent = MagicMock()
+        agent.run.return_value = ToolResult(True, "Research-backed result.", handled=True)
+        runner = IntentRunner(
+            router=router,
+            fast=MagicMock(),
+            planner=MagicMock(),
+            run_builtin=MagicMock(),
+            agent_loop=agent,
+        )
+        runner.fast.fast_steps.return_value = []
+
+        result = runner.resolve("Find the current population of two countries.")
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.message, "Research-backed result.")
+        agent.run.assert_called_once()
+        router.execute.assert_not_called()
+
+    def test_live_research_routing_requires_registered_web_research(self):
+        registry = MagicMock()
+        registry.find_by_capability.return_value = []
+        router = MagicMock()
+        router.registry = registry
+        runner = IntentRunner(
+            router=router,
+            fast=MagicMock(),
+            planner=MagicMock(),
+            run_builtin=MagicMock(),
+            agent_loop=MagicMock(),
+        )
+        self.assertFalse(
+            runner._is_live_research_request("Find the current population of two countries.")
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
