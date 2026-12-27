@@ -243,7 +243,7 @@ class AssistantPage(QWidget):
         self._busy = False
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 30, 60, 10)
+        layout.setContentsMargins(28, 22, 28, 14)
         layout.setSpacing(12)
 
         head = QHBoxLayout()
