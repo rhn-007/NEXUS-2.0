@@ -27,6 +27,26 @@ class EchoTool(BaseTool):
         return "Tool completed the requested operation."
 
 
+class StructuredSumTool(BaseTool):
+    name = "sum"
+    description = "Adds two integers."
+    parameters = {
+        "type": "object",
+        "properties": {
+            "left": {"type": "integer"},
+            "right": {"type": "integer"},
+        },
+        "required": ["left", "right"],
+        "additionalProperties": False,
+    }
+
+    def can_handle(self, query):
+        return str(query).lower().startswith("calculate")
+
+    def execute(self, left, right):
+        return f"Sum: {left + right}"
+
+
 class ProtectedTool(EchoTool):
     name = "protected"
     requires_confirmation = True
@@ -243,6 +263,26 @@ class AgentLoopTests(unittest.TestCase):
 
         self.assertIsNone(result)
         self.assertEqual(self.tool.calls, [])
+
+    def test_structured_tool_arguments_use_separate_match_query(self):
+        self.registry.register(StructuredSumTool())
+        decisions = [
+            {
+                "decision": "tool",
+                "tool": "sum",
+                "arguments": {"left": 3, "right": 4},
+                "match_query": "calculate 3 plus 4",
+            },
+            {"decision": "final", "message": "The sum tool reported seven."},
+        ]
+        with patch(
+            "core.agent_loop.requests.post",
+            side_effect=[FakeResponse(item) for item in decisions],
+        ):
+            result = self.agent.run("please add three and four")
+
+        self.assertTrue(result.success)
+        self.assertIn("could not independently verify", result.message)
 
     def test_agent_can_map_request_to_a_tool_native_query(self):
         self.tool.can_handle = lambda query: str(query).startswith("normalized:")
