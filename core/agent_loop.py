@@ -179,10 +179,26 @@ class AgentLoop:
                     )
                 except Exception as error:
                     logger.warning("Could not record resumed action history: %s", error)
-            self.task_manager.finish_step(
-                task_id, position, "completed" if success else "failed",
-                message or evidence
-            )
+            try:
+                step_saved = self.task_manager.finish_step(
+                    task_id, position, "completed" if success else "failed",
+                    message or evidence
+                )
+            except Exception as error:
+                logger.warning("Could not persist resumed step result: %s", error)
+                step_saved = False
+            if not step_saved:
+                self._set_task_status(
+                    task_id, "failed",
+                    "A resumed tool ran, but its final step state could not be persisted. "
+                    "The operation will not be replayed automatically."
+                )
+                return ToolResult(
+                    False,
+                    "The saved tool ran, but NEXUS could not persist its final status. "
+                    "It will not be replayed automatically.",
+                    handled=True
+                )
             if not success:
                 self.task_manager.skip_remaining(task_id, position)
                 self.task_manager.set_task_status(
@@ -674,12 +690,25 @@ class AgentLoop:
             )
             if self.task_manager and position >= 0:
                 try:
-                    self.task_manager.finish_step(
+                    step_saved = self.task_manager.finish_step(
                         task_id, position, "completed" if success else "failed",
                         summary or evidence,
                     )
                 except Exception as error:
                     logger.warning("Could not persist agent step result: %s", error)
+                    step_saved = False
+                if not step_saved:
+                    self._set_task_status(
+                        task_id, "failed",
+                        "A tool ran, but its final step state could not be persisted. "
+                        "The operation will not be replayed automatically."
+                    )
+                    return ToolResult(
+                        False,
+                        "A tool ran, but NEXUS could not persist its final status. "
+                        "It will not be replayed automatically.",
+                        handled=True
+                    )
 
             if self._task_cancelled(task_id):
                 return ToolResult(
