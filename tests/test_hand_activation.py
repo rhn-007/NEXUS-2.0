@@ -11,7 +11,7 @@ def pose(gesture, side="Right"):
 class GestureActivationTests(unittest.TestCase):
     def setUp(self):
         self.gate = GestureActivation(
-            hold_seconds=2.0,
+            hold_seconds=5.0,
             tracking_timeout=5.0,
             cooldown_seconds=1.0,
         )
@@ -19,42 +19,42 @@ class GestureActivationTests(unittest.TestCase):
     def test_starts_disabled(self):
         self.assertFalse(self.gate.active)
 
-    def test_peace_must_be_held_for_two_seconds(self):
+    def test_peace_must_be_held_for_five_seconds(self):
         self.assertFalse(self.gate.update([pose(Gesture.PEACE)], now=0.0).active)
-        self.assertFalse(self.gate.update([pose(Gesture.PEACE)], now=1.9).active)
+        self.assertFalse(self.gate.update([pose(Gesture.PEACE)], now=4.9).active)
         status = self.gate.update([pose(Gesture.PEACE)], now=2.0)
         self.assertTrue(status.active)
         self.assertEqual(status.event, "activated")
 
     def test_changing_pose_resets_activation_hold(self):
         self.gate.update([pose(Gesture.PEACE)], now=0.0)
-        self.gate.update([pose(Gesture.POINT)], now=1.0)
-        status = self.gate.update([pose(Gesture.PEACE)], now=2.0)
+        self.gate.update([pose(Gesture.POINT)], now=2.0)
+        status = self.gate.update([pose(Gesture.PEACE)], now=3.0)
         self.assertFalse(status.active)
-        self.gate.update([pose(Gesture.PEACE)], now=3.9)
+        self.gate.update([pose(Gesture.PEACE)], now=7.9)
         self.assertTrue(
-            self.gate.update([pose(Gesture.PEACE)], now=4.0).active
+            self.gate.update([pose(Gesture.PEACE)], now=8.0).active
         )
 
-    def test_fist_deactivates_after_two_seconds_and_cooldown(self):
+    def test_fist_deactivates_after_five_seconds_and_cooldown(self):
         self.gate.update([pose(Gesture.PEACE)], now=0.0)
-        self.gate.update([pose(Gesture.PEACE)], now=2.0)
-        # Transition cooldown ends at 3.0; holding starts after it.
-        self.gate.update([pose(Gesture.FIST)], now=2.5)
-        self.gate.update([pose(Gesture.FIST)], now=3.0)
+        self.gate.update([pose(Gesture.PEACE)], now=5.0)
+        # Transition cooldown ends at 6.0; holding starts after it.
+        self.gate.update([pose(Gesture.FIST)], now=5.5)
+        self.gate.update([pose(Gesture.FIST)], now=6.0)
         self.assertTrue(self.gate.active)
-        status = self.gate.update([pose(Gesture.FIST)], now=5.0)
+        status = self.gate.update([pose(Gesture.FIST)], now=11.0)
         self.assertFalse(status.active)
         self.assertEqual(status.event, "deactivated")
 
     def test_tracking_loss_fails_closed_after_five_seconds(self):
         self.gate.update([pose(Gesture.PEACE)], now=0.0)
-        self.gate.update([pose(Gesture.PEACE)], now=2.0)
+        self.gate.update([pose(Gesture.PEACE)], now=5.0)
         self.assertTrue(self.gate.active)
-        self.gate.update([], now=2.1)
-        still_active = self.gate.update([], now=7.09)
+        self.gate.update([], now=5.1)
+        still_active = self.gate.update([], now=10.09)
         self.assertTrue(still_active.active)
-        status = self.gate.update([], now=7.1)
+        status = self.gate.update([], now=10.1)
         self.assertFalse(status.active)
         self.assertEqual(status.event, "tracking_lost")
 
