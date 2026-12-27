@@ -41,10 +41,6 @@ class ToolExecutor:
             payload = self._prepare_arguments(arguments, query)
         except TypeError as error:
             return ToolResponse.failure(str(error))
-        if self._contains_non_finite_number(payload):
-            return ToolResponse.failure(
-                "Tool arguments must contain finite numbers; NaN and infinity are not allowed."
-            )
         try:
             encoded_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         except (TypeError, ValueError):
@@ -122,23 +118,6 @@ class ToolExecutor:
             logger.exception("Tool %s raised during execution", tool_name)
             return ToolResponse.failure(f"Tool {tool_name!r} failed: {error}")
         return self._normalize_result(raw, tool_name)
-
-    @staticmethod
-    def _contains_non_finite_number(value):
-        """Reject NaN and infinities recursively before JSON serialization."""
-        if isinstance(value, float):
-            return not math.isfinite(value)
-        if isinstance(value, dict):
-            return any(
-                ToolExecutor._contains_non_finite_number(item)
-                for item in value.values()
-            )
-        if isinstance(value, (list, tuple)):
-            return any(
-                ToolExecutor._contains_non_finite_number(item)
-                for item in value
-            )
-        return False
 
     @staticmethod
     def _prepare_arguments(arguments, query):
