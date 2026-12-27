@@ -121,7 +121,7 @@ class ToolRouter:
 
         # Remaining tools retain registry order and can_handle selection.
         for tool in self.registry.all():
-            if tool.name in ("browser", "application"):
+            if tool.name in ("browser", "application", "agent_calculator"):
                 continue
             if tool.can_handle(text):
                 with activity(
