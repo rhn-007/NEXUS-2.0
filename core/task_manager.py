@@ -333,7 +333,11 @@ class TaskManager:
                 SET status=?, result=?, updated_at=?,
                     completed_at=COALESCE(?, completed_at)
                 WHERE task_id=?
-            """, (status, _clean(result, 1500), now, completed_at, task_id))
+                  AND (
+                    status NOT IN ('completed', 'failed', 'cancelled')
+                    OR status=?
+                  )
+            """, (status, _clean(result, 1500), now, completed_at, task_id, status))
             self._prune_locked()
             return cursor.rowcount == 1
 
