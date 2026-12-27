@@ -644,7 +644,7 @@ class AgentLoop:
             step = type("AgentStep", (), {
                 "action": "tool:" + str(tool_name),
                 "value": json.dumps(arguments, ensure_ascii=False, default=str),
-                "command": str(request)[:1200],
+                "command": str(match_query)[:1200],
             })()
             step_started = False
             if self.task_manager:
