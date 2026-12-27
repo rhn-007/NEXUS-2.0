@@ -45,6 +45,12 @@ class AgentLoop:
         self.max_turns = max(1, min(int(max_turns), 8))
         self.timeout = max(1.0, float(timeout))
 
+    def cancel(self, task_id):
+        """Request task cancellation; an already-running tool is not force-killed."""
+        if not self.task_manager:
+            return False
+        return self.task_manager.cancel_task(task_id)
+
     def _tool_catalog(self):
         """Expose only tools whose policy requirements can be satisfied here."""
         catalog = []
@@ -62,6 +68,9 @@ class AgentLoop:
                 "description": str(spec.description or "")[:MAX_TOOL_DESCRIPTION_CHARS],
                 "parameters": spec.parameters,
                 "category": spec.category,
+                "capabilities": list(spec.capabilities or ()),
+                "cost_estimate": spec.cost_estimate,
+                "latency_estimate": spec.latency_estimate,
             })
         return catalog
 
@@ -207,6 +216,13 @@ class AgentLoop:
         started = time.perf_counter()
 
         for turn in range(1, self.max_turns + 1):
+            if task_id and self.task_manager and self.task_manager.is_cancelled(task_id):
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. No further tools were started; "
+                    "an already-running tool was allowed to finish.",
+                    handled=True
+                )
             try:
                 decision = self._ask_model(messages)
             except (requests.RequestException, ValueError, TypeError, KeyError) as error:
@@ -231,7 +247,10 @@ class AgentLoop:
                         handled=True
                     )
                 if task_id:
-                    self.task_manager.set_task_status(task_id, "waiting_input", question)
+                    self.task_manager.set_task_status(
+                        task_id, "failed",
+                        "Stopped for clarification. Completed side effects were not replayed."
+                    )
                 return ToolResult(True, question, handled=True)
 
             if choice == "final":
@@ -363,6 +382,14 @@ class AgentLoop:
                     )
                 except Exception as error:
                     logger.warning("Could not persist agent step result: %s", error)
+
+            if task_id and self.task_manager.is_cancelled(task_id):
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. The in-flight tool finished, "
+                    "and no further tools were started.",
+                    handled=True
+                )
 
             observation = (
                 f"Tool: {tool_name}\n"
