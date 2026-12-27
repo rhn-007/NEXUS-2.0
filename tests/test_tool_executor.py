@@ -71,6 +71,16 @@ class ToolExecutorTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("maximum value", result.message)
 
+    def test_oversized_arguments_are_rejected_before_execution(self):
+        result = self.executor.execute("echo", {"query": "x" * 17000})
+        self.assertFalse(result.success)
+        self.assertIn("16 KB safety limit", result.message)
+
+    def test_non_json_arguments_are_rejected(self):
+        result = self.executor.execute("echo", {"query": object()})
+        self.assertFalse(result.success)
+        self.assertIn("JSON-compatible", result.message)
+
     def test_missing_required_argument(self):
         self.assertIn("Missing required", self.executor.execute("sum", {"left": 4}).message)
     def test_unknown_argument(self):
