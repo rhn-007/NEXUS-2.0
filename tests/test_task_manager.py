@@ -129,6 +129,18 @@ class TaskManagerTests(unittest.TestCase):
         self.assertEqual(task["steps"][1]["status"], "skipped")
         self.assertIn("Not automatically retried", task["result"])
 
+    def test_interrupted_between_steps_is_also_recovered(self):
+        task_id = self.manager.create_task("two steps", self.make_steps())
+        self.assertTrue(self.manager.start_step(task_id, 0))
+        self.assertTrue(self.manager.finish_step(task_id, 0, "completed", "First step done"))
+        self.assertEqual(self.manager.get_task(task_id)["status"], "running")
+        recovered = self.manager.recover_interrupted_tasks()
+        task = self.manager.get_task(task_id)
+        self.assertEqual(recovered, 1)
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["steps"][0]["status"], "completed")
+        self.assertEqual(task["steps"][1]["status"], "skipped")
+
     def test_meeting_codes_are_redacted(self):
         task_id = self.manager.create_task(
             "join abc-defg-hij",
