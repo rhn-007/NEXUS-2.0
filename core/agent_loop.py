@@ -49,6 +49,146 @@ class AgentLoop:
         self.max_turns = max(1, min(int(max_turns), 8))
         self.timeout = max(1.0, float(timeout))
 
+    def resume_latest(self):
+        """Resume the newest agent task only when no step ever started."""
+        if not self.task_manager:
+            return ToolResult(
+                False, "Persistent task history is unavailable; nothing can be resumed.",
+                handled=True
+            )
+        try:
+            tasks = self.task_manager.get_resumable_tasks(20)
+        except Exception as error:
+            logger.warning("Could not inspect resumable tasks: %s", error)
+            return ToolResult(False, "I couldn't inspect the resumable task history.", handled=True)
+        for task in tasks:
+            if task and task.get("steps") and all(
+                str(step.get("action", "")).startswith("tool:")
+                for step in task["steps"]
+            ):
+                return self.resume_task(task["task_id"])
+        return ToolResult(
+            False,
+            "There are no agent tasks that can be safely resumed. "
+            "Tasks with an in-flight or completed step are never replayed.",
+            handled=True
+        )
+
+    def resume_task(self, task_id):
+        """Explicitly replay a saved plan only when every step is still pending."""
+        if not self.task_manager:
+            return ToolResult(False, "Persistent task history is unavailable.", handled=True)
+        task = self.task_manager.get_task(task_id)
+        if (
+            not task
+            or task.get("status") != "queued"
+            or not task.get("steps")
+            or any(step.get("status") != "pending" for step in task["steps"])
+        ):
+            return ToolResult(
+                False,
+                "This task is not safe to resume. A step may already have started, "
+                "so NEXUS will not replay it.",
+                handled=True
+            )
+
+        messages = []
+        for step in task["steps"]:
+            action = str(step.get("action") or "")
+            if not action.startswith("tool:"):
+                self.task_manager.set_task_status(
+                    task_id, "failed", "Saved task contains an unsupported resume step."
+                )
+                return ToolResult(False, "The saved task contains an unsupported step.", handled=True)
+            tool_name = action.split(":", 1)[1]
+            tool = self.router.registry.get(tool_name)
+            spec = self.router.registry.get_spec(tool_name)
+            if (
+                tool is None or spec is None
+                or spec.requires_confirmation
+                or spec.required_capabilities
+            ):
+                self.task_manager.set_task_status(
+                    task_id, "failed", "A saved tool is no longer available or permitted."
+                )
+                return ToolResult(False, "A saved tool is no longer available or permitted.", handled=True)
+            try:
+                arguments = json.loads(step.get("value") or "{}")
+            except (TypeError, ValueError):
+                arguments = None
+            if not isinstance(arguments, dict):
+                self.task_manager.set_task_status(
+                    task_id, "failed", "Saved tool arguments are invalid."
+                )
+                return ToolResult(False, "The saved tool arguments are invalid.", handled=True)
+            match_query = arguments.get("query")
+            if not isinstance(match_query, str) or not match_query.strip():
+                match_query = str(step.get("command") or task.get("request") or "")
+            if not callable(getattr(tool, "can_handle", None)) or not tool.can_handle(match_query):
+                self.task_manager.set_task_status(
+                    task_id, "failed", "The saved tool no longer accepts its original request."
+                )
+                return ToolResult(False, "The saved tool no longer accepts its original request.", handled=True)
+            position = int(step["position"])
+            if not self.task_manager.start_step(task_id, position):
+                return ToolResult(False, "The task could not be safely resumed.", handled=True)
+
+            started = time.perf_counter()
+            try:
+                result = self.router.execute_named(
+                    tool_name, arguments, match_query=match_query
+                )
+            except Exception as error:
+                result = ToolResult(False, f"Tool execution failed: {error}", handled=True)
+            duration_ms = (time.perf_counter() - started) * 1000
+            success = bool(getattr(result, "success", False))
+            verified, evidence = self._verify(tool, arguments, result) if success else (
+                False, "Tool execution did not report success."
+            )
+            message = self._clean_observation(getattr(result, "message", ""))
+            self._record_trace(
+                task_id, position + 1, tool_name,
+                "completed" if success else "failed",
+                duration_ms, verified, message or evidence
+            )
+            if self.history:
+                try:
+                    self.history.record(
+                        task.get("request", ""), "agent-resume:" + tool_name,
+                        match_query, success, message
+                    )
+                except Exception as error:
+                    logger.warning("Could not record resumed action history: %s", error)
+            self.task_manager.finish_step(
+                task_id, position, "completed" if success else "failed",
+                message or evidence
+            )
+            if not success:
+                self.task_manager.skip_remaining(task_id, position)
+                self.task_manager.set_task_status(
+                    task_id, "failed",
+                    message or "A resumed tool step failed; it was not retried."
+                )
+                return ToolResult(False, message or "A resumed tool step failed.", handled=True)
+            messages.append(message or f"{tool_name} reported completion.")
+            if self._task_cancelled(task_id):
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. No further saved steps were started.",
+                    handled=True
+                )
+
+        result_message = "Resumed task. " + " ".join(messages)
+        if any(
+            not trace.get("verified")
+            for trace in self.task_manager.get_agent_traces(task_id)
+        ):
+            result_message += (
+                " NEXUS could not independently verify every resulting state."
+            )
+        self.task_manager.complete_task(task_id, result_message)
+        return ToolResult(True, result_message, handled=True)
+
     def _task_cancelled(self, task_id):
         if not self.task_manager or not task_id:
             return False
