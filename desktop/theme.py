@@ -51,35 +51,47 @@ def apply_dark_palette(target):
 
 
 STYLE_SHEET = """
-QMainWindow, QStackedWidget { background: #040609; }
+QMainWindow, QStackedWidget { background: #030405; }
 QWidget { color: #F0E4D0; }
 QLabel { background: transparent; }
-QToolTip { background: #14100a; color: #FFD9A0; border: 1px solid #6b4a1e; padding: 4px; }
-
-QLineEdit {
-    background: rgba(12, 14, 18, 215);
-    border: 1px solid rgba(255, 160, 60, 70);
-    border-radius: 19px;
-    padding: 9px 18px;
-    color: #F6EEDF;
-    selection-background-color: rgba(255, 150, 40, 120);
+QToolTip {
+    background: #100D08; color: #FFE0B0;
+    border: 1px solid rgba(255, 163, 58, 150);
+    padding: 6px 8px;
 }
-QLineEdit:focus { border: 1px solid rgba(255, 185, 90, 190); }
-QLineEdit:disabled { color: #6b6256; border-color: rgba(255, 255, 255, 28); }
+QFrame { background: transparent; }
+
+QLineEdit, QPlainTextEdit {
+    background: rgba(7, 9, 12, 235);
+    border: 1px solid rgba(255, 163, 58, 66);
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #FFF0D8;
+    selection-background-color: rgba(255, 150, 40, 145);
+}
+QLineEdit:focus, QPlainTextEdit:focus {
+    border: 1px solid rgba(255, 190, 105, 210);
+    background: rgba(12, 11, 10, 245);
+}
+QLineEdit:disabled { color: #756653; border-color: rgba(255, 255, 255, 24); }
 
 QPushButton {
-    background: rgba(255, 150, 50, 20);
-    color: #FFC47A;
-    border: 1px solid rgba(255, 160, 60, 85);
-    border-radius: 17px;
-    padding: 8px 18px;
+    background: rgba(255, 150, 50, 17);
+    color: #FFD29A;
+    border: 1px solid rgba(255, 174, 82, 95);
+    border-radius: 9px;
+    padding: 9px 15px;
 }
-QPushButton:hover { background: rgba(255, 150, 50, 48); }
-QPushButton:pressed { background: rgba(255, 150, 50, 90); }
+QPushButton:hover {
+    background: rgba(255, 150, 50, 42);
+    border-color: rgba(255, 194, 115, 190);
+    color: #FFF0D8;
+}
+QPushButton:pressed { background: rgba(255, 150, 50, 82); }
 QPushButton:disabled {
     color: #6b6256;
-    border-color: rgba(255, 255, 255, 28);
-    background: transparent;
+    border-color: rgba(255, 255, 255, 24);
+    background: rgba(255, 255, 255, 4);
 }
 
 QTextBrowser, QListWidget {
@@ -89,32 +101,43 @@ QTextBrowser, QListWidget {
     selection-background-color: rgba(255, 150, 40, 90);
 }
 QListWidget::item {
-    padding: 9px 6px;
-    border-bottom: 1px solid rgba(255, 160, 60, 28);
+    padding: 11px 9px;
+    margin: 2px 0;
+    border-bottom: 1px solid rgba(255, 163, 58, 25);
+    border-radius: 5px;
 }
-QListWidget::item:selected { background: rgba(255, 150, 40, 42); color: #FFD9A0; }
-QListWidget::item:hover { background: rgba(255, 150, 40, 20); }
+QListWidget::item:selected {
+    background: rgba(255, 150, 40, 38);
+    color: #FFE0B0;
+    border-left: 2px solid #FFB65D;
+}
+QListWidget::item:hover { background: rgba(255, 150, 40, 17); }
 
 QComboBox {
-    background: rgba(12, 14, 18, 215);
-    border: 1px solid rgba(255, 160, 60, 80);
-    border-radius: 14px;
-    padding: 6px 14px;
+    background: rgba(7, 9, 12, 230);
+    border: 1px solid rgba(255, 163, 58, 75);
+    border-radius: 9px;
+    padding: 9px 13px;
     color: #FFD9A0;
     min-width: 190px;
 }
 QComboBox:hover { border-color: rgba(255, 185, 90, 190); }
 QComboBox QAbstractItemView {
-    background: #0d0f13;
+    background: #0b0c0e;
     color: #FFD9A0;
     border: 1px solid rgba(255, 160, 60, 90);
     selection-background-color: rgba(255, 150, 40, 80);
+    outline: none;
 }
 
-QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
+QScrollBar:vertical { background: transparent; width: 7px; margin: 2px 0; }
 QScrollBar::handle:vertical {
-    background: rgba(255, 160, 60, 95); border-radius: 4px; min-height: 30px;
+    background: rgba(255, 160, 60, 95); border-radius: 3px; min-height: 30px;
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 7px; margin: 0 2px; }
+QScrollBar::handle:horizontal { background: rgba(255, 160, 60, 85); border-radius: 3px; min-width: 30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
 """
