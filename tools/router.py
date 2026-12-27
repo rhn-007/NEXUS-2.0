@@ -39,6 +39,44 @@ class ToolRouter:
             handled=True
         )
 
+    def execute_named(self, tool_name, arguments, match_query=""):
+        """Execute one explicitly selected registered tool after its own matcher approves."""
+        tool = self.registry.get(tool_name)
+        if tool is None:
+            return ToolResult(False, f"Unknown tool: {tool_name}", handled=True)
+        query = str(match_query or "")
+        try:
+            if not tool.can_handle(query):
+                return ToolResult(
+                    False,
+                    f"Tool {tool_name!r} rejected the request during validation.",
+                    handled=True
+                )
+        except Exception as error:
+            return ToolResult(
+                False,
+                f"Tool {tool_name!r} could not validate the request: {error}",
+                handled=True
+            )
+
+        category = str(getattr(tool, "category", "") or "").lower()
+        label = (
+            "Researching" if tool_name == "research" or category == "research"
+            else "Searching" if tool_name == "browser"
+            else "Opening application" if tool_name == "application"
+            else "Working"
+        )
+        with activity(label):
+            response = self.executor.execute(tool_name, arguments)
+        data = getattr(response, "data", None) or {}
+        spoken = data.get("spoken") if isinstance(data, dict) else None
+        return ToolResult(
+            bool(getattr(response, "success", False)),
+            str(getattr(response, "message", "") or ""),
+            spoken,
+            handled=True
+        )
+
     def execute(self, text):
         if not text:
             return ToolResult()
