@@ -296,7 +296,11 @@ class TaskManager:
                 UPDATE nexus_task_steps
                 SET status='running', started_at=COALESCE(started_at, ?)
                 WHERE task_id=? AND position=? AND status='pending'
-            """, (now, task_id, int(position)))
+                  AND EXISTS (
+                    SELECT 1 FROM nexus_tasks
+                    WHERE task_id=? AND status IN ('queued', 'running')
+                  )
+            """, (now, task_id, int(position), task_id))
             if cursor.rowcount:
                 self.connection.execute("""
                     UPDATE nexus_tasks SET status='running', updated_at=?
