@@ -40,6 +40,7 @@ class TaskManager:
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA journal_mode = WAL")
         self._create_schema()
+        self.recover_interrupted_tasks()
 
     @staticmethod
     def _now():
@@ -83,6 +84,25 @@ class TaskManager:
                 CREATE INDEX IF NOT EXISTS idx_nexus_task_steps_task
                 ON nexus_task_steps(task_id, position)
             """)
+            self.connection.execute("""
+                CREATE TABLE IF NOT EXISTS nexus_agent_traces (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id TEXT,
+                    turn INTEGER NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    duration_ms REAL,
+                    verified INTEGER NOT NULL DEFAULT 0,
+                    summary TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(task_id) REFERENCES nexus_tasks(task_id)
+                        ON DELETE CASCADE
+                )
+            """)
+            self.connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_nexus_agent_traces_task
+                ON nexus_agent_traces(task_id, turn)
+            """)
 
     def create_task(self, request, steps):
         """Create a task and its ordered steps before any step is executed."""
@@ -117,6 +137,105 @@ class TaskManager:
             self._prune_locked()
 
         return task_id
+
+    def add_step(self, task_id, step):
+        """Append a step only while a task is queued or actively running."""
+        action = _clean(getattr(step, "action", ""), 60)
+        value = _clean(getattr(step, "value", ""), 300)
+        command = _clean(getattr(step, "command", ""), 400)
+        if not action:
+            raise ValueError("A task step requires an action.")
+        with self.connection:
+            task = self.connection.execute(
+                "SELECT status FROM nexus_tasks WHERE task_id=?",
+                (task_id,)
+            ).fetchone()
+            if task is None or task["status"] not in ("queued", "running"):
+                return None
+            row = self.connection.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 AS next_position "
+                "FROM nexus_task_steps WHERE task_id=?",
+                (task_id,)
+            ).fetchone()
+            position = int(row["next_position"])
+            self.connection.execute("""
+                INSERT INTO nexus_task_steps
+                (task_id, position, action, value, command)
+                VALUES (?, ?, ?, ?, ?)
+            """, (task_id, position, action, value, command))
+            self.connection.execute(
+                "UPDATE nexus_tasks SET updated_at=? WHERE task_id=?",
+                (self._now(), task_id)
+            )
+        return position
+
+    def record_trace(self, task_id=None, turn=1, tool_name="", status="unknown",
+                     duration_ms=None, verified=False, summary=""):
+        """Persist operational trace metadata without storing raw prompts."""
+        duration = None if duration_ms is None else max(0.0, float(duration_ms))
+        with self.connection:
+            cursor = self.connection.execute("""
+                INSERT INTO nexus_agent_traces
+                (task_id, turn, tool_name, status, duration_ms, verified,
+                 summary, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                task_id,
+                max(1, int(turn)),
+                _clean(tool_name, 80),
+                _clean(status, 40),
+                duration,
+                1 if verified else 0,
+                _clean(summary, 500),
+                self._now()
+            ))
+        return cursor.lastrowid
+
+    def get_agent_traces(self, task_id, limit=100):
+        rows = self.connection.execute("""
+            SELECT turn, tool_name, status, duration_ms, verified, summary,
+                   created_at
+            FROM nexus_agent_traces
+            WHERE task_id=?
+            ORDER BY turn ASC, id ASC
+            LIMIT ?
+        """, (task_id, max(1, min(int(limit), 500)))).fetchall()
+        return [dict(row) for row in rows]
+
+    def recover_interrupted_tasks(self):
+        """
+        Mark in-flight work interrupted after a restart. Never replay a running
+        step automatically: its side effect may have happened before shutdown.
+        """
+        now = self._now()
+        note = "Interrupted by application shutdown or crash; outcome unknown. Not automatically retried."
+        with self.connection:
+            running = self.connection.execute("""
+                SELECT DISTINCT task_id FROM nexus_task_steps
+                WHERE status='running'
+            """).fetchall()
+            task_ids = [row["task_id"] for row in running]
+            if not task_ids:
+                return 0
+            self.connection.execute("""
+                UPDATE nexus_task_steps
+                SET status='failed', result=?, completed_at=?
+                WHERE status='running'
+            """, (note, now))
+            self.connection.execute("""
+                UPDATE nexus_task_steps
+                SET status='skipped', result='Skipped after an earlier step was interrupted.',
+                    completed_at=?
+                WHERE status='pending' AND task_id IN (
+                    SELECT task_id FROM nexus_tasks WHERE status='running'
+                )
+            """, (now,))
+            self.connection.executemany("""
+                UPDATE nexus_tasks SET status='failed', result=?,
+                    updated_at=?, completed_at=?
+                WHERE task_id=?
+            """, [(note, now, now, task_id) for task_id in task_ids])
+        return len(task_ids)
 
     def _prune_locked(self):
         """Keep recent history bounded; never prune active tasks."""
