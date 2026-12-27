@@ -200,7 +200,7 @@ void main() {
     } else if (uPMode == 1) {                           // inner cloud
         r = uRotInner * aA.xyz;
         w = aA.w * (0.6 + 0.8 * energy) * (0.6 + 0.4 * sin(uClk.x * 1.28125 + aB.x));
-        size = 1.4 + 1.0 * min(w, 2.0);
+        size = 2.0 + 1.55 * min(w, 2.0);
     } else if (uPMode == 2) {                           // tilted bands of dust
         vec3 axis = aA.xyz, u = aC.xyz;
         vec3 v = cross(axis, u);
@@ -239,7 +239,7 @@ void main() {
     } else if (uPMode == 7) {                           // the white-hot centre
         r = uRotInner * aA.xyz;
         w = aA.w * 0.6 * (0.5 + uP2.z);
-        size = 0.034 * uRadius / uDpr;
+        size = 0.020 * uRadius / uDpr;
         kind = 2.0;
     } else {                                            // 8: sparkles along the spiral arms
         r = uRotInner * (uExtra * aA.xyz);
