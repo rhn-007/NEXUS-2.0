@@ -113,8 +113,8 @@ class TaskManager:
         for step in steps:
             prepared.append((
                 _clean(getattr(step, "action", ""), 60),
-                _clean(getattr(step, "value", ""), 300),
-                _clean(getattr(step, "command", ""), 400)
+                _clean(getattr(step, "value", ""), 1600),
+                _clean(getattr(step, "command", ""), 1200)
             ))
 
         if not prepared:
@@ -125,7 +125,7 @@ class TaskManager:
                 INSERT INTO nexus_tasks
                 (task_id, request, status, created_at, updated_at)
                 VALUES (?, ?, 'queued', ?, ?)
-            """, (task_id, _clean(request, 500), now, now))
+            """, (task_id, _clean(request, 1200), now, now))
             self.connection.executemany("""
                 INSERT INTO nexus_task_steps
                 (task_id, position, action, value, command)
