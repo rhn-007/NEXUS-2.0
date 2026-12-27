@@ -1,7 +1,7 @@
 """Explicit, fail-closed hand-control activation state machine.
 
-A right-hand peace sign held for two seconds activates the mode. Once active,
-a right-hand fist held for two seconds deactivates it. Losing the right hand
+A right-hand peace sign held for five seconds activates the mode. Once active,
+a right-hand fist held for five seconds deactivates it. Losing the right hand
 for five seconds also deactivates it. This module never performs desktop,
 keyboard, or mouse operations.
 """
@@ -27,7 +27,7 @@ class GestureActivation:
 
     def __init__(
         self,
-        hold_seconds: float = 2.0,
+        hold_seconds: float = 5.0,
         tracking_timeout: float = 5.0,
         cooldown_seconds: float = 1.0,
         max_frame_gap: float | None = None,
@@ -140,9 +140,9 @@ class GestureActivation:
             )
 
         if self.active:
-            prompt = "HAND CONTROL ACTIVE - hold FIST 2s to deactivate"
+            prompt = "HAND CONTROL ACTIVE - hold FIST 5s to deactivate"
         else:
-            prompt = "HAND CONTROL DISABLED - hold PEACE 2s to activate"
+            prompt = "HAND CONTROL DISABLED - hold PEACE 5s to activate"
 
         return ActivationStatus(self.active, prompt, progress, event)
 
