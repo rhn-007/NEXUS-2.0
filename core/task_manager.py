@@ -202,6 +202,41 @@ class TaskManager:
         """, (task_id, max(1, min(int(limit), 500)))).fetchall()
         return [dict(row) for row in rows]
 
+    def cancel_task(self, task_id):
+        """Request cancellation and prevent any pending steps from starting."""
+        now = self._now()
+        with self.connection:
+            row = self.connection.execute(
+                "SELECT status FROM nexus_tasks WHERE task_id=?",
+                (task_id,)
+            ).fetchone()
+            if row is None or row["status"] not in ("queued", "running", "waiting_input"):
+                return False
+            self.connection.execute("""
+                UPDATE nexus_tasks
+                SET status='cancelled', result=?, updated_at=?, completed_at=?
+                WHERE task_id=?
+            """, (
+                "Cancellation requested. Any already-running tool may finish; "
+                "no pending steps will be started.",
+                now, now, task_id
+            ))
+            self.connection.execute("""
+                UPDATE nexus_task_steps
+                SET status='skipped',
+                    result='Skipped because the task was cancelled.',
+                    completed_at=?
+                WHERE task_id=? AND status='pending'
+            """, (now, task_id))
+        return True
+
+    def is_cancelled(self, task_id):
+        row = self.connection.execute(
+            "SELECT status FROM nexus_tasks WHERE task_id=?",
+            (task_id,)
+        ).fetchone()
+        return bool(row and row["status"] == "cancelled")
+
     def recover_interrupted_tasks(self):
         """
         Mark in-flight work interrupted after a restart. Never replay a running
@@ -211,17 +246,22 @@ class TaskManager:
         note = "Interrupted by application shutdown or crash; outcome unknown. Not automatically retried."
         with self.connection:
             running = self.connection.execute("""
-                SELECT DISTINCT task_id FROM nexus_task_steps
-                WHERE status='running'
+                SELECT DISTINCT s.task_id
+                FROM nexus_task_steps AS s
+                JOIN nexus_tasks AS t ON t.task_id=s.task_id
+                WHERE s.status='running' AND t.status='running'
             """).fetchall()
             task_ids = [row["task_id"] for row in running]
-            if not task_ids:
-                return 0
             self.connection.execute("""
                 UPDATE nexus_task_steps
                 SET status='failed', result=?, completed_at=?
-                WHERE status='running'
+                WHERE status='running' AND task_id IN (
+                    SELECT task_id FROM nexus_tasks
+                    WHERE status IN ('running', 'cancelled')
+                )
             """, (note, now))
+            if not task_ids:
+                return 0
             self.connection.execute("""
                 UPDATE nexus_task_steps
                 SET status='skipped', result='Skipped after an earlier step was interrupted.',
