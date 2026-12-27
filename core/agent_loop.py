@@ -437,7 +437,7 @@ class AgentLoop:
         allowed = {item["name"] for item in catalog}
         lowered_request = str(request).lower()
         requires_calculation = (
-            len(__import__("re").findall(r"\\d+(?:\\.\\d+)?", lowered_request)) >= 2
+            len(__import__("re").findall(r"\d+(?:\.\d+)?", lowered_request)) >= 2
             and any(term in lowered_request for term in (
                 "calculate", "calculation", "percentage", "percent", "compute", "work out"
             ))
