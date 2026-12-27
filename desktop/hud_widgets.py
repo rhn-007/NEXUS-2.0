@@ -289,8 +289,8 @@ class ReadoutPanel(QWidget):
         alignment = (Qt.AlignmentFlag.AlignRight if align_right
                      else Qt.AlignmentFlag.AlignLeft)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        layout.setContentsMargins(14, 13, 14, 13)
+        layout.setSpacing(3)
         self._values = {}
         for index, key in enumerate(keys):
             if index:
@@ -307,6 +307,21 @@ class ReadoutPanel(QWidget):
             layout.addWidget(value)
             self._values[key] = value
         layout.addStretch(1)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(QColor(255, 163, 58, 52), 1))
+        painter.setBrush(QBrush(QColor(7, 9, 12, 188)))
+        painter.drawRoundedRect(rect, 13, 13)
+        painter.setPen(QPen(QColor(255, 176, 80, 130), 2))
+        painter.drawLine(QPointF(rect.left() + 14, rect.top() + 15),
+                         QPointF(rect.left() + 34, rect.top() + 15))
+        painter.setPen(QPen(QColor(255, 163, 58, 28), 1))
+        painter.drawLine(QPointF(rect.left() + 14, rect.bottom() - 14),
+                         QPointF(rect.right() - 14, rect.bottom() - 14))
+        painter.end()
 
     def set_value(self, key, text, hot=False):
         label = self._values.get(key)
