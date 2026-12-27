@@ -81,22 +81,22 @@ class ResearchTool(BaseTool):
         # requests for fresh facts so the registry agent can select this tool
         # from its web_research capability.
         explicit = re.match(
-            r"^(?:(?:please|can you|could you|would you)\\s+)?"
+            r"^(?:(?:please|can you|could you|would you)\s+)?"
             r"(?:research|investigate|look up|lookup|search(?: the web)? for|"
-            r"find(?: out)?(?:\\s+\\w+){0,3}\\s+about|"
-            r"find(?:\\s+the)?\\s+(?:current|latest|recent)\\b|"
-            r"get(?:\\s+the)?\\s+(?:current|latest|recent)\\b)",
+            r"find(?: out)?(?:\s+\w+){0,3}\s+about|"
+            r"find(?:\s+the)?\s+(?:current|latest|recent)\b|"
+            r"get(?:\s+the)?\s+(?:current|latest|recent)\b)",
             text,
         )
         freshness = re.search(
-            r"\\b(current|currently|latest|recent|today|as of now|"
-            r"this week|this month|this year)\\b",
+            r"\b(current|currently|latest|recent|today|as of now|"
+            r"this week|this month|this year)\b",
             text,
         )
         question_or_request = re.match(
-            r"^(?:(?:please|can you|could you|would you)\\s+)?"
+            r"^(?:(?:please|can you|could you|would you)\s+)?"
             r"(?:what|who|when|where|which|how many|how much|"
-            r"tell me|give me|find|get|show|compare)\\b",
+            r"tell me|give me|find|get|show|compare)\b",
             text,
         )
         return bool(explicit or (freshness and question_or_request))
@@ -154,9 +154,9 @@ class ResearchTool(BaseTool):
 
         # Keep the searchable subject separate from follow-on reasoning tasks.
         follow_on = re.search(
-            r"(?:[.;:]\\s*|\\s+(?:and then|then|and)\\s+)"
+            r"(?:[.;:]\s*|\s+(?:and then|then|and)\s+)"
             r"(?:calculate|compute|work out|compare|explain|determine|"
-            r"estimate|summarize|summarise|write|show)\\b.*$",
+            r"estimate|summarize|summarise|write|show)\b.*$",
             text,
             re.IGNORECASE,
         )
