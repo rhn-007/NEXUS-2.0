@@ -579,9 +579,19 @@ class AgentLoop:
             # tools must supply their declared fields and are validated by
             # ToolExecutor before dispatch.
             spec = self.router.registry.get_spec(tool_name)
+            if spec is None:
+                messages.append({
+                    "role": "user",
+                    "content": "That tool is no longer registered. Choose another listed tool.",
+                })
+                continue
             parameter_schema = spec.parameters if isinstance(spec.parameters, dict) else {}
             properties = parameter_schema.get("properties", {})
             required = parameter_schema.get("required", [])
+            if not isinstance(properties, dict):
+                properties = {}
+            if not isinstance(required, list):
+                required = []
             if "query" in properties and "query" in required and "query" not in arguments:
                 if not arguments:
                     arguments = {"query": str(request)}
