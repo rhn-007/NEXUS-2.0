@@ -190,6 +190,16 @@ class RequestGate(unittest.TestCase):
         self.assertFalse(f.looks_like_request("what is the capital of france"))
         self.assertFalse(f.looks_like_request("x" * 400))
 
+    def test_system_information_requests_reach_the_planner_and_agent(self):
+        f = fast()
+        request = (
+            "Find my system's CPU and memory information, then calculate "
+            "the percentage of memory used if the used memory is 8 GB "
+            "out of 32 GB."
+        )
+        self.assertTrue(f.looks_like_request(request))
+        self.assertTrue(f.looks_like_request("show me my CPU and RAM"))
+
 
 def planner():
     return IntentPlanner(
