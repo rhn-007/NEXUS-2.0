@@ -310,6 +310,16 @@ def natural_math_expression(text):
 
     expression = match.group(1)
 
+    # Convert natural-language ratios into safe arithmetic.
+    ratio = re.search(
+        rf"({_NUMBER})\s*(?:gb|mb)?\s+out of\s+({_NUMBER})\s*(?:gb|mb)?",
+        expression,
+        re.IGNORECASE,
+    )
+    if ratio and re.search(r"\b(?:percentage|percent|per cent)\b|%", expression):
+        numerator, denominator = ratio.groups()
+        expression = f"({numerator}/{denominator}*100)"
+
     expression = re.sub(
         rf"({_NUMBER})\s*(?:%|percent|per cent)\s+of\s+({_NUMBER})",
         r"(\1/100*\2)",
