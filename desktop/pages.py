@@ -100,7 +100,7 @@ class HomePage(QWidget):
             reserved = self.response.preferred_height() + 16
 
         usable = max(160, height - reserved - 44)
-        side = int(min(width * 0.58, usable * 1.02))
+        side = int(min(width * 0.70, usable * 1.12))
         centre_x = width / 2.0
         centre_y = (height - reserved) / 2.0 - 14
 
@@ -111,11 +111,11 @@ class HomePage(QWidget):
         caption_y = min(centre_y + side * 0.44, height - reserved - 40)
         self.caption.setGeometry(int(centre_x - 260), int(caption_y), 520, 32)
 
-        panel_w = 210
+        panel_w = 174
         reach = side * 0.46
         left_x = max(8, int(centre_x - reach - panel_w - 12))
         right_x = min(width - panel_w - 8, int(centre_x + reach + 12))
-        panel_h = 280
+        panel_h = 250
         panel_y = int(centre_y - panel_h / 2)
         self.left.setGeometry(left_x, panel_y, panel_w, panel_h)
         self.right.setGeometry(right_x, panel_y, panel_w, panel_h)
@@ -201,7 +201,7 @@ class ResearchPage(QWidget):
         QLabel { background: transparent; border: none; }
         QListWidget {
             background: transparent; border: none; outline: none;
-            color: #D9E3EF; padding: 4px;
+            color: #F4E7D3; padding: 4px;
         }
         QListWidget::item {
             padding: 12px 10px; margin: 3px 0; border-radius: 8px;
@@ -213,14 +213,14 @@ class ResearchPage(QWidget):
             color: #FFE0B8;
         }
         QTextBrowser {
-            background: transparent; border: none; color: #D8E2EE;
+            background: transparent; border: none; color: #F4E7D3;
             selection-background-color: rgba(255, 160, 65, 90);
         }
         QLineEdit {
             background: rgba(7, 12, 20, 235);
             border: 1px solid rgba(255, 170, 80, 75);
             border-radius: 9px; padding: 12px 15px;
-            color: #F3F6FA; selection-background-color: #B66B2B;
+            color: #FFF4E3; selection-background-color: #B66B2B;
         }
         QPushButton {
             background: rgba(255, 158, 65, 22);
@@ -275,7 +275,7 @@ class ResearchPage(QWidget):
         row.addWidget(self.start_button)
         search_layout.addLayout(row)
         search_hint = QLabel("Enter a topic or question. NEXUS will use its available research tools and store the resulting investigation.")
-        search_hint.setStyleSheet("color: #8290A0; font-size: 10px; background: transparent; border: none;")
+        search_hint.setStyleSheet("color: #B59A75; font-size: 10px; background: transparent; border: none;")
         search_layout.addWidget(search_hint)
         layout.addWidget(search_panel)
 
@@ -309,7 +309,7 @@ class ResearchPage(QWidget):
         report_head.addWidget(_small_label("INVESTIGATION REPORT"))
         report_head.addStretch(1)
         self.report_state = QLabel("SELECT A SESSION")
-        self.report_state.setStyleSheet("color: #8795A6; font-size: 9px; background: transparent;")
+        self.report_state.setStyleSheet("color: #B59A75; font-size: 9px; background: transparent;")
         report_head.addWidget(self.report_state)
         report_layout.addLayout(report_head)
         self.details = QTextBrowser()
@@ -329,10 +329,10 @@ class ResearchPage(QWidget):
         self.metric_sessions.setStyleSheet("color: #F4C58D; font-size: 18px; font-weight: 600; background: transparent;")
         insight_layout.addWidget(self.metric_sessions)
         self.metric_findings = QLabel("—\nFINDINGS")
-        self.metric_findings.setStyleSheet("color: #9DC8E8; font-size: 18px; font-weight: 600; background: transparent;")
+        self.metric_findings.setStyleSheet("color: #F2C17B; font-size: 18px; font-weight: 600; background: transparent;")
         insight_layout.addWidget(self.metric_findings)
         self.metric_sources = QLabel("—\nSOURCES")
-        self.metric_sources.setStyleSheet("color: #A9D6C0; font-size: 18px; font-weight: 600; background: transparent;")
+        self.metric_sources.setStyleSheet("color: #E7A34E; font-size: 18px; font-weight: 600; background: transparent;")
         insight_layout.addWidget(self.metric_sources)
         insight_layout.addWidget(_small_label("SESSION STATUS"))
         self.selected_status = QLabel("No investigation selected")
@@ -422,24 +422,24 @@ class ResearchPage(QWidget):
         state = str(session.get("status") or "UNKNOWN").upper()
         parts = [
             f'<h2 style="color:#F2BC79;">{html.escape(str(title))}</h2>',
-            f'<p style="color:#8290A0;">{html.escape(state)} &nbsp; · &nbsp; {html.escape(str(session.get("created_at") or "Date unavailable"))}</p>',
+            f'<p style="color:#B59A75;">{html.escape(state)} &nbsp; · &nbsp; {html.escape(str(session.get("created_at") or "Date unavailable"))}</p>',
         ]
         summary = session.get("summary")
         if summary:
             parts.append(f'<h3 style="color:#E8C99F;">EXECUTIVE SUMMARY</h3><p>{html.escape(str(summary)).replace(chr(10), "<br>")}</p>')
         if findings:
-            parts.append('<h3 style="color:#9DC8E8;">KEY FINDINGS</h3><ol>')
+            parts.append('<h3 style="color:#F2C17B;">KEY FINDINGS</h3><ol>')
             parts.extend(f'<li>{html.escape(str(f.get("claim") or ""))}</li>' for f in findings)
             parts.append("</ol>")
         if sources:
-            parts.append('<h3 style="color:#A9D6C0;">SOURCES & REFERENCES</h3><ul>')
+            parts.append('<h3 style="color:#E7A34E;">SOURCES & REFERENCES</h3><ul>')
             for source in sources:
                 label = source.get("title") or source.get("url") or "Untitled source"
                 url = str(source.get("url") or "")
                 publisher = f' — {html.escape(str(source["publisher"]))}' if source.get("publisher") else ""
                 safe_url = html.escape(url, quote=True)
                 if url.startswith(("https://", "http://")):
-                    parts.append(f'<li><a style="color:#8EC8F0;" href="{safe_url}">{html.escape(str(label))}</a>{publisher}</li>')
+                    parts.append(f'<li><a style="color:#FFC56F;" href="{safe_url}">{html.escape(str(label))}</a>{publisher}</li>')
                 else:
                     parts.append(f'<li>{html.escape(str(label))}{publisher}</li>')
             parts.append("</ul>")
