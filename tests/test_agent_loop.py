@@ -114,6 +114,22 @@ class AgentLoopTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.tool.calls, [])
 
+    def test_agent_can_map_request_to_a_tool_native_query(self):
+        self.tool.can_handle = lambda query: str(query).startswith("normalized:")
+        decisions = [
+            {"decision": "tool", "tool": "echo",
+             "arguments": {"query": "normalized: do something useful"}},
+            {"decision": "final", "message": "The tool reported completion."},
+        ]
+        with patch(
+            "core.agent_loop.requests.post",
+            side_effect=[FakeResponse(item) for item in decisions],
+        ):
+            result = self.agent.run("please do something useful")
+
+        self.assertTrue(result.success)
+        self.assertEqual(self.tool.calls, ["normalized: do something useful"])
+
     def test_tool_matcher_must_approve_original_request(self):
         self.tool.can_handle = lambda query: False
         decisions = [
