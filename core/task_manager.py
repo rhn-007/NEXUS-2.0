@@ -379,6 +379,29 @@ class TaskManager:
         """, (max(1, min(int(limit), 200)),)).fetchall()
         return [self.get_task(row["task_id"]) for row in rows]
 
+    def get_resumable_tasks(self, limit=20):
+        """Return only queued tasks whose steps are all still pending.
+
+        A running step is never considered resumable because its side effect
+        may have occurred before an interruption.
+        """
+        rows = self.connection.execute("""
+            SELECT t.task_id
+            FROM nexus_tasks AS t
+            WHERE t.status='queued'
+              AND EXISTS (
+                SELECT 1 FROM nexus_task_steps AS s
+                WHERE s.task_id=t.task_id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM nexus_task_steps AS s
+                WHERE s.task_id=t.task_id AND s.status!='pending'
+              )
+            ORDER BY t.created_at DESC
+            LIMIT ?
+        """, (max(1, min(int(limit), 100)),)).fetchall()
+        return [self.get_task(row["task_id"]) for row in rows]
+
     def get_active_tasks(self):
         rows = self.connection.execute("""
             SELECT task_id FROM nexus_tasks
@@ -399,6 +422,19 @@ class TaskManager:
             "what is currently running",
             "show current tasks"
         }
+        resumable_queries = {
+            "show resumable tasks",
+            "list resumable tasks",
+            "what tasks can be resumed",
+        }
+        if query in resumable_queries:
+            tasks = self.get_resumable_tasks(10)
+            if not tasks:
+                return "There are no tasks that can be safely resumed."
+            return "Tasks safe to resume (no step has started):\\n" + "\\n".join(
+                f"- {task['request']}" for task in tasks
+            )
+
         recent_queries = {
             "show recent tasks",
             "show task history",
