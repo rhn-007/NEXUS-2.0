@@ -58,7 +58,7 @@ QUALITY = {
 import os
 DEBUG = os.environ.get("NEXUS_ENTITY_DEBUG") == "1"
 ONLY = set(filter(None, os.environ.get("NEXUS_ENTITY_ONLY", "").split(",")))
-SPHERE = 0.60            # sphere radius as a share of half the viewport
+SPHERE = 0.66            # larger silhouette: the entity is the visual focal point
 
 _geometry = None
 _geometry_lock = threading.Lock()
@@ -506,8 +506,8 @@ class EntityRenderer:
         core = snap["core"] * g["core"]
         self._u1(prog, "uBloomGain", bloom_gain * 1.6)
         self._u2(prog, "uCenter", width / 2.0, height / 2.0)
-        self._u1(prog, "uGlow", 0.0 if os.environ.get("NEXUS_NOGLOW") else 0.11 * core)
-        self._u1(prog, "uSigma", radius * 0.34)
+        self._u1(prog, "uGlow", 0.0 if os.environ.get("NEXUS_NOGLOW") else 0.16 * core)
+        self._u1(prog, "uSigma", radius * 0.40)
         self._u1(prog, "uWarn", snap["warn"])
         self._fullscreen()
         prog.release()
