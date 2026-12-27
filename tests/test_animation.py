@@ -203,6 +203,7 @@ class RouterLabelTests(unittest.TestCase):
 
     def test_labels_are_set_during_a_tool_and_reset_afterwards(self):
         from tools.router import ToolRouter
+        from tools.registry import ToolRegistry
 
         seen = {}
 
@@ -216,9 +217,8 @@ class RouterLabelTests(unittest.TestCase):
                 seen["during"] = status.get_status()
                 return "done"
 
-        registry = MagicMock()
-        registry.get.return_value = None
-        registry.all.return_value = [Tool()]
+        registry = ToolRegistry()
+        registry.register(Tool())
 
         status.set_status("Thinking")
         result = ToolRouter(registry).execute("research cats")
