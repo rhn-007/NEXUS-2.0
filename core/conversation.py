@@ -7,6 +7,7 @@ available in SQLite. The system prompt is owned by OllamaClient so it is
 not duplicated in the context list.
 """
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -127,6 +128,48 @@ class ConversationManager:
             self.connection.execute("""
                 DELETE FROM conversation_summaries WHERE conversation_id=?
             """, (self.conversation_id,))
+
+    # Desktop workspace compatibility: multiple named conversations share
+    # the existing persistent message store.
+    def new_conversation(self):
+        self.conversation_id = uuid.uuid4().hex
+        self.history = []
+        return self.conversation_id
+
+    def list_conversations(self):
+        rows = self.connection.execute("""
+            SELECT conversation_id, MAX(created_at) AS updated_at,
+                   COUNT(*) AS message_count
+            FROM conversation_messages
+            GROUP BY conversation_id
+            ORDER BY MAX(id) DESC
+        """).fetchall()
+        return [dict(row) for row in rows]
+
+    def switch_conversation(self, conversation_id):
+        conversation_id = str(conversation_id or "").strip()
+        if not conversation_id:
+            return
+        self.conversation_id = conversation_id
+        self._restore_recent_history()
+
+    def get_transcript(self, limit=200):
+        return self.get_recent_transcript(limit=limit)
+
+    def drop_last_exchange_from_context(self):
+        rows = self.connection.execute("""
+            SELECT id, role FROM conversation_messages
+            WHERE conversation_id=? ORDER BY id DESC LIMIT 2
+        """, (self.conversation_id,)).fetchall()
+        if not rows:
+            return
+        ids = [row["id"] for row in rows]
+        with self.connection:
+            self.connection.executemany(
+                "DELETE FROM conversation_messages WHERE id=?",
+                [(message_id,) for message_id in ids]
+            )
+        self._restore_recent_history()
 
     def close(self):
         self.connection.close()
