@@ -716,7 +716,8 @@ class NexusAssistant:
             model_url=self.llm.url,
             model=self.llm.model,
             task_manager=self.task_manager,
-            observer=self.observer
+            observer=self.observer,
+            history=self.action_history
         )
 
         return IntentRunner(
