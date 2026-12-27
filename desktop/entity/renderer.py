@@ -355,7 +355,6 @@ class EntityRenderer:
         # The irregular cloud and white-hot focal points define the core.
         swirl = rotation_matrix(0.0, 0.0, -snap["swirl"])
         tilt1 = rotation_matrix(0.0, 0.9, 0.0)
-        tilt2 = rotation_matrix(0.9, -0.5, 0.0)
 
         # pulse rings leaving (or entering) the core
         for born, strength, kind in snap["waves"]:
