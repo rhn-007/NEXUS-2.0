@@ -12,11 +12,12 @@ from ui.status import activity
 
 class ToolResult:
 
-    def __init__(self, success=False, message="", spoken=None, handled=None):
+    def __init__(self, success=False, message="", spoken=None, handled=None, data=None):
         self.success = success
         self.message = message
         self.spoken = spoken
         self.handled = success if handled is None else handled
+        self.data = data or {}
 
 
 class ToolRouter:
@@ -36,7 +37,8 @@ class ToolRouter:
             bool(getattr(response, "success", False)),
             str(getattr(response, "message", "") or ""),
             spoken,
-            handled=True
+            handled=True,
+            data=data
         )
 
     def execute_named(self, tool_name, arguments, match_query=""):
