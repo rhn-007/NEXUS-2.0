@@ -401,6 +401,10 @@ class TaskManager:
                 SELECT 1 FROM nexus_task_steps AS s
                 WHERE s.task_id=t.task_id AND s.status!='pending'
               )
+              AND NOT EXISTS (
+                SELECT 1 FROM nexus_task_steps AS s
+                WHERE s.task_id=t.task_id AND s.action NOT LIKE 'tool:%'
+              )
             ORDER BY t.created_at DESC
             LIMIT ?
         """, (max(1, min(int(limit), 100)),)).fetchall()
