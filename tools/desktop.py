@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 class DesktopControlTool(DesktopWorkflowMixin, BaseTool):
     name = "desktop"
     description = "Inspects the active window and performs safe desktop interactions."
+    category = "desktop"
+    capabilities = ("desktop_inspection", "desktop_interaction")
 
     ACTIVE_QUERIES = {
         "what is the active window",
