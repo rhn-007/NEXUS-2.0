@@ -28,6 +28,7 @@ from core.agent_loop import AgentLoop
 from voice.speaker import Speaker
 
 from tools.registry import ToolRegistry
+from tools.calculator import AgentCalculatorTool
 from tools.router import ToolRouter
 from tools.browser import BrowserTool
 from tools.application import ApplicationTool
@@ -238,6 +239,10 @@ class NexusAssistant:
     # ==========================
 
     def register_tools(self):
+
+        self.tool_registry.register(
+            AgentCalculatorTool()
+        )
 
         self.tool_registry.register(
             BrowserTool()
