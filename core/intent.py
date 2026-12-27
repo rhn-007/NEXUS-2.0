@@ -247,8 +247,7 @@ def _correct_first_word(text):
 
         same_letters = (
             len(first) == len(candidate)
-            and sorted(first) == sorted(candidate)
-            and first[0] == candidate[0]
+            and sorted(first) == sorted(candidate)            and first[0] == candidate[0]
         )
 
         ratio = difflib.SequenceMatcher(None, first, candidate).ratio()
@@ -316,7 +315,7 @@ def natural_math_expression(text):
     # e.g. "calculate what percentage A is out of B". Extract only the
     # operands so explanatory words never reach the arithmetic evaluator.
     ratio = re.search(
-        rf"({_NUMBER})\s*(?:gb|mb)?\s+out of\s+({_NUMBER})\s*(?:gb|mb)?",
+        rf"({_NUMBER})\s*(?:gb|mb)?\s+(?:is\s+)?out of\s+({_NUMBER})\s*(?:gb|mb)?",
         expression,
         re.IGNORECASE,
     )
@@ -498,7 +497,6 @@ class IntentFastPath:
             return False
 
         cleaned = strip_fillers(text)
-
         if _REQUEST_CUES.search(lowered):
 
             if cleaned.startswith(_CHAT_VERBS_AFTER_MODAL):
@@ -578,7 +576,7 @@ class IntentFastPath:
         if not kind:
             kind, _ = _match_verb(browser_prefixed)
 
-        if kind or detect_topics(text) or detect_media(text):
+        if kind or natural_math_expression(text) or detect_topics(text) or detect_media(text):
             return True
 
         # "do that for Spotify" repeats the previous search on another site.
@@ -747,8 +745,7 @@ class IntentFastPath:
             if site_last:
                 return site_search_step(site_last.group(2), site_last.group(1))
 
-            target = re.sub(
-                r"\s+(?:on google|on the web|on the internet|online|"
+            target = re.sub(                r"\s+(?:on google|on the web|on the internet|online|"
                 r"on opera)$",
                 "",
                 target
