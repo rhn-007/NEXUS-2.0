@@ -248,6 +248,35 @@ class AgentLoopTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.tool.calls, [])
 
+    def test_tool_is_not_executed_when_step_cannot_be_started(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "blocked.db"))
+            agent = AgentLoop(
+                router=self.router,
+                model_url="http://localhost:11434/api/chat",
+                model="test-model",
+                task_manager=manager,
+                max_turns=2,
+            )
+            decision = {
+                "decision": "tool",
+                "tool": "echo",
+                "arguments": {"query": "do something useful"},
+            }
+            try:
+                with patch.object(manager, "start_step", return_value=False), patch(
+                    "core.agent_loop.requests.post",
+                    return_value=FakeResponse(decision),
+                ):
+                    result = agent.run("please do something useful")
+                self.assertFalse(result.success)
+                self.assertTrue(result.handled)
+                self.assertEqual(self.tool.calls, [])
+                task = manager.list_tasks(1)[0]
+                self.assertEqual(task["status"], "failed")
+            finally:
+                manager.close()
+
 
 if __name__ == "__main__":
     unittest.main()
