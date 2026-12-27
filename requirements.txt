@@ -10,4 +10,5 @@ sounddevice
 numpy
 scipy
 openwakeword
+PySide6
 pywinauto>=0.6.9,<0.7
