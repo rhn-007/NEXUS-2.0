@@ -237,6 +237,8 @@ class MeetTool(BaseTool):
     description = (
         "Opens a Google Meet from a meeting code, or starts a new one."
     )
+    category = "meetings"
+    capabilities = ("meeting_navigation",)
 
     def __init__(self, browser):
 
