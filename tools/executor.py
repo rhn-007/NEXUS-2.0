@@ -42,7 +42,7 @@ class ToolExecutor:
         except TypeError as error:
             return ToolResponse.failure(str(error))
         try:
-            encoded_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            encoded_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         except (TypeError, ValueError):
             return ToolResponse.failure("Tool arguments must contain only JSON-compatible values.")
         if len(encoded_payload) > 16000:
