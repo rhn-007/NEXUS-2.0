@@ -22,7 +22,7 @@ class GestureActivationTests(unittest.TestCase):
     def test_peace_must_be_held_for_five_seconds(self):
         self.assertFalse(self.gate.update([pose(Gesture.PEACE)], now=0.0).active)
         self.assertFalse(self.gate.update([pose(Gesture.PEACE)], now=4.9).active)
-        status = self.gate.update([pose(Gesture.PEACE)], now=2.0)
+        status = self.gate.update([pose(Gesture.PEACE)], now=5.0)
         self.assertTrue(status.active)
         self.assertEqual(status.event, "activated")
 
