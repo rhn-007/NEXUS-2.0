@@ -278,5 +278,35 @@ class AgentLoopTests(unittest.TestCase):
                 manager.close()
 
 
+    def test_agent_stops_after_tool_when_final_step_state_cannot_be_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "finish-failure.db"))
+            agent = AgentLoop(
+                router=self.router,
+                model_url="http://localhost:11434/api/chat",
+                model="test-model",
+                task_manager=manager,
+                max_turns=2,
+            )
+            decision = {
+                "decision": "tool",
+                "tool": "echo",
+                "arguments": {"query": "do something useful"},
+            }
+            try:
+                with patch.object(manager, "finish_step", return_value=False), patch(
+                    "core.agent_loop.requests.post",
+                    return_value=FakeResponse(decision),
+                ):
+                    result = agent.run("please do something useful")
+                self.assertFalse(result.success)
+                self.assertTrue(result.handled)
+                self.assertEqual(len(self.tool.calls), 1)
+                self.assertIn("will not be replayed automatically", result.message)
+                self.assertEqual(manager.list_tasks(1)[0]["status"], "failed")
+            finally:
+                manager.close()
+
+
 if __name__ == "__main__":
     unittest.main()
