@@ -246,10 +246,7 @@ class TaskManager:
         note = "Interrupted by application shutdown or crash; outcome unknown. Not automatically retried."
         with self.connection:
             running = self.connection.execute("""
-                SELECT DISTINCT s.task_id
-                FROM nexus_task_steps AS s
-                JOIN nexus_tasks AS t ON t.task_id=s.task_id
-                WHERE s.status='running' AND t.status='running'
+                SELECT task_id FROM nexus_tasks WHERE status='running'
             """).fetchall()
             task_ids = [row["task_id"] for row in running]
             self.connection.execute("""
