@@ -93,6 +93,7 @@ class AgentLoop:
             )
 
         messages = []
+        all_verified = True
         for step in task["steps"]:
             action = str(step.get("action") or "")
             if not action.startswith("tool:"):
@@ -124,7 +125,15 @@ class AgentLoop:
             match_query = arguments.get("query")
             if not isinstance(match_query, str) or not match_query.strip():
                 match_query = str(step.get("command") or task.get("request") or "")
-            if not callable(getattr(tool, "can_handle", None)) or not tool.can_handle(match_query):
+            try:
+                accepted = (
+                    callable(getattr(tool, "can_handle", None))
+                    and tool.can_handle(match_query)
+                )
+            except Exception as error:
+                logger.warning("Saved tool matcher failed during resume: %s", error)
+                accepted = False
+            if not accepted:
                 self.task_manager.set_task_status(
                     task_id, "failed", "The saved tool no longer accepts its original request."
                 )
@@ -145,6 +154,7 @@ class AgentLoop:
             verified, evidence = self._verify(tool, arguments, result) if success else (
                 False, "Tool execution did not report success."
             )
+            all_verified = all_verified and verified
             message = self._clean_observation(getattr(result, "message", ""))
             self._record_trace(
                 task_id, position + 1, tool_name,
@@ -179,10 +189,7 @@ class AgentLoop:
                 )
 
         result_message = "Resumed task. " + " ".join(messages)
-        if any(
-            not trace.get("verified")
-            for trace in self.task_manager.get_agent_traces(task_id)
-        ):
+        if not all_verified:
             result_message += (
                 " NEXUS could not independently verify every resulting state."
             )
