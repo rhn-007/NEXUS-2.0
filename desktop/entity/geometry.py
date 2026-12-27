@@ -56,7 +56,7 @@ SPARK_TRAIL = 5
 
 # Capacity of the geometry (the highest quality). Lower qualities draw a prefix.
 COUNTS = dict(dust=14000, frags=1500, arcs=90, bands=6, band_points=520,
-              cloud=2400, motes=64, sparks=100, bolts=34, spokes=44, bokeh=14)
+              cloud=7800, motes=64, sparks=100, bolts=34, spokes=44, bokeh=14)
 
 
 def _normalise(vectors):
@@ -432,56 +432,38 @@ class Geometry:
     # ------------------------------------------------------------------ core
 
     def _build_core(self):
-        """White-hot centre: a hollow reactor ring, spiral arms and an irregular cloud."""
+        """A dense, irregular white-gold energy mass with a soft particulate edge."""
         rng = self.rng
-        # Reactor ring: a few concentric circles with a little depth so it reads as a torus.
-        ring_specs = [(0.150, 0.000, 2.0), (0.160, 0.010, 1.3), (0.140, -0.010, 1.3),
-                      (0.170, 0.020, 0.7), (0.130, -0.020, 0.7), (0.118, 0.0, 0.9)]
-        steps = 112
-        theta = np.linspace(0.0, TAU, steps + 1)
-        pieces = []
-        for radius, z, strength in ring_specs:
-            a = _vec4(radius * np.cos(theta[:-1]), radius * np.sin(theta[:-1]), z, 0, count=steps)
-            b = _vec4(radius * np.cos(theta[1:]), radius * np.sin(theta[1:]), z, 0, count=steps)
-            p = _vec4(strength, 0.0, 0.0, 0.0, count=steps)
-            pieces.append(_pack(a, b, p))
-        self.segments["corering"] = np.concatenate(pieces)
-
-        # Spiral arms: both sparkles and a thin line through them.
-        arms, per_arm = 4, 150
-        arm_id = np.repeat(np.arange(arms), per_arm)
-        turn = np.tile(np.linspace(0.0, 1.0, per_arm), arms)
-        base_angle = TAU * arm_id / arms + turn * 3.6 * math.pi
-        radius = 0.13 + turn * 0.20 + rng.normal(0, 0.008, arms * per_arm)
-        pos = np.stack((radius * np.cos(base_angle), radius * np.sin(base_angle),
-                        rng.normal(0, 0.012, arms * per_arm)), axis=1)
-        weight = (1.0 - turn * 0.7) * rng.lognormal(0, 0.4, arms * per_arm)
-        n = arms * per_arm
-        self.points["arms"] = _pack(_vec4(pos, weight, count=n),
-                                    np.zeros((n, 4), np.float32), np.zeros((n, 4), np.float32))
-        lines = []
-        for arm in range(arms):
-            rows = slice(arm * per_arm, (arm + 1) * per_arm)
-            seg_a = pos[rows][:-1]
-            seg_b = pos[rows][1:]
-            m = len(seg_a)
-            lines.append(_pack(_vec4(seg_a, 0.0, count=m), _vec4(seg_b, 0.0, count=m),
-                               _vec4(weight[rows][:-1] * 0.55, 0.0, 0.0, 0.0, count=m)))
-        self.segments["arms"] = np.concatenate(lines)
-
         cloud = COUNTS["cloud"]
-        centres = self._unit_vectors(7) * rng.uniform(0.05, 0.36, (7, 1))
-        which = rng.integers(0, 7, cloud)
-        cloud_pos = centres[which] + rng.normal(size=(cloud, 3)) * rng.uniform(0.06, 0.2, (cloud, 1))
+
+        # Most particles occupy a tight central volume. A smaller population
+        # creates an uneven, living edge rather than a hollow ring or reactor.
+        choice = rng.random(cloud)
+        sigma = np.where(choice < 0.80, 0.070,
+                 np.where(choice < 0.96, 0.145, 0.245))
+        pos = rng.normal(size=(cloud, 3)) * sigma[:, None]
+        # A few offset lobes prevent the centre from reading as a perfect sphere.
+        lobe = rng.random(cloud) < 0.16
+        if np.any(lobe):
+            directions = self._unit_vectors(int(lobe.sum()))
+            pos[lobe] += directions * rng.uniform(0.025, 0.095, (int(lobe.sum()), 1))
+
+        # Keep the brightest, finest points concentrated toward the centre.
+        radius = np.linalg.norm(pos, axis=1)
+        weight = rng.lognormal(-0.25, 0.55, cloud) * np.clip(1.18 - radius * 1.6, 0.30, 1.0)
         self.points["cloud"] = _pack(
-            _vec4(cloud_pos, rng.lognormal(-0.8, 0.6, cloud) * 0.5, count=cloud),
+            _vec4(pos, weight, count=cloud),
             _vec4(rng.uniform(0, TAU, cloud), 0, 0, 0, count=cloud),
             np.zeros((cloud, 4), np.float32))
 
-        # The white-hot focal point.
-        hot = np.array([[0.0, 0.0, 0.0], [0.012, 0.008, 0.01], [-0.01, 0.006, -0.01]])
-        self.points["hot"] = _pack(_vec4(hot, 3.0, count=3), np.zeros((3, 4), np.float32),
-                                   np.zeros((3, 4), np.float32))
+        # A compact white-hot heart made from overlapping points, not geometry.
+        hot_count = 36
+        hot_pos = rng.normal(size=(hot_count, 3)) * 0.018
+        hot_weight = rng.uniform(1.5, 3.0, hot_count)
+        self.points["hot"] = _pack(
+            _vec4(hot_pos, hot_weight, count=hot_count),
+            np.zeros((hot_count, 4), np.float32),
+            np.zeros((hot_count, 4), np.float32))
 
     # ------------------------------------------------------------------ particles
 
