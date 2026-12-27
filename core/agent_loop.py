@@ -355,8 +355,10 @@ class AgentLoop:
                         position = 0
                     else:
                         position = self.task_manager.add_step(task_id, step)
-                    if position is not None:
-                        self.task_manager.start_step(task_id, position)
+                    if position is None:
+                        position = -1
+                    elif not self.task_manager.start_step(task_id, position):
+                        position = -1
                 except Exception as error:
                     logger.warning("Could not persist agent task step: %s", error)
                     position = -1
