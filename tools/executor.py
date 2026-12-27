@@ -88,13 +88,21 @@ class ToolExecutor:
         try:
             raw = future.result(timeout=timeout)
         except concurrent.futures.TimeoutError as error:
-            # A tool may itself raise TimeoutError. Distinguish that completed
-            # failure from a wait timeout where the worker may still be active.
+            # A tool may itself raise TimeoutError, or it may finish just as
+            # the wait expires. Inspect a completed future before classifying it.
             if future.done():
-                logger.exception("Tool %s raised its own timeout", tool_name)
-                return ToolResponse.failure(
-                    f"Tool {tool_name!r} raised a timeout: {error}"
-                )
+                try:
+                    raw = future.result()
+                except Exception as tool_error:
+                    logger.exception("Tool %s raised after dispatch", tool_name)
+                    if isinstance(tool_error, TimeoutError):
+                        return ToolResponse.failure(
+                            f"Tool {tool_name!r} raised a timeout: {tool_error}"
+                        )
+                    return ToolResponse.failure(
+                        f"Tool {tool_name!r} failed: {tool_error}"
+                    )
+                return self._normalize_result(raw, tool_name)
             # Threads cannot be safely killed. Never retry an uncertain side effect.
             logger.warning("Tool %s exceeded %.2fs; it may still be running", tool_name, timeout)
             return ToolResponse.failure(
