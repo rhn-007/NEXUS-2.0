@@ -644,6 +644,7 @@ class AgentLoop:
                             "NEXUS could not persist the task step safely, so the tool was not started.",
                             handled=True
                         )
+                    step_started = True
                 except Exception as error:
                     logger.warning("Could not persist agent task step: %s", error)
                     self._set_task_status(
