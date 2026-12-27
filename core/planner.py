@@ -404,7 +404,7 @@ class IntentPlanner:
                     # opening the user's music app without naming Spotify.
                     generic_spotify = (
                         value.lower() == "spotify"
-                        and bool(re.search(r"\b(?:my )?(?:music|audio) app\\b", lowered))
+                        and bool(re.search(r"\b(?:my )?(?:music|audio) app\b", lowered))
                     )
                     if not launch_requested or not (app_named or generic_spotify):
                         return None
