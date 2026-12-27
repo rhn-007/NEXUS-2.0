@@ -78,6 +78,25 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(len(self.tool.calls), 1)
         self.assertIn("could not independently verify", result.message)
 
+    def test_explicit_postcondition_evidence_is_reported_as_verified(self):
+        self.tool.verify = lambda arguments, response: {
+            "verified": True,
+            "evidence": "The tool's postcondition check passed.",
+        }
+        decisions = [
+            {"decision": "tool", "tool": "echo",
+             "arguments": {"query": "do something useful"}},
+            {"decision": "final", "message": "The result is confirmed."},
+        ]
+        with patch(
+            "core.agent_loop.requests.post",
+            side_effect=[FakeResponse(item) for item in decisions],
+        ):
+            result = self.agent.run("please do something useful")
+
+        self.assertTrue(result.success)
+        self.assertNotIn("could not independently verify", result.message)
+
     def test_identical_tool_call_is_never_executed_twice(self):
         tool_call = {
             "decision": "tool",
