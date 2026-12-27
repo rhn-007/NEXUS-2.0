@@ -102,6 +102,10 @@ class HandSettings:
 def load_settings(path=SETTINGS_PATH) -> HandSettings:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+        # The former default was two seconds; preserve the user's requested
+        # five-second deliberate activation hold when migrating old settings.
+        if data.get("activation_seconds") == 2.0:
+            data["activation_seconds"] = 5.0
         # Migrate the former default scroll pose to one-finger pointing.
         if data.get("scroll_gesture") == "peace":
             data["scroll_gesture"] = "point"
