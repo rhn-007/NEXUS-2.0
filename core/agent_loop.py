@@ -34,6 +34,7 @@ class AgentLoop:
         model,
         task_manager=None,
         observer=None,
+        history=None,
         max_turns=MAX_AGENT_TURNS,
         timeout=MODEL_TIMEOUT_SECONDS,
     ):
@@ -42,6 +43,7 @@ class AgentLoop:
         self.model = str(model)
         self.task_manager = task_manager
         self.observer = observer
+        self.history = history
         self.max_turns = max(1, min(int(max_turns), 8))
         self.timeout = max(1.0, float(timeout))
 
@@ -425,6 +427,17 @@ class AgentLoop:
                 False, "Tool execution did not report success."
             )
             summary = self._clean_observation(getattr(result, "message", ""))
+            if self.history:
+                try:
+                    self.history.record(
+                        request,
+                        "agent:" + str(tool_name),
+                        str(match_query),
+                        success,
+                        summary,
+                    )
+                except Exception as error:
+                    logger.warning("Could not record agent action history: %s", error)
             observations.append({
                 "tool": tool_name,
                 "success": success,
