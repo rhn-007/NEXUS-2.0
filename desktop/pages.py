@@ -100,7 +100,7 @@ class HomePage(QWidget):
             reserved = self.response.preferred_height() + 16
 
         usable = max(160, height - reserved - 44)
-        side = int(min(width * 0.84, usable * 1.48))
+        side = int(min(width * 0.84, usable * 1.22))
         centre_x = width / 2.0
         centre_y = (height - reserved) / 2.0 - 14
 
