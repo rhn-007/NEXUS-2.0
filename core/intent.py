@@ -301,16 +301,20 @@ _NUMBER = r"\d+(?:\.\d+)?"
 
 
 def natural_math_expression(text):
-    """'what's 12 times 7' -> '12 * 7', or None when it is not arithmetic."""
+    """Convert clear natural-language arithmetic into a safe expression."""
 
     match = _MATH_LEAD.match(text)
-
-    if not match:
+    if match:
+        expression = match.group(1)
+    elif re.match(r"^(?:please\s+)?(?:calculate|compute|solve|work out)\b", text):
+        # Allow a calculation request to include context around the operands.
+        expression = text
+    else:
         return None
 
-    expression = match.group(1)
-
-    # Convert natural-language ratios into safe arithmetic.
+    # A percentage ratio can be embedded in a longer calculation request,
+    # e.g. "calculate what percentage A is out of B". Extract only the
+    # operands so explanatory words never reach the arithmetic evaluator.
     ratio = re.search(
         rf"({_NUMBER})\s*(?:gb|mb)?\s+out of\s+({_NUMBER})\s*(?:gb|mb)?",
         expression,
@@ -318,7 +322,7 @@ def natural_math_expression(text):
     )
     if ratio and re.search(r"\b(?:percentage|percent|per cent)\b|%", expression):
         numerator, denominator = ratio.groups()
-        expression = f"({numerator}/{denominator}*100)"
+        return f"({numerator}/{denominator}*100)"
 
     expression = re.sub(
         rf"({_NUMBER})\s*(?:%|percent|per cent)\s+of\s+({_NUMBER})",
