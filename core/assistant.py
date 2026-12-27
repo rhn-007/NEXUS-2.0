@@ -711,13 +711,30 @@ class NexusAssistant:
             logger.warning(f"Persistent task tracking is unavailable: {error}")
             self.task_manager = None
 
+        def agent_context(request):
+            sections = []
+            try:
+                facts = self.memory.facts_context()
+                if facts:
+                    sections.append("USER FACTS:\\n" + str(facts))
+            except Exception as error:
+                logger.warning("Could not load facts for agent planning: %s", error)
+            try:
+                knowledge = self.get_relevant_knowledge(request)
+                if knowledge:
+                    sections.append("SAVED KNOWLEDGE:\\n" + str(knowledge))
+            except Exception as error:
+                logger.warning("Could not load saved knowledge for agent planning: %s", error)
+            return "\\n\\n".join(sections)
+
         agent_loop = AgentLoop(
             router=self.tool_router,
             model_url=self.llm.url,
             model=self.llm.model,
             task_manager=self.task_manager,
             observer=self.observer,
-            history=self.action_history
+            history=self.action_history,
+            context_provider=agent_context
         )
 
         return IntentRunner(
