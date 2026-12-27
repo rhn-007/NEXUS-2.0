@@ -757,8 +757,6 @@ class AgentLoop:
                     )
                 except Exception as error:
                     logger.warning("Could not record agent action history: %s", error)
-            if tool_name == "agent_calculator" and success:
-                calculation_completed = True
             observations.append({
                 "tool": tool_name,
                 "success": success,
