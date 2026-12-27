@@ -143,6 +143,18 @@ class IntentRunner:
 
                 return self._run_steps(steps, text)
 
+            # Fresh external facts belong in the registry-driven agent so
+            # research observations can be followed by calculations or other
+            # requested tools before the agent finalizes the task.
+            if self.agent_loop and self._is_live_research_request(text):
+                agent_result = self.agent_loop.run(text, recent)
+                if agent_result is not None and (
+                    agent_result.success
+                    or getattr(agent_result, "handled", False) is True
+                ):
+                    path = "agent_research"
+                    return agent_result
+
             result = self.router.execute(text)
 
             if result.success or getattr(result, "handled", False) is True:
@@ -211,6 +223,37 @@ class IntentRunner:
             if path not in ("none", "router") or decision:
 
                 self._record(path, actions, decision, planner_ms, started)
+
+    def _is_live_research_request(self, text):
+        """Identify freshness-oriented requests when a web research tool exists."""
+        registry = getattr(self.router, "registry", None)
+        if registry is None:
+            return False
+        try:
+            available = bool(registry.find_by_capability("web_research"))
+        except Exception:
+            available = False
+        if not available:
+            return False
+
+        lowered = " ".join(str(text or "").casefold().split())
+        if not lowered:
+            return False
+
+        freshness = (
+            "current", "currently", "latest", "recent", "today",
+            "as of now", "this week", "this month", "this year",
+        )
+        asks_for_information = (
+            "find", "look up", "lookup", "search", "research",
+            "investigate", "what", "who", "when", "where", "which",
+            "how many", "how much", "tell me", "get", "show",
+        )
+        return (
+            any(term in lowered for term in freshness)
+            and any(lowered.startswith(term) or (" " + term + " ") in (" " + lowered + " ")
+                    for term in asks_for_information)
+        )
 
     # ======================================================
     # FOLLOW-UP: THE MEETING CODE
