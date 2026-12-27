@@ -209,6 +209,7 @@ class NexusAssistant:
             ("desktop foreground monitor", lambda: self.tool_registry.get(
                 "desktop"
             ).stop_monitoring()),
+            ("tool executor", lambda: self.tool_router.close(wait=False)),
             ("Ollama model", lambda: self.llm.unload_model()),
             ("conversation", lambda: self.conversation.close()),
             ("memory", lambda: self.memory.db.close()),
