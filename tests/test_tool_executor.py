@@ -117,4 +117,10 @@ class ToolExecutorTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("finite number", result.message)
 
+    def test_unsupported_schema_types_are_rejected(self):
+        error = ToolExecutor._validate_value(
+            "value", "anything", {"type": "unsupported-type"}
+        )
+        self.assertIsNotNone(error)
+
 if __name__ == "__main__": unittest.main()
