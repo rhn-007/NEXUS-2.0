@@ -10,7 +10,8 @@ class PromptTests(unittest.TestCase):
             "Do not use customer-service language.",
             "Never claim to have done something that has not actually happened.",
             "Do not use emojis unless Rohan explicitly asks for them.",
-            "Do not constantly use his name.",
+            'Always address the user as "Sir"',
+            "Never address the user by their first name",
             "The goal is for NEXUS to feel natural, capable, and dependable.",
         ]:
             self.assertIn(text, SYSTEM_PROMPT)
