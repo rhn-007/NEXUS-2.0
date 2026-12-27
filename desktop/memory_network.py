@@ -449,7 +449,7 @@ class MemoryNetworkCanvas(QWidget):
         family, _, tone = kind.partition(":")
         if family == "sphere":
             stops = {
-                "blue": ((210, 248, 250), (50, 175, 200), (8, 105, 145), (2, 30, 50)),
+                "blue": ((255, 248, 228), (245, 180, 88), (175, 82, 24), (48, 22, 8)),
                 "amber": ((255, 248, 225), (255, 185, 85), (215, 85, 15), (85, 25, 5)),
                 "gold": ((255, 255, 248), (255, 232, 168), (245, 165, 55), (125, 58, 8)),
             }[tone]
@@ -457,8 +457,8 @@ class MemoryNetworkCanvas(QWidget):
             for stop, rgb in zip((0.0, 0.2, 0.6, 1.0), stops):
                 gradient.setColorAt(stop, QColor(*rgb))
         else:
-            rgb = {"blue": (15, 145, 180), "amber": (255, 135, 35),
-                   "gold": (255, 196, 105), "light": (175, 235, 240)}[tone]
+            rgb = {"blue": (255, 198, 112), "amber": (255, 135, 35),
+                   "gold": (255, 196, 105), "light": (255, 232, 190)}[tone]
             curve = (((0, .75), (.45, .35), (1, 0)) if family == "soft"
                      else ((0, 1), (.3, .35), (.65, .08), (1, 0)))
             gradient = QRadialGradient(c, c, radius)
@@ -525,7 +525,7 @@ class MemoryNetworkCanvas(QWidget):
         for px, py, size, warm, phase, speed in self._particles:
             x = (px * w + 26 * math.sin(t * speed + phase)) % w
             y = (py * h + 20 * math.cos(t * speed * 0.8 + phase)) % h
-            self._blit(painter, "glow:amber" if warm else "glow:blue", x, y, size,
+            self._blit(painter, "glow:amber" if warm else "glow:amber", x, y, size,
                        0.28 + 0.14 * math.sin(t * 0.5 + phase))
 
         # Filaments: bucketed by brightness, one drawLines call per bucket.
@@ -572,7 +572,7 @@ class MemoryNetworkCanvas(QWidget):
         for level, bucket in enumerate(self._buckets):
             if bucket:
                 alpha = int((10 + 100 * (level / top) ** 1.3) * subdued)
-                painter.setPen(QPen(QColor(85, 190, 210, alpha), 0))
+                painter.setPen(QPen(QColor(255, 163, 58, alpha), 0))
                 painter.drawLines(bucket)
         if self._hot_lines:
             painter.setPen(QPen(QColor(255, 165, 70, 55), 4.0))
@@ -596,7 +596,7 @@ class MemoryNetworkCanvas(QWidget):
             node_id = self.nodes[i]["id"]
             selected = node_id == self.selected_id or (
                 self.selected_edge is not None and i in highlighted)
-            tone = "gold" if selected else "amber" if self._amber[i] else "blue"
+            tone = "gold" if selected else "amber" if self._amber[i] else "amber"
             opacity = 0.25 + 0.75 * d
             if not self._match[i]:
                 opacity *= 0.25
@@ -659,9 +659,9 @@ class MemoryNetworkCanvas(QWidget):
             box.moveLeft(x)
             box.moveTop(y - painter.fontMetrics().ascent())
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(2, 9, 22, 185))
+            painter.setBrush(QColor(8, 10, 13, 220))
             painter.drawRoundedRect(box.adjusted(-5, -2, 5, 2), 5, 5)
-            painter.setPen(QColor(255, 226, 180) if strong else QColor(215, 235, 252))
+            painter.setPen(QColor(255, 226, 180) if strong else QColor(232, 210, 176))
             painter.drawText(QPointF(x, y), text)
 
     # ---------------------------------------------------------- interaction
@@ -850,7 +850,7 @@ class MemoryPage(QWidget):
         self.detail.setMinimumWidth(250)
         self.detail.setMaximumWidth(330)
         self.detail.setStyleSheet(
-            "QFrame{background:rgba(5,12,25,235);border:1px solid rgba(65,151,220,100);border-radius:12px;}"
+            "QFrame{background:rgba(7,9,12,238);border:1px solid rgba(255,163,58,75);border-radius:12px;}"
         )
         detail_layout = QVBoxLayout(self.detail)
         self.detail_title = QLabel("SELECT A MEMORY NODE")
