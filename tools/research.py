@@ -39,6 +39,9 @@ class ResearchTool(BaseTool):
         "Researches a topic using a visible browser, extracts information "
         "from webpages, summarizes sources, and stores findings."
     )
+    category = "research"
+    capabilities = ("web_research", "knowledge_write")
+    timeout_seconds = 180.0
 
     def __init__(self, knowledge_engine, llm, interactive_verification=True):
         self.knowledge = knowledge_engine
