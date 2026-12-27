@@ -302,10 +302,21 @@ class AgentLoop:
             # tools must supply their declared fields and are validated by
             # ToolExecutor before dispatch.
             spec = self.router.registry.get_spec(tool_name)
-            properties = (spec.parameters or {}).get("properties", {})
-            required = (spec.parameters or {}).get("required", [])
-            if "query" in properties and "query" in required and not arguments:
-                arguments = {"query": str(request)}
+            parameter_schema = spec.parameters if isinstance(spec.parameters, dict) else {}
+            properties = parameter_schema.get("properties", {})
+            required = parameter_schema.get("required", [])
+            if "query" in properties and "query" in required and "query" not in arguments:
+                if not arguments:
+                    arguments = {"query": str(request)}
+                else:
+                    messages.append({
+                        "role": "user",
+                        "content": "The selected tool requires a query argument. Supply it using the declared schema.",
+                    })
+                    continue
+            match_query = arguments.get("query")
+            if not isinstance(match_query, str) or not match_query.strip():
+                match_query = str(request)
             signature = json.dumps(
                 [tool_name, arguments],
                 sort_keys=True,
@@ -327,7 +338,7 @@ class AgentLoop:
                 })
                 continue
             try:
-                if not tool.can_handle(str(request)):
+                if not tool.can_handle(str(match_query)):
                     messages.append({
                         "role": "user",
                         "content": "The selected tool's own request matcher rejected this request. Do not force it; choose another tool or ask for clarification.",
@@ -368,7 +379,7 @@ class AgentLoop:
                 result = self.router.execute_named(
                     tool_name,
                     arguments,
-                    match_query=str(request),
+                    match_query=str(match_query),
                 )
             except Exception as error:
                 result = ToolResult(False, f"Tool execution failed: {error}", handled=True)
