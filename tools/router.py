@@ -76,7 +76,8 @@ class ToolRouter:
             bool(getattr(response, "success", False)),
             str(getattr(response, "message", "") or ""),
             spoken,
-            handled=True
+            handled=True,
+            data=data
         )
 
     def execute(self, text):
