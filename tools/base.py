@@ -49,6 +49,9 @@ class BaseTool(ABC):
     required_capabilities = ()
     requires_confirmation = False
     timeout_seconds = 30.0
+    cost_estimate = 0.0
+    latency_estimate = 0.0
+    metadata = {}
 
     @property
     def spec(self) -> ToolSpec:
@@ -67,6 +70,9 @@ class BaseTool(ABC):
             timeout_seconds=float(self.timeout_seconds),
             capabilities=list(self.capabilities or ()),
             required_capabilities=list(self.required_capabilities or ()),
+            cost_estimate=float(self.cost_estimate or 0.0),
+            latency_estimate=float(self.latency_estimate or 0.0),
+            metadata=dict(self.metadata or {}),
         )
 
     @abstractmethod
