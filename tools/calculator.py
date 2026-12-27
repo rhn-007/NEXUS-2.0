@@ -9,6 +9,56 @@ import ast
 import operator
 
 
+class AgentCalculatorTool:
+    """Read-only arithmetic tool exposed to the registry-driven agent."""
+
+    name = "agent_calculator"
+    description = (
+        "Performs exact arithmetic, including percentages expressed in natural "
+        "language such as '8 GB out of 32 GB'."
+    )
+    category = "calculation"
+    capabilities = ("calculation",)
+
+    def can_handle(self, query):
+        text = str(query or "").lower()
+        has_numbers = len(re.findall(r"\d+(?:\.\d+)?", text)) >= 2
+        return has_numbers and (
+            any(word in text for word in (
+                "calculate", "calculation", "percentage", "percent",
+                "work out", "compute", "how much"
+            ))
+            or re.search(r"\d+(?:\.\d+)?\s*(?:gb|mb|%)?\s+out of\s+\d", text)
+        )
+
+    def execute(self, query):
+        text = str(query or "").lower()
+        match = re.search(
+            r"(\d+(?:\.\d+)?)\s*(?:gb|mb)?\s+out of\s+(\d+(?:\.\d+)?)",
+            text
+        )
+        if match and any(word in text for word in ("percentage", "percent", "%")):
+            numerator, denominator = map(float, match.groups())
+            if denominator == 0:
+                return "Cannot calculate a percentage with a zero denominator."
+            value = numerator / denominator * 100
+            rendered = f"{value:.10g}%"
+            return (
+                f"({numerator:g} / {denominator:g}) × 100 = {rendered}"
+            )
+
+        expression = re.search(
+            r"(?:calculate|compute|work out|what is|solve)\s+([0-9().+*/% -]+)",
+            text
+        )
+        if not expression:
+            return "I couldn't extract a safe arithmetic expression."
+        try:
+            value = CalculatorTool().safe_eval(expression.group(1).strip())
+        except Exception:
+            return "I couldn't safely evaluate that arithmetic expression."
+        return str(value)
+
 
 class CalculatorTool:
 
