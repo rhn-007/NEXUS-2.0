@@ -658,6 +658,14 @@ class AgentLoop:
                     )
 
             if self._task_cancelled(task_id):
+                if task_id and position >= 0:
+                    try:
+                        self.task_manager.finish_step(
+                            task_id, position, "failed",
+                            "Cancellation was requested before the tool started."
+                        )
+                    except Exception as error:
+                        logger.warning("Could not persist cancelled step: %s", error)
                 return ToolResult(
                     False,
                     "Task cancellation was requested. The selected tool was not started.",
