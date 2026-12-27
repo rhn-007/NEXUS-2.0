@@ -17,6 +17,22 @@ class SumTool(BaseTool):
     def can_handle(self, query): return False
     def execute(self, left, right): return ToolResponse.success(str(left + right), {"value": left + right})
 
+class BoundedTool(BaseTool):
+    name = "bounded"
+    description = "A tool with constrained structured arguments."
+    parameters = {
+        "type": "object",
+        "properties": {
+            "mode": {"type": "string", "enum": ["read", "inspect"]},
+            "count": {"type": "integer", "minimum": 1, "maximum": 3},
+        },
+        "required": ["mode", "count"],
+        "additionalProperties": False,
+    }
+    def can_handle(self, query): return False
+    def execute(self, mode, count): return f"{mode}:{count}"
+
+
 class ProtectedTool(SumTool):
     name = "protected"
     requires_confirmation = True
@@ -36,7 +52,7 @@ class BrokenTool(EchoTool):
 class ToolExecutorTests(unittest.TestCase):
     def setUp(self):
         self.registry = ToolRegistry()
-        for tool in (EchoTool(), SumTool(), ProtectedTool(), SlowTool(), BrokenTool()): self.registry.register(tool)
+        for tool in (EchoTool(), SumTool(), BoundedTool(), ProtectedTool(), SlowTool(), BrokenTool()): self.registry.register(tool)
         self.executor = ToolExecutor(self.registry)
     def tearDown(self): self.executor.close(wait=True)
     def test_legacy_query_tool(self):
@@ -45,6 +61,16 @@ class ToolExecutorTests(unittest.TestCase):
     def test_structured_dispatch(self):
         result = self.executor.execute("sum", {"left": 4, "right": 7})
         self.assertTrue(result.success); self.assertEqual(result.data["value"], 11)
+    def test_enum_constraint_is_enforced(self):
+        result = self.executor.execute("bounded", {"mode": "delete", "count": 1})
+        self.assertFalse(result.success)
+        self.assertIn("allowed values", result.message)
+
+    def test_numeric_bounds_are_enforced(self):
+        result = self.executor.execute("bounded", {"mode": "read", "count": 4})
+        self.assertFalse(result.success)
+        self.assertIn("maximum value", result.message)
+
     def test_missing_required_argument(self):
         self.assertIn("Missing required", self.executor.execute("sum", {"left": 4}).message)
     def test_unknown_argument(self):
