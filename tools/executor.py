@@ -52,7 +52,13 @@ class ToolExecutor:
         if len(encoded_payload) > 16000:
             return ToolResponse.failure("Tool arguments exceed the 16 KB safety limit.")
 
-        error = self._validate_arguments(spec.parameters, payload)
+        try:
+            error = self._validate_arguments(spec.parameters, payload)
+        except Exception as validation_error:
+            logger.exception("Tool schema validation failed for %s", tool_name)
+            return ToolResponse.failure(
+                f"Tool {tool_name!r} has an invalid argument schema: {validation_error}"
+            )
         if error:
             return ToolResponse.failure(error)
 
