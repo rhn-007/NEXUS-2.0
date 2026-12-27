@@ -72,20 +72,34 @@ class ResearchTool(BaseTool):
         self.cdp_endpoint = "http://127.0.0.1:9223"
 
     def can_handle(self, query):
-        if not query:
+        """Accept natural research requests, not only 'research ...' commands."""
+        text = " ".join(str(query or "").casefold().split())
+        if not text:
             return False
 
-        text = query.lower().strip()
-
-        prefixes = (
-            "research ",
-            "research about ",
-            "learn about ",
-            "find information about ",
-            "find out about "
+        # Explicit research/search verbs are unambiguous. Also accept ordinary
+        # requests for fresh facts so the registry agent can select this tool
+        # from its web_research capability.
+        explicit = re.match(
+            r"^(?:(?:please|can you|could you|would you)\\s+)?"
+            r"(?:research|investigate|look up|lookup|search(?: the web)? for|"
+            r"find(?: out)?(?:\\s+\\w+){0,3}\\s+about|"
+            r"find(?:\\s+the)?\\s+(?:current|latest|recent)\\b|"
+            r"get(?:\\s+the)?\\s+(?:current|latest|recent)\\b)",
+            text,
         )
-
-        return text.startswith(prefixes)
+        freshness = re.search(
+            r"\\b(current|currently|latest|recent|today|as of now|"
+            r"this week|this month|this year)\\b",
+            text,
+        )
+        question_or_request = re.match(
+            r"^(?:(?:please|can you|could you|would you)\\s+)?"
+            r"(?:what|who|when|where|which|how many|how much|"
+            r"tell me|give me|find|get|show|compare)\\b",
+            text,
+        )
+        return bool(explicit or (freshness and question_or_request))
 
     def _extract_topic(self, query):
         text = str(query or "").strip()
@@ -93,9 +107,22 @@ class ResearchTool(BaseTool):
         prefixes = (
             "research about ",
             "research ",
+            "investigate ",
             "learn about ",
             "find information about ",
-            "find out about "
+            "find out about ",
+            "look up ",
+            "lookup ",
+            "search for ",
+            "search the web for ",
+            "find the current ",
+            "find current ",
+            "find the latest ",
+            "find latest ",
+            "get the current ",
+            "get current ",
+            "get the latest ",
+            "get latest ",
         )
 
         lowered = text.lower()
@@ -124,6 +151,17 @@ class ResearchTool(BaseTool):
         match = instruction.search(text)
         if match:
             text = text[:match.start()]
+
+        # Keep the searchable subject separate from follow-on reasoning tasks.
+        follow_on = re.search(
+            r"\\s+(?:and then|then|and)\\s+"
+            r"(?:calculate|compute|work out|compare|explain|determine|"
+            r"estimate|summarize|summarise|write|show)\\b.*$",
+            text,
+            re.IGNORECASE,
+        )
+        if follow_on:
+            text = text[:follow_on.start()]
 
         return text.strip(" ,.;:!?")
 
