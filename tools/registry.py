@@ -68,13 +68,22 @@ class ToolRegistry:
 
     def describe_tools(self, capabilities=None):
         """Return JSON-serializable descriptions, optionally capability-filtered."""
-        requested = set(capabilities or ())
+        requested = {
+            str(item).strip().lower()
+            for item in (capabilities or ())
+            if str(item).strip()
+        }
         descriptions = []
         for name in self.tools:
             spec = self.get_spec(name)
             if spec is None:
                 continue
-            if requested and not requested.intersection(set(spec.capabilities)):
+            available = {
+                str(item).strip().lower()
+                for item in spec.capabilities
+                if str(item).strip()
+            }
+            if requested and not requested.intersection(available):
                 continue
             descriptions.append({
                 "name": spec.name,
