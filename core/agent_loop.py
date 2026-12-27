@@ -609,8 +609,8 @@ class AgentLoop:
             had_action = True
             step = type("AgentStep", (), {
                 "action": "tool:" + str(tool_name),
-                "value": json.dumps(arguments, ensure_ascii=False, default=str)[:300],
-                "command": str(request)[:400],
+                "value": json.dumps(arguments, ensure_ascii=False, default=str),
+                "command": str(request)[:1200],
             })()
             if self.task_manager:
                 try:
