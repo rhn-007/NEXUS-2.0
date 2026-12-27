@@ -370,6 +370,19 @@ class AgentLoop:
                 return True, AgentLoop._clean_observation(evidence)
         return False, "No independent postcondition verifier is available."
 
+    def _record_task_event(self, status, started, turns, tool_calls):
+        if not self.observer:
+            return
+        try:
+            self.observer.record_event(
+                event_type="agent_task",
+                status=status,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                metadata={"turns": int(turns), "tool_calls": int(tool_calls)},
+            )
+        except Exception as error:
+            logger.warning("Could not record agent task metrics: %s", error)
+
     def _record_trace(self, task_id, turn, tool_name, status, duration_ms,
                       verified, summary):
         if self.task_manager:
@@ -536,8 +549,13 @@ class AgentLoop:
                         self.task_manager.complete_task(task_id, final_message)
                     except Exception as error:
                         logger.warning("Could not complete agent task record: %s", error)
+                task_success = any(item["success"] for item in observations)
+                self._record_task_event(
+                    "completed" if task_success else "failed",
+                    started, turn, len(executed)
+                )
                 return ToolResult(
-                    any(item["success"] for item in observations),
+                    task_success,
                     final_message,
                     handled=True
                 )
@@ -793,7 +811,6 @@ class AgentLoop:
         if not had_action:
             return None
 
-        elapsed = (time.perf_counter() - started) * 1000
         successful = [item for item in observations if item["success"]]
         failed = [item for item in observations if not item["success"]]
         lines = ["I reached the agent's execution limit before it could produce a final plan."]
@@ -809,14 +826,7 @@ class AgentLoop:
             )
         if any(item["success"] and not item["verified"] for item in successful):
             lines.append("The successful tool results were not independently verified.")
-        if self.observer:
-            try:
-                self.observer.record_event(
-                    event_type="agent_task",
-                    status="failed",
-                    duration_ms=elapsed,
-                    metadata={"turns": len(observations), "tool_calls": len(executed)},
-                )
-            except Exception as error:
-                logger.warning("Could not record agent task metrics: %s", error)
+        self._record_task_event(
+            "failed", started, self.max_turns, len(executed)
+        )
         return ToolResult(False, "\n".join(lines), handled=True)
