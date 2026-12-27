@@ -415,6 +415,12 @@ class AgentLoop:
 
     def run(self, request, recent=None):
         """Run one bounded task; return None when the agent cannot safely engage."""
+        if not self.task_manager:
+            return ToolResult(
+                False,
+                "Registry-agent execution is unavailable because persistent task tracking could not be initialized.",
+                handled=True
+            )
         catalog = self._tool_catalog()
         if not catalog or not str(request or "").strip():
             return None
