@@ -139,7 +139,7 @@ class AgentLoopTests(unittest.TestCase):
                 ):
                     result = agent.run("please do something useful")
                 tasks = manager.list_tasks(1)
-                self.assertTrue(result.success)
+                self.assertTrue(result.success, result.message)
                 self.assertEqual(tasks[0]["status"], "completed")
                 self.assertEqual(tasks[0]["steps"][0]["status"], "completed")
                 traces = manager.get_agent_traces(tasks[0]["task_id"])
@@ -328,7 +328,7 @@ class AgentLoopTests(unittest.TestCase):
                     result = agent.run("please do something useful")
                 self.assertFalse(result.success)
                 self.assertTrue(result.handled)
-                self.assertEqual(len(self.tool.calls), 1)
+                self.assertEqual(len(self.tool.calls), 1, result.message)
                 self.assertIn("will not be replayed automatically", result.message)
                 self.assertEqual(manager.list_tasks(1)[0]["status"], "failed")
             finally:
