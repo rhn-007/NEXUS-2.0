@@ -7,6 +7,7 @@ Handles communication with the local Ollama model.
 import json
 import os
 import time
+import threading
 
 import requests
 
@@ -258,7 +259,7 @@ def format_stats(stats):
     return " | ".join(parts)
 
 
-def read_stream(response, on_text):
+def read_stream(response, on_text, should_stop=None):
     """
     Read Ollama's streamed reply and return it shaped like a normal
     (non-streamed) response. on_text gets each piece as it arrives. If the
@@ -268,10 +269,14 @@ def read_stream(response, on_text):
     parts = []
     final = {}
     incomplete = False
+    cancelled = False
 
     try:
 
         for line in response.iter_lines():
+            if should_stop is not None and should_stop():
+                cancelled = True
+                break
 
             if not line:
                 continue
@@ -307,7 +312,13 @@ def read_stream(response, on_text):
     data = {key: value for key, value in final.items() if key != "message"}
 
     # A reply that was cut off must not be mistaken for a finished one.
-    data["incomplete"] = incomplete or not final
+    data["incomplete"] = incomplete or not final or cancelled
+    if cancelled:
+        data["cancelled"] = True
+        try:
+            response.close()
+        except Exception:
+            pass
 
     data["message"] = {"role": "assistant", "content": "".join(parts)}
 
@@ -346,6 +357,7 @@ class OllamaClient:
     def __init__(self, observer=None):
 
         self.url = "http://localhost:11434/api/chat"
+        self.cancel_event = threading.Event()
 
         self.model = DEFAULT_MODEL
 
@@ -424,6 +436,10 @@ class OllamaClient:
         except Exception:
             pass
 
+    def request_cancel(self):
+        """Request cancellation of the currently streamed generation."""
+        self.cancel_event.set()
+
     def generate_response(self, message, context=None, on_text=None):
         """
         on_text, when given, is called with each piece of the reply as the
@@ -431,6 +447,7 @@ class OllamaClient:
         """
 
         self.last_stats = {}
+        self.cancel_event.clear()
         started_at = time.perf_counter()
         result = self._generate_response(message, context, on_text)
         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -625,7 +642,7 @@ class OllamaClient:
 
             if streaming:
 
-                data = read_stream(response, on_text)
+                data = read_stream(response, on_text, self.cancel_event.is_set)
 
 
             else:
@@ -653,6 +670,8 @@ class OllamaClient:
 
             if data.get("incomplete"):
                 self.last_stats["incomplete"] = True
+            if data.get("cancelled"):
+                self.last_stats["cancelled"] = True
 
             self.last_stats["history_shortened"] = history_info["shortened"]
             self.last_stats["history_dropped"] = history_info["dropped"]
