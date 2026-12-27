@@ -79,7 +79,14 @@ class ToolExecutor:
             future = self._pool.submit(call)
         try:
             raw = future.result(timeout=timeout)
-        except concurrent.futures.TimeoutError:
+        except concurrent.futures.TimeoutError as error:
+            # A tool may itself raise TimeoutError. Distinguish that completed
+            # failure from a wait timeout where the worker may still be active.
+            if future.done():
+                logger.exception("Tool %s raised its own timeout", tool_name)
+                return ToolResponse.failure(
+                    f"Tool {tool_name!r} raised a timeout: {error}"
+                )
             # Threads cannot be safely killed. Never retry an uncertain side effect.
             logger.warning("Tool %s exceeded %.2fs; it may still be running", tool_name, timeout)
             return ToolResponse.failure(
@@ -145,6 +152,8 @@ class ToolExecutor:
                     return f"Schema for {name!r} contains an invalid pattern."
 
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if isinstance(value, float) and not math.isfinite(value):
+                return f"Argument {name!r} must be a finite number."
             if "minimum" in definition and value < definition["minimum"]:
                 return f"Argument {name!r} is below the minimum value."
             if "maximum" in definition and value > definition["maximum"]:
