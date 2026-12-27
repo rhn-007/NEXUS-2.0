@@ -10,6 +10,9 @@ class ExampleTool(BaseTool):
     category = "testing"
     capabilities = ("text_search", "local_read")
     required_capabilities = ("read",)
+    cost_estimate = 0.25
+    latency_estimate = 1.5
+    metadata = {"source": "test"}
 
     def can_handle(self, query):
         return bool(query)
@@ -39,6 +42,9 @@ class ToolSpecificationTests(unittest.TestCase):
         self.assertEqual(spec.category, "testing")
         self.assertEqual(spec.capabilities, ["text_search", "local_read"])
         self.assertEqual(spec.required_capabilities, ["read"])
+        self.assertEqual(spec.cost_estimate, 0.25)
+        self.assertEqual(spec.latency_estimate, 1.5)
+        self.assertEqual(spec.metadata, {"source": "test"})
         self.assertEqual(spec.parameters["required"], ["query"])
 
     def test_function_description_uses_spec(self):
