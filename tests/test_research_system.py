@@ -4,6 +4,7 @@ from pathlib import Path
 
 from research.store import ResearchStore
 from research.pipeline import ResearchPipeline
+from tools.research import ResearchTool
 
 
 class FakeLLM:
@@ -326,6 +327,33 @@ class ResearchStoreTests(unittest.TestCase):
             self.assertIsNone(pipeline.store.get_topic_knowledge("robotics"))
         finally:
             pipeline.close()
+
+
+class ResearchIntentMatchingTests(unittest.TestCase):
+    def setUp(self):
+        self.tool = object.__new__(ResearchTool)
+
+    def test_accepts_natural_current_information_requests(self):
+        requests = (
+            "Find the current population of Japan and Singapore.",
+            "What is the latest unemployment rate in Canada?",
+            "Look up recent advances in battery recycling.",
+            "Research the current state of fusion energy.",
+        )
+        for request in requests:
+            with self.subTest(request=request):
+                self.assertTrue(self.tool.can_handle(request))
+
+    def test_does_not_claim_ordinary_chat_as_research(self):
+        self.assertFalse(self.tool.can_handle("Can you explain photosynthesis?"))
+        self.assertFalse(self.tool.can_handle("Tell me a joke."))
+
+    def test_extracts_research_subject_before_follow_on_calculations(self):
+        topic = self.tool._extract_topic(
+            "Find the current population of Japan and Singapore. "
+            "Calculate the difference, then calculate the percentage."
+        )
+        self.assertEqual(topic, "population of Japan and Singapore")
 
 
 if __name__ == "__main__":
