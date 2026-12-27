@@ -50,6 +50,14 @@ load_dotenv()
 logger = setup_logger(__name__)
 
 
+def _startup_stage(stage, state, message):
+    """Emit a structured event consumed by the desktop startup tracker."""
+    logger.info(
+        message,
+        extra={"nexus_stage": stage, "nexus_state": state},
+    )
+
+
 class NexusAssistant:
 
     def __init__(self):
@@ -60,43 +68,57 @@ class NexusAssistant:
         # MEMORY
         # ==========================
 
+        _startup_stage("memory", "start", "Loading persistent memory ...")
         self.memory = MemoryManager()
+        _startup_stage("memory", "done", "Persistent memory loaded")
 
         # Learns recurring vocabulary and explicit speech corrections.
+        _startup_stage("language", "start", "Loading personal language profile ...")
         self.language_learner = PersonalLanguageLearner()
+        _startup_stage("language", "done", "Personal language profile loaded")
 
         # ==========================
         # KNOWLEDGE ENGINE
         # ==========================
 
+        _startup_stage("knowledge", "start", "Initializing knowledge engine ...")
         self.knowledge = KnowledgeEngine()
+        _startup_stage("knowledge", "done", "Knowledge engine initialized")
 
         # ==========================
         # CONVERSATION
         # ==========================
 
+        _startup_stage("conversation", "start", "Initializing conversation manager ...")
         self.conversation = ConversationManager()
-
         self.response_style = ResponseStyleController()
+        _startup_stage("conversation", "done", "Conversation manager initialized")
 
         # ==========================
         # SELF-OBSERVATION
         # ==========================
 
+        _startup_stage("observer", "start", "Initializing self-observation ...")
         self.observer = PerformanceObserver()
+        _startup_stage("observer", "done", "Self-observation initialized")
 
         # ==========================
         # AI MODEL
         # ==========================
 
+        _startup_stage("llm", "start", "Preparing language model client ...")
         self.llm = OllamaClient(observer=self.observer)
+        _startup_stage("llm", "done", "Language model client prepared")
 
         # ==========================
         # VOICE
         # ==========================
 
+        _startup_stage("voice_input", "start", "Preparing voice input ...")
         self.input_manager = InputManager()
+        _startup_stage("voice_input", "done", "Voice input prepared")
 
+        _startup_stage("speech", "start", "Initializing speech generation ...")
         self.speaker = Speaker()
 
         self.input_manager.command_speaker = self.speaker.speak
@@ -105,11 +127,13 @@ class NexusAssistant:
             self.language_learner.get_vocabulary(),
             self.language_learner.get_corrections()
         )
+        _startup_stage("speech", "done", "Speech generation initialized")
 
         # ==========================
         # TOOLS
         # ==========================
 
+        _startup_stage("tools", "start", "Registering tools and research engine ...")
         self.tool_registry = ToolRegistry()
 
         self.register_tools()
@@ -121,12 +145,15 @@ class NexusAssistant:
         self.tool_router = ToolRouter(
             self.tool_registry
         )
+        _startup_stage("tools", "done", "Tools and research engine registered")
 
         # ==========================
         # INTENT UNDERSTANDING
         # ==========================
 
+        _startup_stage("intent", "start", "Building intent understanding ...")
         self.intent = self._build_intent_layer()
+        _startup_stage("intent", "done", "Intent understanding built")
 
         self.status = "READY"
 
