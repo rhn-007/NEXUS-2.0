@@ -148,6 +148,33 @@ class AgentLoopTests(unittest.TestCase):
             finally:
                 manager.close()
 
+    def test_tool_is_not_started_when_step_state_cannot_be_persisted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "failed-start.db"))
+            agent = AgentLoop(
+                router=self.router,
+                model_url="http://localhost:11434/api/chat",
+                model="test-model",
+                task_manager=manager,
+                max_turns=2,
+            )
+            try:
+                with patch.object(manager, "start_step", return_value=False):
+                    with patch(
+                        "core.agent_loop.requests.post",
+                        return_value=FakeResponse({
+                            "decision": "tool",
+                            "tool": "echo",
+                            "arguments": {"query": "do something useful"},
+                        }),
+                    ):
+                        result = agent.run("please do something useful")
+                self.assertFalse(result.success)
+                self.assertEqual(self.tool.calls, [])
+                self.assertEqual(manager.list_tasks(1)[0]["status"], "failed")
+            finally:
+                manager.close()
+
     def test_explicit_resume_runs_only_a_never_started_agent_step(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = TaskManager(os.path.join(directory, "resume.db"))
