@@ -812,14 +812,14 @@ class MemoryPage(QWidget):
         heading.setFont(make_font(22, True, 5))
         heading.setStyleSheet("color:#FFC06B;")
         subtitle = QLabel("NEURAL MEMORY NETWORK  /  EXPLORE WHAT NEXUS KNOWS")
-        subtitle.setStyleSheet("color:#8198B5;")
+        subtitle.setStyleSheet("color:#B69A72;")
         subtitle.setFont(make_font(10, False, 2))
         title.addWidget(heading)
         title.addWidget(subtitle)
         header.addLayout(title)
         header.addStretch(1)
         self.stats = QLabel("LOADING MEMORY")
-        self.stats.setStyleSheet("color:#8BCBFF;")
+        self.stats.setStyleSheet("color:#FFC06B;")
         header.addWidget(self.stats)
         root.addLayout(header)
 
@@ -860,12 +860,12 @@ class MemoryPage(QWidget):
         detail_layout.addWidget(self.detail_title)
         self.detail_kind = QLabel("Choose a point in the network to inspect its context.")
         self.detail_kind.setWordWrap(True)
-        self.detail_kind.setStyleSheet("color:#72C9FF;border:none;")
+        self.detail_kind.setStyleSheet("color:#E9A34B;border:none;")
         detail_layout.addWidget(self.detail_kind)
         self.detail_text = QTextBrowser()
         self.detail_text.setOpenExternalLinks(False)
         self.detail_text.setStyleSheet(
-            "QTextBrowser{background:transparent;border:none;color:#D6E5F5;padding:2px;}"
+            "QTextBrowser{background:transparent;border:none;color:#F1E6D6;padding:2px;}"
         )
         detail_layout.addWidget(self.detail_text, 1)
         body.addWidget(self.detail, 3)
@@ -873,7 +873,7 @@ class MemoryPage(QWidget):
 
         footer = QHBoxLayout()
         self.note = QLabel("SCROLL TO ZOOM  •  DRAG TO ROTATE  •  RIGHT-DRAG TO PAN  •  CLICK A MEMORY OR CONNECTION")
-        self.note.setStyleSheet("color:#7791AE;")
+        self.note.setStyleSheet("color:#9B8668;")
         footer.addWidget(self.note, 1)
         self.network_count = QLabel("")
         self.network_count.setStyleSheet("color:#F4A84E;")
