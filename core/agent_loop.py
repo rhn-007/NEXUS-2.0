@@ -141,6 +141,16 @@ class AgentLoop:
             position = int(step["position"])
             if not self.task_manager.start_step(task_id, position):
                 return ToolResult(False, "The task could not be safely resumed.", handled=True)
+            if self._task_cancelled(task_id):
+                self.task_manager.finish_step(
+                    task_id, position, "failed",
+                    "Cancellation was requested before the saved tool was started."
+                )
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. The saved tool was not started.",
+                    handled=True
+                )
 
             started = time.perf_counter()
             try:
@@ -593,13 +603,28 @@ class AgentLoop:
                         position = 0
                     else:
                         position = self.task_manager.add_step(task_id, step)
-                    if position is None:
-                        position = -1
-                    elif not self.task_manager.start_step(task_id, position):
-                        position = -1
+                    if position is None or not self.task_manager.start_step(task_id, position):
+                        self._set_task_status(
+                            task_id, "failed",
+                            "The agent could not safely mark the next step as started. "
+                            "The tool was not executed."
+                        )
+                        return ToolResult(
+                            False,
+                            "NEXUS could not persist the task step safely, so the tool was not started.",
+                            handled=True
+                        )
                 except Exception as error:
                     logger.warning("Could not persist agent task step: %s", error)
-                    position = -1
+                    self._set_task_status(
+                        task_id, "failed",
+                        "Task persistence failed before tool execution. The tool was not started."
+                    )
+                    return ToolResult(
+                        False,
+                        "NEXUS could not persist task progress, so the tool was not started.",
+                        handled=True
+                    )
 
             if self._task_cancelled(task_id):
                 return ToolResult(
