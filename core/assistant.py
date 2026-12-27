@@ -133,6 +133,8 @@ class NexusAssistant:
         # True when a reply was already written to the screen while it was
         # being generated, so the main loop must not print it again.
         self.response_displayed = False
+        # Optional desktop observer; the terminal interface leaves this unset.
+        self.stream_hook = None
 
         logger.info("NEXUS initialized successfully.")
 
@@ -230,6 +232,17 @@ class NexusAssistant:
                 logger.debug(f"Closing {name}: {error}")
 
         logger.info("NEXUS closed its databases.")
+
+    def stop_generation(self):
+        """Stop the active model stream and any current speech playback."""
+        try:
+            self.llm.request_cancel()
+        except Exception as error:
+            logger.debug("Could not cancel model generation: %s", error)
+        try:
+            self.speaker.stop()
+        except Exception as error:
+            logger.debug("Could not stop speech playback: %s", error)
 
     # ==========================
     # REGISTER TOOLS
@@ -575,10 +588,20 @@ class NexusAssistant:
                 else None
             )
 
+            def on_model_piece(piece):
+                if presenter:
+                    presenter.feed(piece)
+                hook = self.stream_hook
+                if callable(hook):
+                    try:
+                        hook(piece)
+                    except Exception as error:
+                        logger.debug("Desktop stream observer failed: %s", error)
+
             response = self.llm.generate_response(
                 user_input,
                 context,
-                on_text=presenter.feed if presenter else None
+                on_text=on_model_piece if (presenter or callable(self.stream_hook)) else None
             )
 
             if presenter:
@@ -597,12 +620,15 @@ class NexusAssistant:
 
             if incomplete:
 
-                # The connection dropped mid-reply. Show what arrived, say
-                # so, and keep it out of memory and speech.
-                note = (
-                    "(The reply was cut off because the connection to "
-                    "Ollama dropped. Please ask again.)"
-                )
+                # Cancellation is a deliberate user action, not a connection
+                # failure. Do not save an unfinished answer to conversation memory.
+                if isinstance(stats, dict) and stats.get("cancelled") is True:
+                    note = "(Generation stopped.)"
+                else:
+                    note = (
+                        "(The reply was cut off because the connection to "
+                        "Ollama dropped. Please ask again.)"
+                    )
 
                 print(note)
 
