@@ -346,9 +346,9 @@ class EntityRenderer:
         if density > 0.45:
             self._instanced(prog, "ticks", 5, gain * g["rings"], 0, None)
         self._instanced(prog, "tiles", 6, gain * g["rings"], 0, None)
-        self._instanced(prog, "spokes", 1, gain * g["spokes"] * 0.8, 0,
+        self._instanced(prog, "spokes", 1, gain * g["spokes"] * 0.95, 0,
                         count(self.layers["spokes"].rows, SPOKE_PIECES))
-        self._instanced(prog, "bolts", 3, gain * g["live"] * 0.9, 0,
+        self._instanced(prog, "bolts", 3, gain * g["live"] * 1.12, 0,
                         count(self.layers["bolts"].rows, BOLT_SEGMENTS))
 
         # Keep the centre particulate rather than building a geometric reactor.
