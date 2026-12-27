@@ -351,18 +351,11 @@ class EntityRenderer:
         self._instanced(prog, "bolts", 3, gain * g["live"] * 0.9, 0,
                         count(self.layers["bolts"].rows, BOLT_SEGMENTS))
 
-        # core: reactor ring (tilted, turning) and spiral arms
-        spin = snap["core_spin"]
-        ring_rot = rotation_matrix(spin, 0.55 + 0.2 * math.sin(snap["t"] * 0.4), 0.3)
-        self._mat3(prog, "uExtra", ring_rot)
-        self._instanced(prog, "corering", 4, gain * g["core"] * 1.7, 0, None)
+        # Keep the centre particulate rather than building a geometric reactor.
+        # The irregular cloud and white-hot focal points define the core.
         swirl = rotation_matrix(0.0, 0.0, -snap["swirl"])
         tilt1 = rotation_matrix(0.0, 0.9, 0.0)
-        self._mat3(prog, "uExtra", tilt1 @ swirl)
-        self._instanced(prog, "arms", 8, gain * g["core"] * 0.35, 0, None)
         tilt2 = rotation_matrix(0.9, -0.5, 0.0)
-        self._mat3(prog, "uExtra", tilt2 @ swirl * 0.8)
-        self._instanced(prog, "arms", 8, gain * g["core"] * 0.22, 0, None)
 
         # pulse rings leaving (or entering) the core
         for born, strength, kind in snap["waves"]:
@@ -383,16 +376,13 @@ class EntityRenderer:
         self._mat3(prog, "uExtra", tilt1 @ swirl)
         self._points(prog, "dust", 0, gain * g["dust"], count(COUNTS["dust"]))
         self._points(prog, "bands", 2, gain * g["shell"], count(self.layers["bands"].rows))
-        self._points(prog, "cloud", 1, gain * g["core"] * 0.4, count(COUNTS["cloud"]))
-        self._points(prog, "arms", 8, gain * g["core"] * 0.7, None)
-        self._mat3(prog, "uExtra", tilt2 @ swirl * 0.8)
-        self._points(prog, "arms", 8, gain * g["core"] * 0.7, None)
+        self._points(prog, "cloud", 1, gain * g["core"] * 0.82, count(COUNTS["cloud"]))
         motes = count(COUNTS["motes"], 1)
         self._points(prog, "motes_ring", 3, gain * g["rings"], self._trail_prefix("motes_ring", motes, MOTE_TRAIL))
         self._points(prog, "motes_spoke", 4, gain * g["rings"], self._trail_prefix("motes_spoke", motes, MOTE_TRAIL))
         self._points(prog, "sparks", 5, gain * g["live"], count(COUNTS["sparks"] * SPARK_TRAIL, SPARK_TRAIL))
         self._points(prog, "bokeh", 6, gain * g["shell"], None)
-        self._points(prog, "hot", 7, gain * g["core"], None)
+        self._points(prog, "hot", 7, gain * g["core"] * 1.25, None)
         prog.release()
         gl.glDisable(GL_BLEND)
         if DEBUG and not getattr(self, "_dumped", False):
