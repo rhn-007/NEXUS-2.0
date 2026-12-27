@@ -148,6 +148,56 @@ class AgentLoopTests(unittest.TestCase):
             finally:
                 manager.close()
 
+    def test_explicit_resume_runs_only_a_never_started_agent_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "resume.db"))
+            try:
+                task_id = manager.create_task(
+                    "please do something useful",
+                    [type("Step", (), {
+                        "action": "tool:echo",
+                        "value": json.dumps({"query": "do something useful"}),
+                        "command": "please do something useful",
+                    })()],
+                )
+                result = AgentLoop(
+                    router=self.router,
+                    model_url="http://localhost:11434/api/chat",
+                    model="test-model",
+                    task_manager=manager,
+                ).resume_latest()
+                task = manager.get_task(task_id)
+                self.assertTrue(result.success)
+                self.assertEqual(task["status"], "completed")
+                self.assertEqual(task["steps"][0]["status"], "completed")
+                self.assertEqual(len(self.tool.calls), 1)
+            finally:
+                manager.close()
+
+    def test_explicit_resume_refuses_a_task_with_a_running_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "resume.db"))
+            try:
+                task_id = manager.create_task(
+                    "please do something useful",
+                    [type("Step", (), {
+                        "action": "tool:echo",
+                        "value": json.dumps({"query": "do something useful"}),
+                        "command": "please do something useful",
+                    })()],
+                )
+                manager.start_step(task_id, 0)
+                result = AgentLoop(
+                    router=self.router,
+                    model_url="http://localhost:11434/api/chat",
+                    model="test-model",
+                    task_manager=manager,
+                ).resume_latest()
+                self.assertFalse(result.success)
+                self.assertEqual(self.tool.calls, [])
+            finally:
+                manager.close()
+
     def test_tools_requiring_confirmation_are_not_offered_to_agent(self):
         self.registry.register(ProtectedTool())
         catalog = self.agent._tool_catalog()
