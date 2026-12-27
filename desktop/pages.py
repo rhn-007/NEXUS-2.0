@@ -26,7 +26,7 @@ from desktop import data_access
 from desktop.assistant_page import AssistantPage  # noqa: F401  (re-exported)
 from desktop.hud_widgets import ReadoutPanel, ResponsePanel
 from desktop.entity import EntityView
-from desktop.theme import AMBER, make_font, rgba
+from desktop.theme import AMBER, GOLD, make_font, rgba
 
 
 def _page_title(text, subtitle=""):
