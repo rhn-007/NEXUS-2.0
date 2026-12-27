@@ -299,6 +299,13 @@ class AgentLoop:
                 task_failed = True
                 break
 
+            if self._task_cancelled(task_id):
+                return ToolResult(
+                    False,
+                    "Task cancellation was requested. No additional tools were started.",
+                    handled=True
+                )
+
             choice = decision.get("decision")
             if choice == "ask":
                 question = self._clean_observation(decision.get("message"))
