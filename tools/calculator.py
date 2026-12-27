@@ -14,8 +14,8 @@ class AgentCalculatorTool:
 
     name = "agent_calculator"
     description = (
-        "Performs exact arithmetic, including percentages expressed in natural "
-        "language such as '8 GB out of 32 GB'."
+        "Performs safe arithmetic and common calculations expressed in natural "
+        "language, including ratios, percentages, and basic numeric expressions."
     )
     category = "calculation"
     capabilities = ("calculation",)
