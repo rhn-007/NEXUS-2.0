@@ -103,6 +103,33 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(len(self.tool.calls), 1)
         self.assertIn("could not independently verify", result.message)
 
+    def test_agent_must_calculate_before_finalizing_a_multi_part_request(self):
+        from tools.calculator import AgentCalculatorTool
+
+        self.registry.register(AgentCalculatorTool())
+        request = (
+            "Find my CPU and memory information, then calculate the percentage "
+            "if used memory is 8 GB out of 32 GB."
+        )
+        decisions = [
+            {"decision": "tool", "tool": "echo",
+             "arguments": {"query": "do something useful"}},
+            {"decision": "final", "message": "The system information is ready."},
+            {"decision": "tool", "tool": "agent_calculator",
+             "arguments": {"query": request}, "match_query": request},
+            {"decision": "final",
+             "message": "The system information is ready. The calculation is 8 / 32 × 100 = 25%."},
+        ]
+        with patch(
+            "core.agent_loop.requests.post",
+            side_effect=[FakeResponse(item) for item in decisions],
+        ):
+            result = self.agent.run(request)
+
+        self.assertTrue(result.success, result.message)
+        self.assertIn("25%", result.message)
+        self.assertEqual(len(self.tool.calls), 1)
+
     def test_explicit_postcondition_evidence_is_reported_as_verified(self):
         self.tool.verify = lambda arguments, response: {
             "verified": True,
