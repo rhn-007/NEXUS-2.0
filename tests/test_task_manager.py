@@ -96,6 +96,16 @@ class TaskManagerTests(unittest.TestCase):
         self.assertEqual(traces[0]["verified"], 0)
         self.assertNotIn("abc-defg-hij", traces[0]["summary"])
 
+    def test_cancellation_prevents_pending_steps_from_starting(self):
+        task_id = self.manager.create_task("two steps", self.make_steps())
+        self.assertTrue(self.manager.start_step(task_id, 0))
+        self.assertTrue(self.manager.cancel_task(task_id))
+        self.assertTrue(self.manager.is_cancelled(task_id))
+        task = self.manager.get_task(task_id)
+        self.assertEqual(task["status"], "cancelled")
+        self.assertEqual(task["steps"][1]["status"], "skipped")
+        self.assertFalse(self.manager.start_step(task_id, 1))
+
     def test_interrupted_running_task_is_not_replayed(self):
         task_id = self.manager.create_task("two steps", self.make_steps())
         self.assertTrue(self.manager.start_step(task_id, 0))
