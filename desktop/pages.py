@@ -100,7 +100,7 @@ class HomePage(QWidget):
             reserved = self.response.preferred_height() + 16
 
         usable = max(160, height - reserved - 44)
-        side = int(min(width * 0.70, usable * 1.12))
+        side = int(min(width * 0.84, usable * 1.48))
         centre_x = width / 2.0
         centre_y = (height - reserved) / 2.0 - 14
 
@@ -111,11 +111,11 @@ class HomePage(QWidget):
         caption_y = min(centre_y + side * 0.44, height - reserved - 40)
         self.caption.setGeometry(int(centre_x - 260), int(caption_y), 520, 32)
 
-        panel_w = 174
+        panel_w = 184
         reach = side * 0.46
         left_x = max(8, int(centre_x - reach - panel_w - 12))
         right_x = min(width - panel_w - 8, int(centre_x + reach + 12))
-        panel_h = 250
+        panel_h = 282
         panel_y = int(centre_y - panel_h / 2)
         self.left.setGeometry(left_x, panel_y, panel_w, panel_h)
         self.right.setGeometry(right_x, panel_y, panel_w, panel_h)
@@ -215,8 +215,8 @@ class ResearchPage(QWidget):
 
     PANEL = """
         QFrame {
-            background: rgba(13, 19, 29, 218);
-            border: 1px solid rgba(116, 137, 160, 38);
+            background: rgba(8, 10, 13, 232);
+            border: 1px solid rgba(255, 163, 58, 48);
             border-radius: 12px;
         }
         QLabel { background: transparent; border: none; }
@@ -260,7 +260,7 @@ class ResearchPage(QWidget):
         self.setStyleSheet(self.PANEL)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(34, 24, 38, 12)
+        layout.setContentsMargins(28, 20, 28, 14)
         layout.setSpacing(15)
 
         head = QHBoxLayout()
@@ -273,7 +273,7 @@ class ResearchPage(QWidget):
         layout.addLayout(head)
 
         search_panel = QWidget()
-        search_panel.setStyleSheet("background: rgba(20,27,38,190); border: 1px solid rgba(255,170,80,45); border-radius: 12px;")
+        search_panel.setStyleSheet("background: rgba(20,14,8,220); border: 1px solid rgba(255,170,80,45); border-radius: 12px;")
         search_layout = QVBoxLayout(search_panel)
         search_layout.setContentsMargins(16, 13, 16, 13)
         search_layout.setSpacing(8)
@@ -304,7 +304,7 @@ class ResearchPage(QWidget):
         columns.setSpacing(14)
 
         history_panel = QWidget()
-        history_panel.setStyleSheet("background: rgba(13,19,29,218); border: 1px solid rgba(116,137,160,38); border-radius: 12px;")
+        history_panel.setStyleSheet("background: rgba(8,10,13,232); border: 1px solid rgba(116,137,160,38); border-radius: 12px;")
         history_layout = QVBoxLayout(history_panel)
         history_layout.setContentsMargins(14, 15, 14, 12)
         history_layout.setSpacing(10)
@@ -358,7 +358,7 @@ class ResearchPage(QWidget):
         insight_layout.addWidget(_small_label("SESSION STATUS"))
         self.selected_status = QLabel("No investigation selected")
         self.selected_status.setWordWrap(True)
-        self.selected_status.setStyleSheet("color: #AAB6C5; background: transparent;")
+        self.selected_status.setStyleSheet("color: #C8B18F; background: transparent;")
         insight_layout.addWidget(self.selected_status)
         insight_layout.addStretch(1)
         self.refresh_button = QPushButton("↻  REFRESH LIBRARY")
@@ -483,7 +483,7 @@ class MemoryPage(QWidget):
         self._rows = []
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 30, 60, 10)
+        layout.setContentsMargins(28, 22, 28, 14)
         layout.setSpacing(16)
 
         head = QHBoxLayout()
