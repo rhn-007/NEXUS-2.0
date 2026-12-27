@@ -568,7 +568,7 @@ class AgentLoop:
 
             tool_name = decision.get("tool")
             arguments = decision.get("arguments")
-            if tool_name not in allowed or not isinstance(arguments, dict):
+            if not isinstance(tool_name, str) or tool_name not in allowed or not isinstance(arguments, dict):
                 messages.append({
                     "role": "user",
                     "content": "That selection is invalid. Choose only a listed tool and an object of arguments.",
