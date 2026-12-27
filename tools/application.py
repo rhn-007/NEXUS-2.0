@@ -43,6 +43,8 @@ class ApplicationTool(BaseTool):
 
     name = "application"
     description = "Discovers and launches installed Windows applications."
+    category = "desktop"
+    capabilities = ("application_launch",)
 
     START_MENU_ENVIRONMENTS = (
         ("PROGRAMDATA", "Microsoft", "Windows", "Start Menu", "Programs"),
