@@ -716,16 +716,16 @@ class NexusAssistant:
             try:
                 facts = self.memory.facts_context()
                 if facts:
-                    sections.append("USER FACTS:\\n" + str(facts))
+                    sections.append("USER FACTS:\n" + str(facts))
             except Exception as error:
                 logger.warning("Could not load facts for agent planning: %s", error)
             try:
                 knowledge = self.get_relevant_knowledge(request)
                 if knowledge:
-                    sections.append("SAVED KNOWLEDGE:\\n" + str(knowledge))
+                    sections.append("SAVED KNOWLEDGE:\n" + str(knowledge))
             except Exception as error:
                 logger.warning("Could not load saved knowledge for agent planning: %s", error)
-            return "\\n\\n".join(sections)
+            return "\n\n".join(sections)
 
         agent_loop = AgentLoop(
             router=self.tool_router,
