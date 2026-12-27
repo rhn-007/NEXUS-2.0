@@ -138,9 +138,17 @@ class ConversationManager:
 
     def list_conversations(self):
         rows = self.connection.execute("""
-            SELECT conversation_id, MAX(created_at) AS updated_at,
-                   COUNT(*) AS message_count
-            FROM conversation_messages
+            SELECT conversation_id AS id,
+                   COALESCE((
+                       SELECT substr(first.content, 1, 64)
+                       FROM conversation_messages AS first
+                       WHERE first.conversation_id=messages.conversation_id
+                         AND first.role='user'
+                       ORDER BY first.id ASC LIMIT 1
+                   ), 'New conversation') AS title,
+                   COUNT(*) AS messages,
+                   MAX(created_at) AS updated_at
+            FROM conversation_messages AS messages
             GROUP BY conversation_id
             ORDER BY MAX(id) DESC
         """).fetchall()
