@@ -29,6 +29,8 @@ class BrowserTool(BaseTool):
     name = "browser"
 
     description = "Launches Opera, opens websites and performs searches."
+    category = "web"
+    capabilities = ("web_navigation", "web_search")
 
     def __init__(self):
 
