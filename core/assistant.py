@@ -23,6 +23,7 @@ from core.input_manager import InputManager
 from core.intent import IntentFastPath, app_targets_from, greeting_response
 from core.intent_runner import IntentRunner
 from core.planner import IntentPlanner
+from core.agent_loop import AgentLoop
 
 from voice.speaker import Speaker
 
@@ -710,6 +711,14 @@ class NexusAssistant:
             logger.warning(f"Persistent task tracking is unavailable: {error}")
             self.task_manager = None
 
+        agent_loop = AgentLoop(
+            router=self.tool_router,
+            model_url=self.llm.url,
+            model=self.llm.model,
+            task_manager=self.task_manager,
+            observer=self.observer
+        )
+
         return IntentRunner(
             router=self.tool_router,
             fast=self.intent_fast,
@@ -717,7 +726,8 @@ class NexusAssistant:
             run_builtin=self._run_builtin,
             observer=self.observer,
             history=self.action_history,
-            task_manager=self.task_manager
+            task_manager=self.task_manager,
+            agent_loop=agent_loop
         )
 
     def _run_builtin(self, action, value=""):
