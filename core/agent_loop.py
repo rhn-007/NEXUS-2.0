@@ -159,28 +159,30 @@ class AgentLoop:
 
     @staticmethod
     def _verify(tool, arguments, response):
-        """Use an explicit tool verifier when one exists; never infer one."""
+        """Use explicit postcondition evidence; never infer verification."""
         verifier = getattr(tool, "verify", None)
-        if not callable(verifier):
-            data = getattr(response, "data", None) or {}
-            if isinstance(data, dict) and data.get("verified") is True:
-                evidence = data.get("evidence")
-                if evidence:
-                    return True, AgentLoop._clean_observation(evidence)
-            return False, "No independent postcondition verifier is available."
-        try:
-            result = verifier(arguments, response)
-            if isinstance(result, dict):
-                verified = result.get("verified") is True
-                evidence = result.get("evidence") or result.get("message") or ""
-                return verified, AgentLoop._clean_observation(evidence)
-            return bool(result), (
-                "Tool postcondition verifier returned true."
-                if result else "Tool postcondition verifier did not confirm the result."
-            )
-        except Exception as error:
-            logger.warning("Tool verification failed: %s", error)
-            return False, "Verification raised an error; outcome remains unverified."
+        if callable(verifier):
+            try:
+                result = verifier(arguments, response)
+                if isinstance(result, dict):
+                    verified = result.get("verified") is True
+                    evidence = result.get("evidence") or result.get("message") or ""
+                    return verified, AgentLoop._clean_observation(evidence)
+                if result is not None:
+                    return bool(result), (
+                        "Tool postcondition verifier returned true."
+                        if result else "Tool postcondition verifier did not confirm the result."
+                    )
+            except Exception as error:
+                logger.warning("Tool verification failed: %s", error)
+                return False, "Verification raised an error; outcome remains unverified."
+
+        data = getattr(response, "data", None) or {}
+        if isinstance(data, dict) and data.get("verified") is True:
+            evidence = data.get("evidence")
+            if evidence:
+                return True, AgentLoop._clean_observation(evidence)
+        return False, "No independent postcondition verifier is available."
 
     def _record_trace(self, task_id, turn, tool_name, status, duration_ms,
                       verified, summary):
