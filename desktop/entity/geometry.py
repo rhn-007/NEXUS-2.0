@@ -56,7 +56,7 @@ SPARK_TRAIL = 5
 
 # Capacity of the geometry (the highest quality). Lower qualities draw a prefix.
 COUNTS = dict(dust=14000, frags=1500, arcs=90, bands=6, band_points=520,
-              cloud=7800, motes=64, sparks=100, bolts=34, spokes=44, bokeh=14)
+              cloud=7800, motes=64, sparks=100, bolts=46, spokes=60, bokeh=14)
 
 
 def _normalise(vectors):
