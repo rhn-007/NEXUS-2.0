@@ -78,6 +78,17 @@ class IntentRunner:
 
                     return answered
 
+            normalized_request = " ".join(
+                str(text or "").lower().strip(" .!?").split()
+            )
+            if self.agent_loop and normalized_request in {
+                "resume latest task",
+                "resume my latest task",
+                "resume last task",
+            }:
+                path = "agent_resume"
+                return self.agent_loop.resume_latest()
+
             if self.task_manager:
                 try:
                     task_answer = self.task_manager.answer(text)
