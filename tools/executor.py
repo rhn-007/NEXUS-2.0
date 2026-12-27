@@ -1,6 +1,7 @@
 """Centralized NEXUS tool execution with validation and policy checks."""
 import concurrent.futures
 import inspect
+import json
 import logging
 import math
 import re
@@ -40,6 +41,13 @@ class ToolExecutor:
             payload = self._prepare_arguments(arguments, query)
         except TypeError as error:
             return ToolResponse.failure(str(error))
+        try:
+            encoded_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            return ToolResponse.failure("Tool arguments must contain only JSON-compatible values.")
+        if len(encoded_payload) > 16000:
+            return ToolResponse.failure("Tool arguments exceed the 16 KB safety limit.")
+
         error = self._validate_arguments(spec.parameters, payload)
         if error:
             return ToolResponse.failure(error)
