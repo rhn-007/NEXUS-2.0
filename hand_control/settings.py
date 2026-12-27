@@ -21,7 +21,7 @@ class HandSettings:
     tracking_confidence: float = 0.45
     mirror_frames: bool = False
     swap_hands: bool = False
-    activation_seconds: float = 2.0
+    activation_seconds: float = 5.0
     # feature switches
     windows_enabled: bool = True
     nexus_enabled: bool = True
