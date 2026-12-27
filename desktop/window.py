@@ -205,7 +205,7 @@ class NexusWindow(QMainWindow):
 
         self.nav = NavRail()
         self.nav.selected.connect(self._select_page)
-        body.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignVCenter)
+        body.addWidget(self.nav, 0)
 
         self.pages = QStackedWidget()
         self.pages.setObjectName("workspaceStack")
