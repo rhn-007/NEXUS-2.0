@@ -61,6 +61,9 @@ class ToolRegistry:
             timeout_seconds=float(getattr(tool, "timeout_seconds", 30.0) or 30.0),
             capabilities=list(getattr(tool, "capabilities", ()) or ()),
             required_capabilities=list(getattr(tool, "required_capabilities", ()) or ()),
+            cost_estimate=float(getattr(tool, "cost_estimate", 0.0) or 0.0),
+            latency_estimate=float(getattr(tool, "latency_estimate", 0.0) or 0.0),
+            metadata=dict(getattr(tool, "metadata", {}) or {}),
         )
 
     def describe_tools(self, capabilities=None):
@@ -82,6 +85,8 @@ class ToolRegistry:
                 "required_capabilities": list(spec.required_capabilities),
                 "requires_confirmation": spec.requires_confirmation,
                 "timeout_seconds": spec.timeout_seconds,
+                "cost_estimate": spec.cost_estimate,
+                "latency_estimate": spec.latency_estimate,
                 "metadata": dict(spec.metadata),
             })
         return descriptions
