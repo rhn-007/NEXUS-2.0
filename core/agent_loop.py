@@ -625,6 +625,7 @@ class AgentLoop:
                 "value": json.dumps(arguments, ensure_ascii=False, default=str),
                 "command": str(request)[:1200],
             })()
+            step_started = False
             if self.task_manager:
                 try:
                     if task_id is None:
@@ -659,6 +660,12 @@ class AgentLoop:
                 return ToolResult(
                     False,
                     "Task cancellation was requested. The selected tool was not started.",
+                    handled=True
+                )
+            if task_id and not step_started:
+                return ToolResult(
+                    False,
+                    "NEXUS could not persist the step as running, so the tool was not started.",
                     handled=True
                 )
             if not self._task_active(task_id):
