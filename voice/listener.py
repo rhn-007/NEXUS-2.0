@@ -4,8 +4,6 @@ NEXUS Speech Recognition System
 Faster-Whisper Listener with Push-to-Talk Recording
 """
 
-from faster_whisper import WhisperModel
-
 import sounddevice as sd
 import scipy.io.wavfile as wav
 import numpy as np
@@ -29,16 +27,10 @@ class Listener:
 
     def __init__(self):
 
-        print("Loading Whisper model...")
-
-        self.model = WhisperModel(
-            "medium.en",
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=4,
-            num_workers=1
-        )
-
+        # Defer the heavy model load so the desktop can reach its startup
+        # screen immediately. The desktop worker loads it in the background.
+        self.model = None
+        self._model_lock = threading.Lock()
         self.samplerate = 16000
         self.audio_frames = []
         self.stream = None
@@ -49,12 +41,20 @@ class Listener:
         print("Listener ready.")
 
     def load_model(self):
-        """Compatibility hook for the desktop startup worker.
-
-        This core version loads Whisper during Listener construction, so the
-        model is already available when this method is called.
-        """
-        return self.model
+        """Load Whisper once; safe when background startup and transcription race."""
+        with self._model_lock:
+            if self.model is None:
+                print("Loading Whisper model...")
+                from faster_whisper import WhisperModel
+                self.model = WhisperModel(
+                    "medium.en",
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=4,
+                    num_workers=1
+                )
+                print("Whisper model ready.")
+            return self.model
 
     # ======================================================
     def set_language_profile(self, vocabulary=None, corrections=None):
@@ -181,7 +181,7 @@ class Listener:
                     + ", ".join(self.custom_vocabulary)
                 )[:500]
 
-            segments, info = self.model.transcribe(
+            segments, info = self.load_model().transcribe(
                 str(temp_file),
                 **transcription_options
             )
