@@ -154,7 +154,7 @@ class ResearchTool(BaseTool):
 
         # Keep the searchable subject separate from follow-on reasoning tasks.
         follow_on = re.search(
-            r"\\s+(?:and then|then|and)\\s+"
+            r"(?:[.;:]\\s*|\\s+(?:and then|then|and)\\s+)"
             r"(?:calculate|compute|work out|compare|explain|determine|"
             r"estimate|summarize|summarise|write|show)\\b.*$",
             text,
