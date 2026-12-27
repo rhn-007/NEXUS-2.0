@@ -8,6 +8,7 @@ never executed as code or as an operating-system command.
 
 import json
 import logging
+import re
 import time
 
 import requests
@@ -311,7 +312,7 @@ class AgentLoop:
             "requests asking for CPU and memory information, retrieve both the "
             "PC specifications and current usage when those are requested. "
             "Do not claim independent verification unless the observation "
-            "contains explicit verification evidence. Never produce shell 
+            "contains explicit verification evidence. Never produce shell "
             "commands, Python code, or arbitrary executable instructions. "
             f"Maximum tool turns: {max_turns}.\n\n"
             "For legacy tools with a required query string, use the query "
@@ -437,7 +438,7 @@ class AgentLoop:
         allowed = {item["name"] for item in catalog}
         lowered_request = str(request).lower()
         requires_calculation = (
-            len(__import__("re").findall(r"\d+(?:\.\d+)?", lowered_request)) >= 2
+            len(re.findall(r"\d+(?:\.\d+)?", lowered_request)) >= 2
             and any(term in lowered_request for term in (
                 "calculate", "calculation", "percentage", "percent", "compute", "work out"
             ))
