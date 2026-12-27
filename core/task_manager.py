@@ -142,8 +142,8 @@ class TaskManager:
     def add_step(self, task_id, step):
         """Append a step only while a task is queued or actively running."""
         action = _clean(getattr(step, "action", ""), 60)
-        value = _clean(getattr(step, "value", ""), 300)
-        command = _clean(getattr(step, "command", ""), 400)
+        value = _clean(getattr(step, "value", ""), 1600)
+        command = _clean(getattr(step, "command", ""), 1200)
         if not action:
             raise ValueError("A task step requires an action.")
         with self.connection:
