@@ -103,22 +103,32 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(len(self.tool.calls), 1)
         self.assertIn("could not independently verify", result.message)
 
-    def test_agent_must_calculate_before_finalizing_a_multi_part_request(self):
-        from tools.calculator import AgentCalculatorTool
+    def test_agent_executes_multiple_tools_for_a_multi_outcome_task(self):
+        class ReportTool(BaseTool):
+            name = "report"
+            description = "Prepares a short report from the supplied request."
+            category = "writing"
 
-        self.registry.register(AgentCalculatorTool())
-        request = (
-            "Find my CPU and memory information, then calculate the percentage "
-            "if used memory is 8 GB out of 32 GB."
-        )
+            def __init__(self):
+                self.calls = []
+
+            def can_handle(self, query):
+                return "prepare report" in str(query).lower()
+
+            def execute(self, query):
+                self.calls.append(query)
+                return "Report prepared."
+
+        report_tool = ReportTool()
+        self.registry.register(report_tool)
+        request = "Do something useful and prepare a report about the result."
         decisions = [
             {"decision": "tool", "tool": "echo",
              "arguments": {"query": "do something useful"}},
-            {"decision": "final", "message": "The system information is ready."},
-            {"decision": "tool", "tool": "agent_calculator",
-             "arguments": {"query": request}, "match_query": request},
+            {"decision": "tool", "tool": "report",
+             "arguments": {"query": "prepare report about the result"}},
             {"decision": "final",
-             "message": "The system information is ready. The calculation is 8 / 32 × 100 = 25%."},
+             "message": "The requested operation was completed and the report was prepared."},
         ]
         with patch(
             "core.agent_loop.requests.post",
@@ -127,8 +137,16 @@ class AgentLoopTests(unittest.TestCase):
             result = self.agent.run(request)
 
         self.assertTrue(result.success, result.message)
-        self.assertIn("25%", result.message)
         self.assertEqual(len(self.tool.calls), 1)
+        self.assertEqual(report_tool.calls, ["prepare report about the result"])
+        self.assertIn("could not independently verify", result.message)
+
+    def test_agent_system_prompt_has_no_task_specific_completion_rules(self):
+        prompt = self.agent._system_message(self.agent._tool_catalog(), self.agent.max_turns)
+        self.assertNotIn("agent_calculator", prompt)
+        self.assertNotIn("CPU and memory", prompt)
+        self.assertIn("complete request", prompt)
+        self.assertIn("multiple tools", prompt)
 
     def test_explicit_postcondition_evidence_is_reported_as_verified(self):
         self.tool.verify = lambda arguments, response: {
