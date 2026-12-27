@@ -127,6 +127,13 @@ class ToolExecutorTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("finite number", result.message)
 
+    def test_nested_non_finite_numbers_are_rejected(self):
+        result = self.executor.execute(
+            "sum", {"left": 1, "right": 2, "metadata": {"values": [float("inf")]}}
+        )
+        self.assertFalse(result.success)
+        self.assertIn("finite number", result.message)
+
     def test_unsupported_schema_types_are_rejected(self):
         error = ToolExecutor._validate_value(
             "value", "anything", {"type": "unsupported-type"}
