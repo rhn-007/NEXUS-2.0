@@ -75,6 +75,14 @@ class BaseTool(ABC):
             metadata=dict(self.metadata or {}),
         )
 
+    def verify(self, arguments, response):
+        """Optionally verify a postcondition; return None when unsupported.
+
+        Override this in tools that can independently inspect the resulting
+        state. Return a boolean or a mapping with 'verified' and 'evidence'.
+        """
+        return None
+
     @abstractmethod
     def can_handle(self, query: str) -> bool:
         """Determine whether this tool can handle a natural-language request."""
