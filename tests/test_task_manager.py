@@ -79,6 +79,13 @@ class TaskManagerTests(unittest.TestCase):
         self.assertEqual([step["action"] for step in task["steps"]],
                          ["tool:browser", "tool:research"])
 
+    def test_only_untouched_queued_tasks_are_resumable(self):
+        task_id = self.manager.create_task("untouched", self.make_steps())
+        resumable = self.manager.get_resumable_tasks()
+        self.assertEqual([task["task_id"] for task in resumable], [task_id])
+        self.manager.start_step(task_id, 0)
+        self.assertEqual(self.manager.get_resumable_tasks(), [])
+
     def test_agent_traces_are_persisted_without_meeting_codes(self):
         task_id = self.manager.create_task("agent task", self.make_steps())
         trace_id = self.manager.record_trace(
