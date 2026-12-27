@@ -384,7 +384,7 @@ class TaskManager:
         return [self.get_task(row["task_id"]) for row in rows]
 
     def get_resumable_tasks(self, limit=20):
-        """Return only queued tasks whose steps are all still pending.
+        """Return only queued agent tasks whose steps are all still pending.
 
         A running step is never considered resumable because its side effect
         may have occurred before an interruption.
@@ -439,7 +439,7 @@ class TaskManager:
             tasks = self.get_resumable_tasks(10)
             if not tasks:
                 return "There are no tasks that can be safely resumed."
-            return "Tasks safe to resume (no step has started):\n" + "\n".join(
+            return "Agent tasks safe to resume (no step has started):\n" + "\n".join(
                 f"- {task['request']}" for task in tasks
             )
 
