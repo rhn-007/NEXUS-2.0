@@ -129,7 +129,21 @@ class FastPathUnderstandsRequests(unittest.TestCase):
         self.assertEqual(commands("what's 12 times 7"), ["calculate 12 * 7"])
         self.assertEqual(commands("whats 15 percent of 80"), ["calculate (15/100*80)"])
 
-    def test_multi_outcome_pc_information_and_percentage_request(self):
+    def test_percentage_ratios_support_varied_natural_wording(self):
+        requests = [
+            "calculate the percentage represented by 8 GB out of 32 GB",
+            "compute what percentage 8 GB is out of 32 GB",
+            "work out what percent 8 GB is out of 32 GB",
+            "what is the percentage if 8 GB is out of 32 GB",
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                self.assertEqual(commands(request), ["calculate (8/32*100)"])
+
+        # A ratio alone is not assumed to mean a percentage calculation.
+        self.assertEqual(commands("calculate 8 GB out of 32 GB"), [])
+
+    def test_multi_outcome_request_preserves_all_requested_steps(self):
         self.assertEqual(
             commands(
                 "Find my system's CPU and memory information, then calculate "
