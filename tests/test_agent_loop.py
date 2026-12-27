@@ -71,15 +71,20 @@ class AgentLoopTests(unittest.TestCase):
         self.tool = EchoTool()
         self.registry.register(self.tool)
         self.router = ToolRouter(self.registry)
+        self.temp_directory = tempfile.TemporaryDirectory()
+        self.manager = TaskManager(os.path.join(self.temp_directory.name, "agent-tests.db"))
         self.agent = AgentLoop(
             router=self.router,
             model_url="http://localhost:11434/api/chat",
             model="test-model",
+            task_manager=self.manager,
             max_turns=4,
         )
 
     def tearDown(self):
         self.router.close(wait=True)
+        self.manager.close()
+        self.temp_directory.cleanup()
 
     def test_registered_tool_executes_then_agent_returns_grounded_final(self):
         decisions = [
