@@ -163,6 +163,27 @@ class HomePage(QWidget):
 
         painter.setPen(QPen(rgba(AMBER, 125), 2))
         radius = side * 0.495
+        # Layered orbital instrument rings frame the entity without competing
+        # with its particle silhouette.
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(-18)
+        painter.setPen(QPen(rgba(GOLD, 48), 1.0))
+        painter.drawEllipse(QRectF(-side * 0.56, -side * 0.19,
+                                   side * 1.12, side * 0.38))
+        painter.rotate(54)
+        painter.setPen(QPen(rgba(AMBER, 34), 1.0))
+        painter.drawEllipse(QRectF(-side * 0.54, -side * 0.15,
+                                   side * 1.08, side * 0.30))
+        painter.restore()
+        painter.setPen(QPen(rgba(GOLD, 72), 1))
+        for angle in (0, 90, 180, 270):
+            a = math.radians(angle)
+            x1 = cx + math.cos(a) * side * 0.505
+            y1 = cy + math.sin(a) * side * 0.505
+            x2 = cx + math.cos(a) * side * 0.535
+            y2 = cy + math.sin(a) * side * 0.535
+            painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
         arc_rect = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
         for start in (35, 125, 215, 305):
             painter.drawArc(arc_rect, int(start * 16), int(26 * 16))
