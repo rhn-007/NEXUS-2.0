@@ -147,6 +147,9 @@ class AgentLoopTests(unittest.TestCase):
         self.assertNotIn("CPU and memory", prompt)
         self.assertIn("complete request", prompt)
         self.assertIn("multiple tools", prompt)
+        self.assertIn("web_research", prompt)
+        self.assertIn("source names, URLs", prompt)
+        self.assertIn("remaining requested calculations", prompt)
 
     def test_explicit_postcondition_evidence_is_reported_as_verified(self):
         self.tool.verify = lambda arguments, response: {
