@@ -93,6 +93,9 @@ class AgentLoop:
             "contains explicit verification evidence. Never produce shell "
             "commands, Python code, or arbitrary executable instructions. "
             f"Maximum tool turns: {max_turns}.\n\n"
+            "For legacy tools with a required query string, use the query "
+            "argument as a concise canonical command that the selected tool "
+            "can recognize, while preserving the user's actual goal.\n"
             "Registered tools:\n"
             + json.dumps(catalog, ensure_ascii=False)
             + "\n\nJSON shape: "
