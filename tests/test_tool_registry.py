@@ -86,6 +86,10 @@ class ToolRegistryDiscoveryTests(unittest.TestCase):
             [item["name"] for item in self.registry.describe_tools(["local_read"])],
             ["example"],
         )
+        self.assertEqual(
+            [item["name"] for item in self.registry.describe_tools(["LOCAL_READ"])],
+            ["example"],
+        )
         self.assertEqual(self.registry.describe_tools(["unknown"]), [])
 
     def test_legacy_tool_gets_a_compatible_fallback_spec(self):
