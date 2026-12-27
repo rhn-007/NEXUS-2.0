@@ -361,8 +361,8 @@ class CommandBar(QWidget):
         self._generating = False
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
+        outer.setContentsMargins(18, 10, 18, 12)
+        outer.setSpacing(6)
 
         self.hint = QLabel("")
         self.hint.setFont(make_font(11, False, 2.4))
@@ -370,12 +370,12 @@ class CommandBar(QWidget):
         outer.addWidget(self.hint)
 
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(10)
         outer.addLayout(row)
 
         self.mic = QPushButton("MIC")
         self.mic.setFont(make_font(12, True, 2.0))
-        self.mic.setFixedSize(76, 40)
+        self.mic.setFixedSize(72, 44)
         self.mic.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.mic.setToolTip("Hold to talk. Release to send.")
         self.mic.pressed.connect(self.mic_pressed.emit)
@@ -390,12 +390,24 @@ class CommandBar(QWidget):
 
         self.send = QPushButton("SEND")
         self.send.setFont(make_font(12, True, 2.0))
-        self.send.setFixedSize(84, 40)
+        self.send.setFixedSize(88, 44)
         self.send.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.send.clicked.connect(self._send)
         row.addWidget(self.send)
 
         self._refresh()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(QColor(255, 163, 58, 78), 1))
+        painter.setBrush(QBrush(QColor(6, 8, 11, 224)))
+        painter.drawRoundedRect(rect, 15, 15)
+        painter.setPen(QPen(QColor(255, 184, 96, 145), 2))
+        painter.drawLine(QPointF(rect.left() + 18, rect.top() + 1),
+                         QPointF(rect.left() + 48, rect.top() + 1))
+        painter.end()
 
     # -- state -------------------------------------------------------------
 
