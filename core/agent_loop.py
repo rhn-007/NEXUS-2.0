@@ -266,9 +266,22 @@ class AgentLoop:
                         "\n\nExecution note: the tool reported success, but "
                         "NEXUS could not independently verify the resulting state."
                     )
+                failed_attempts = [item for item in observations if not item["success"]]
+                if failed_attempts:
+                    final_message += (
+                        "\n\nSome attempted tool calls failed: "
+                        + "; ".join(
+                            f"{item['tool']}: {item['message']}"
+                            for item in failed_attempts
+                        )
+                    )
                 if task_id:
                     self.task_manager.complete_task(task_id, final_message)
-                return ToolResult(True, final_message, handled=True)
+                return ToolResult(
+                    any(item["success"] for item in observations),
+                    final_message,
+                    handled=True
+                )
 
             if choice != "tool":
                 if not had_action:
