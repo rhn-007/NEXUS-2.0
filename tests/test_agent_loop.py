@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -6,6 +8,7 @@ from tools.base import BaseTool
 from tools.registry import ToolRegistry
 from tools.router import ToolRouter
 from core.agent_loop import AgentLoop
+from core.task_manager import TaskManager
 
 
 class EchoTool(BaseTool):
@@ -94,6 +97,37 @@ class AgentLoopTests(unittest.TestCase):
 
         self.assertTrue(result.success)
         self.assertEqual(len(self.tool.calls), 1)
+
+    def test_agent_execution_and_trace_are_persisted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = TaskManager(os.path.join(directory, "agent.db"))
+            agent = AgentLoop(
+                router=self.router,
+                model_url="http://localhost:11434/api/chat",
+                model="test-model",
+                task_manager=manager,
+                max_turns=3,
+            )
+            decisions = [
+                {"decision": "tool", "tool": "echo",
+                 "arguments": {"query": "do something useful"}},
+                {"decision": "final", "message": "The tool reported completion."},
+            ]
+            try:
+                with patch(
+                    "core.agent_loop.requests.post",
+                    side_effect=[FakeResponse(item) for item in decisions],
+                ):
+                    result = agent.run("please do something useful")
+                tasks = manager.list_tasks(1)
+                self.assertTrue(result.success)
+                self.assertEqual(tasks[0]["status"], "completed")
+                self.assertEqual(tasks[0]["steps"][0]["status"], "completed")
+                traces = manager.get_agent_traces(tasks[0]["task_id"])
+                self.assertEqual(len(traces), 1)
+                self.assertEqual(traces[0]["tool_name"], "echo")
+            finally:
+                manager.close()
 
     def test_tools_requiring_confirmation_are_not_offered_to_agent(self):
         self.registry.register(ProtectedTool())
