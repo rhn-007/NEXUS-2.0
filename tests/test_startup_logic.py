@@ -127,6 +127,27 @@ class FailureAttributionTests(unittest.TestCase):
 
 class LogRoutingTests(unittest.TestCase):
 
+    def test_all_core_initialization_stages_emit_tracker_events(self):
+        from core import assistant as core_assistant
+
+        model = sm.StartupModel()
+        with mock.patch.object(core_assistant.logger, "info") as log_info:
+            for stage_id in sm.CORE_IDS:
+                core_assistant._startup_stage(stage_id, "start", f"{stage_id} starting")
+                core_assistant._startup_stage(stage_id, "done", f"{stage_id} ready")
+
+            self.assertEqual(log_info.call_count, len(sm.CORE_IDS) * 2)
+            for call in log_info.call_args_list:
+                message = call.args[0]
+                extra = call.kwargs["extra"]
+                sm.apply_log(
+                    model, "INFO", "core.assistant", message,
+                    extra["nexus_stage"], extra["nexus_state"]
+                )
+
+        self.assertTrue(all(model.stages[stage_id].status == sm.OK
+                            for stage_id in sm.CORE_IDS))
+
     def test_stage_markers_drive_the_model(self):
         model = sm.StartupModel()
         sm.apply_log(model, "INFO", "core.assistant", "Loading persistent memory...", "memory", "start")
