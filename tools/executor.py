@@ -3,6 +3,7 @@ import concurrent.futures
 import inspect
 import logging
 import math
+import re
 from threading import Lock
 
 from tools.response import ToolResponse
@@ -103,35 +104,111 @@ class ToolExecutor:
     def _validate_arguments(schema, arguments):
         if not isinstance(schema, dict) or schema.get("type", "object") != "object":
             return "Tool parameter schema must describe an object."
-        properties = schema.get("properties", {})
-        if not isinstance(properties, dict):
-            return "Tool parameter schema has invalid properties."
-        required = schema.get("required", [])
-        if not isinstance(required, list):
-            return "Tool parameter schema has invalid required fields."
-        missing = [key for key in required if key not in arguments]
-        if missing:
-            return "Missing required argument(s): " + ", ".join(map(str, missing))
-        if schema.get("additionalProperties", True) is False:
-            unknown = sorted(set(arguments) - set(properties))
-            if unknown:
-                return "Unexpected argument(s): " + ", ".join(unknown)
-        for key, value in arguments.items():
-            definition = properties.get(key)
-            if not isinstance(definition, dict):
-                continue
-            expected = definition.get("type")
-            valid = {
-                "string": lambda v: isinstance(v, str),
-                "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-                "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-                "boolean": lambda v: isinstance(v, bool),
-                "object": lambda v: isinstance(v, dict),
-                "array": lambda v: isinstance(v, list),
-            }.get(expected)
-            if valid and not valid(value):
-                return f"Argument {key!r} must be a {expected}."
+        return ToolExecutor._validate_value("arguments", arguments, schema)
+
+    @staticmethod
+    def _validate_value(name, value, definition):
+        """Validate the JSON Schema subset used by registered NEXUS tools."""
+        if not isinstance(definition, dict):
+            return f"Schema for {name!r} must be an object."
+
+        expected = definition.get("type")
+        if isinstance(expected, list):
+            type_valid = any(
+                ToolExecutor._matches_type(value, item)
+                for item in expected
+            )
+        else:
+            type_valid = (
+                expected is None
+                or ToolExecutor._matches_type(value, expected)
+            )
+        if not type_valid:
+            return f"Argument {name!r} must be a {expected}."
+
+        if "enum" in definition and value not in definition["enum"]:
+            return f"Argument {name!r} must be one of the allowed values."
+        if "const" in definition and value != definition["const"]:
+            return f"Argument {name!r} must equal the required value."
+
+        if isinstance(value, str):
+            if len(value) < int(definition.get("minLength", 0)):
+                return f"Argument {name!r} is shorter than the minimum length."
+            if "maxLength" in definition and len(value) > int(definition["maxLength"]):
+                return f"Argument {name!r} exceeds the maximum length."
+            pattern = definition.get("pattern")
+            if pattern:
+                try:
+                    if re.search(str(pattern), value) is None:
+                        return f"Argument {name!r} does not match the required pattern."
+                except re.error:
+                    return f"Schema for {name!r} contains an invalid pattern."
+
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if "minimum" in definition and value < definition["minimum"]:
+                return f"Argument {name!r} is below the minimum value."
+            if "maximum" in definition and value > definition["maximum"]:
+                return f"Argument {name!r} exceeds the maximum value."
+
+        if isinstance(value, list):
+            if len(value) < int(definition.get("minItems", 0)):
+                return f"Argument {name!r} has too few items."
+            if "maxItems" in definition and len(value) > int(definition["maxItems"]):
+                return f"Argument {name!r} has too many items."
+            item_schema = definition.get("items")
+            if isinstance(item_schema, dict):
+                for index, item in enumerate(value):
+                    error = ToolExecutor._validate_value(
+                        f"{name}[{index}]", item, item_schema
+                    )
+                    if error:
+                        return error
+
+        if isinstance(value, dict):
+            properties = definition.get("properties", {})
+            if not isinstance(properties, dict):
+                return f"Schema for {name!r} has invalid properties."
+            required = definition.get("required", [])
+            if not isinstance(required, list):
+                return f"Schema for {name!r} has invalid required fields."
+            missing = [key for key in required if key not in value]
+            if missing:
+                return (
+                    f"Missing required argument(s) in {name}: "
+                    + ", ".join(map(str, missing))
+                )
+            additional = definition.get("additionalProperties", True)
+            if additional is False:
+                unknown = sorted(set(value) - set(properties))
+                if unknown:
+                    return f"Unexpected argument(s) in {name}: " + ", ".join(unknown)
+            for key, item in value.items():
+                child_schema = properties.get(key)
+                if isinstance(child_schema, dict):
+                    error = ToolExecutor._validate_value(
+                        f"{name}.{key}", item, child_schema
+                    )
+                    if error:
+                        return error
+                elif isinstance(additional, dict):
+                    error = ToolExecutor._validate_value(
+                        f"{name}.{key}", item, additional
+                    )
+                    if error:
+                        return error
         return None
+
+    @staticmethod
+    def _matches_type(value, expected):
+        return {
+            "string": lambda v: isinstance(v, str),
+            "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+            "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+            "boolean": lambda v: isinstance(v, bool),
+            "object": lambda v: isinstance(v, dict),
+            "array": lambda v: isinstance(v, list),
+            "null": lambda v: v is None,
+        }.get(expected, lambda v: True)(value)
 
     @staticmethod
     def _build_call(tool, arguments):
