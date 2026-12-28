@@ -22,7 +22,8 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-from core.requirements import needs_research
+from core.requirements import asks_for_current, needs_research
+from research import ranking
 from tools.base import BaseTool
 from tools.response import ToolResponse
 from research.pipeline import ResearchPipeline
@@ -179,6 +180,7 @@ class ResearchTool(BaseTool):
         text = re.split(
             r"(?:[.;?]\s+|,?\s+(?:and then|then|and)\s+)"
             r"(?=(?:calculate|compute|work out|compare|explain|determine|"
+            r"find|provide|cite|include|list|"
             r"estimate|summari[sz]e|write|show|tell|what|how)\b)",
             text, maxsplit=1, flags=re.IGNORECASE
         )[0]
@@ -360,8 +362,24 @@ class ResearchTool(BaseTool):
 
         return results
 
+    def _search_results(self, page, topic):
+        """Search, make sure a primary source is looked for, and put it first."""
+        results = self._search_web(page, topic)
+        if results and asks_for_current(topic) and not any(
+            ranking.authority(item["url"], topic) == 2 for item in results
+        ):
+            seen = {item["url"] for item in results}
+            results += [
+                item for item in self._search_web(page, topic + " official")
+                if item["url"] not in seen
+                and ranking.authority(item["url"], topic) == 2
+            ]
+        results.sort(key=lambda item: ranking.authority(item["url"], topic),
+                     reverse=True)
+        return results[:self.max_results]
+
     @staticmethod
-    def _clean_page_text(text):
+    def _clean_page_text(text, keep_short=False):
         """Remove common boilerplate and normalize extracted article text."""
         lines = []
         seen = set()
@@ -374,7 +392,10 @@ class ResearchTool(BaseTool):
         )
         for raw_line in str(text or "").splitlines():
             line = " ".join(raw_line.split()).strip()
-            if len(line) < 35 or line.casefold() in seen:
+            # Official pages list versions and figures on short lines.
+            short = len(line) < 35 and not (
+                keep_short and re.search(r"\d|[A-Z][a-z]+", line))
+            if short or line.casefold() in seen:
                 continue
             lowered = line.casefold()
             if any(marker in lowered for marker in boilerplate):
@@ -412,7 +433,7 @@ class ResearchTool(BaseTool):
                 return match.group(1)
         return ""
 
-    def _extract_page(self, page, url):
+    def _extract_page(self, page, url, topic=""):
         if not self._is_public_http_url(url):
             return None
 
@@ -453,8 +474,11 @@ class ResearchTool(BaseTool):
         if not main:
             return None
 
-        text = self._clean_page_text(main.get_text("\n", strip=True))
-        if len(text) < 350 or self._looks_like_listing_page(title, text):
+        official = bool(topic) and ranking.authority(final_url, topic) == 2
+        text = self._clean_page_text(main.get_text("\n", strip=True),
+                                     keep_short=official)
+        if len(text) < 350 or (
+                not official and self._looks_like_listing_page(title, text)):
             return None
 
         # Reject pages dominated by short link-like fragments or repeated
@@ -470,6 +494,7 @@ class ResearchTool(BaseTool):
             "source": urlparse(final_url).netloc,
             "publisher": urlparse(final_url).netloc,
             "content": text[:self.max_page_chars],
+            "full_text": text[:40000],
             "extraction_type": "article" if candidates else "main_content",
         }
 
@@ -549,7 +574,7 @@ class ResearchTool(BaseTool):
                         self._guard_browser_request
                     )
 
-                    search_results = self._search_web(page, topic)
+                    search_results = self._search_results(page, topic)
 
                     if not search_results:
                         return []
@@ -560,7 +585,8 @@ class ResearchTool(BaseTool):
                         try:
                             extracted = self._extract_page(
                                 page,
-                                result["url"]
+                                result["url"],
+                                topic
                             )
 
                             if extracted:
@@ -665,9 +691,18 @@ class ResearchTool(BaseTool):
                 if knowledge_id is not None:
                     saved_count = 1
 
+            # Same order as the SOURCE numbers in the brief.
+            ranked = ranking.rank(accepted_pages or pages, topic)
+            found = ranking.findings(topic, query, ranked)
+            stated = ranking.describe(found)
+            if found and ranking.conflicting(found):
+                stated += "\nThe sources disagree; the first line is preferred."
+
+            # Stated facts come first so a shortened view still has them.
             result_message = (
                 f"Research results for: {topic}\n\n"
-                f"{summary}\n\n"
+                + (f"Stated by the sources:\n{stated}\n\n" if stated else "")
+                + f"{summary}\n\n"
                 f"Sources extracted: {len(pages)}\n"
                 f"New knowledge entries saved: {saved_count}\n"
                 "Saved entries remain UNVERIFIED until reviewed."
@@ -689,13 +724,16 @@ class ResearchTool(BaseTool):
                     "url": str(page.get("url") or ""),
                     "publisher": str(page.get("publisher") or ""),
                     "published_at": str(page.get("published_at") or ""),
+                    "number": number,
+                    "official": ranking.authority(page.get("url"), topic) == 2,
                 }
-                for page in (accepted_pages or pages)[:5]
+                for number, page in enumerate(ranked[:5], 1)
                 if page.get("url")
             ]
             return ToolResponse.success(
                 result_message,
                 {"summary": summary.strip(), "sources": sources,
+                 "findings": found, "stated": stated,
                  "retrieved_at": time.strftime("%Y-%m-%d")},
             )
 

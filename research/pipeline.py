@@ -1,8 +1,10 @@
 """Adaptive research orchestration built around the local Ollama model."""
 import logging
 import re
+import time
 from urllib.parse import urlparse
 
+from research import ranking
 from research.store import ResearchStore
 
 logger = logging.getLogger(__name__)
@@ -95,7 +97,8 @@ class ResearchPipeline:
                 len(content) < 350
                 or len(words) < 65
                 or len(set(words)) < 3
-                or score < self.MIN_RELEVANCE_SCORE
+                or (score < self.MIN_RELEVANCE_SCORE
+                    and ranking.authority(canonical_url, topic) < 2)
                 or not canonical_url
                 or canonical_url in seen_urls
                 or digest in seen_hashes
@@ -115,11 +118,10 @@ class ResearchPipeline:
             return None, session_id, 0
 
         # Keep the local-model prompt compact to avoid unnecessary inference time.
-        selected = sorted(
-            accepted,
-            key=lambda item: item[1].get("relevance_score", 0),
-            reverse=True
-        )[:self.MAX_ANALYSIS_SOURCES]
+        selected = [
+            (None, page) for page in ranking.rank(
+                [page for _, page in accepted], topic)
+        ][:self.MAX_ANALYSIS_SOURCES]
 
         source_blocks = []
         for index, (_, page) in enumerate(selected, 1):
@@ -135,7 +137,10 @@ class ResearchPipeline:
 
         prompt = (
             f"Research topic: {topic}\n"
-            f"User request: {query}\n\n"
+            f"User request: {query}\n"
+            f"Today's date: {time.strftime('%Y-%m-%d')}. Sources are listed best "
+            "first; when they disagree, prefer the official and most recent one "
+            "and say that they disagree.\n\n"
             "Write a clear, useful research brief based only on the supplied sources. "
             "Address every distinct aspect the user requested, including development, "
             "applications, enabling technologies, challenges, and impacts when those "

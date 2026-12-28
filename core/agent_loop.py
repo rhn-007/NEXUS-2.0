@@ -19,6 +19,7 @@ from core import evidence as evidence_checks
 from core.requirements import (
     asks_for_current,
     calculation_expressions,
+    content_words,
     echoes_request,
     has_subject,
     required_capabilities,
@@ -509,10 +510,20 @@ class AgentLoop:
             if pending is not None:
                 decision, pending = pending, None
             else:
+                if state.satisfied() and not state.told_done:
+                    state.told_done = True
+                    messages.append({"role": "user", "content": (
+                        "Every required operation has succeeded. Do not repeat "
+                        "them. Reply with decision 'final', combining all the "
+                        "results, unless the request asks for a different action "
+                        "that has not been done."
+                    )})
                 try:
                     decision = self._ask_model(messages)
                 except Exception as error:
                     logger.warning("Agent planning failed on turn %s: %s", turn, error)
+                    if state.satisfied():
+                        return self._finish(state, self._observed_answer(state))
                     # Do not fall back to model memory or drop part of the
                     # request: run what can be run without the planner.
                     pending = self._forced_step(state)
@@ -607,6 +618,8 @@ class AgentLoop:
                 if not answer:
                     # Tools already ran: returning None would let the caller
                     # run the same actions again.
+                    if state.satisfied():
+                        return self._finish(state, self._observed_answer(state))
                     state.planner_failed = True
                     break
                 return self._finish(state, answer)
@@ -617,12 +630,24 @@ class AgentLoop:
                     continue
                 if not state.observations:
                     return None
+                if state.satisfied():
+                    return self._finish(state, self._observed_answer(state))
                 state.planner_failed = True
                 break
 
+            ran = len(state.executed)
             stop = self._execute_step(state, decision, messages)
             if stop is not None:
                 return stop
+            state.stalls = 0 if len(state.executed) > ran else state.stalls + 1
+            # Nothing left to do, or the planner keeps proposing nothing new.
+            if state.stalls and not state.unattempted() and (
+                state.satisfied()
+                or (state.stalls >= 2
+                    and any(item["success"] for item in state.observations))
+            ):
+                logger.info("Agent turn %s: stopping, no new work proposed", turn)
+                return self._finish(state, self._observed_answer(state))
 
         return self._give_up(state)
 
@@ -743,6 +768,13 @@ class AgentLoop:
             return ("That exact tool call has already been attempted. Do not repeat "
                     "it; choose another safe approach or finish with the limitation.")
         read_only = bool(spec.metadata.get("read_only"))
+        if state.satisfied() and state.adds_nothing(spec, arguments):
+            return "That work has already succeeded. Give the final answer."
+        if spec.category == "calculation":
+            outdated = state.outdated_figures(arguments)
+            if outdated:
+                return ("Use the preferred figure from the sources, " + outdated +
+                        ", not an older or weaker one.")
         if tool_name in state.blocked_tools:
             return ("This tool has already failed during this task. Do not retry it "
                     "with altered arguments; choose a different safe tool or "
@@ -886,6 +918,7 @@ class AgentLoop:
             "full": message[:MAX_ANSWER_CHARS],
             "data": data,
             "capabilities": set(spec.capabilities),
+            "arguments": arguments,
             "read_only": bool(spec.metadata.get("read_only")),
         })
         if success and spec.metadata.get("external_content"):
@@ -1014,7 +1047,12 @@ class AgentLoop:
             if item["success"] and "calculation" in item["capabilities"]
         ]
         if calculations:
-            lines.append("Calculated: " + "; ".join(calculations))
+            lines.append("Calculated: " + "; ".join(dict.fromkeys(calculations)))
+        stated = [item["data"].get("stated") for item in state.observations
+                  if item["success"] and item["data"].get("stated")]
+        if stated:
+            lines.append("What the sources state (not independently verified):\n"
+                         + "\n".join(stated))
         sources = {}
         retrieved = ""
         dated = []
@@ -1030,6 +1068,10 @@ class AgentLoop:
                         dated.append(published)
                         title += (f" (page dated {published})" if published
                                   else " (no publication date found)")
+                    if source.get("official"):
+                        title += " [official]"
+                    if source.get("number"):
+                        title = f"[{source['number']}] {title}"
                     sources[source["url"]] = title
         if sources:
             heading = "Sources" + (f" (retrieved {retrieved})" if retrieved else "")
@@ -1041,7 +1083,16 @@ class AgentLoop:
                 "date the facts refer to."
             )
             this_year = time.localtime().tm_year
-            if dated and not any(
+            figures = [f for item in state.observations
+                       for f in (item["data"].get("findings") or [])[:1]
+                       if f.get("kind") == "figure"]
+            if figures:
+                if any(f["year"] < this_year - 1 or f["projection"] for f in figures):
+                    lines.append(
+                        "The sources do not establish a current figure: the "
+                        "best one found is old, undated or a projection."
+                    )
+            elif dated and not any(
                 value[:4].isdigit() and int(value[:4]) >= this_year - 1
                 for value in dated
             ):
@@ -1071,6 +1122,14 @@ class AgentLoop:
                     "\n\nUnverified figures (not found in any tool result, treat as "
                     "my own estimate): " + ", ".join(unsupported)
                 )
+        for item in observations:
+            found = item["data"].get("findings") or []
+            if (found and found[0].get("kind") == "version"
+                    and not re.search(rf"(?<![\d.]){re.escape(found[0]['value'])}(?![\d]|\.\d)", answer)):
+                # The model's wording missed the newest release the sources state.
+                when = found[0]["date"] or "release date not stated"
+                answer = (f"The newest stable version in the retrieved sources is "
+                          f"{found[0]['value']} ({when}).")
         spoken = answer
         if any(
             item["success"] and not item["verified"] and not item["read_only"]
@@ -1092,6 +1151,15 @@ class AgentLoop:
             answer += "\n\nNot completed: " + ", ".join(
                 name.replace("_", " ") for name in incomplete
             ) + "."
+        # Results the model left out of its wording are still reported.
+        omitted = [
+            item["full"] for item in observations
+            if item["success"] and "system_read" in item["capabilities"]
+            and item["full"] not in answer
+        ]
+        if omitted:
+            answer += "\n\nFrom this PC: " + " ".join(dict.fromkeys(omitted))
+            spoken += " " + " ".join(dict.fromkeys(omitted))
         appendix = self._appendix(state)
         if appendix:
             answer += "\n\n" + appendix
@@ -1117,6 +1185,8 @@ class AgentLoop:
 
     def _give_up(self, state):
         """Stopped without a final answer: report exactly what did happen."""
+        if state.satisfied():
+            return self._finish(state, self._observed_answer(state))
         if state.task_id:
             self._set_task_status(
                 state.task_id, "failed",
@@ -1177,6 +1247,8 @@ class _Run:
         self.forced = set()
         self.pushbacks = 0
         self.asks_rejected = 0
+        self.told_done = False
+        self.stalls = 0
         self.started = time.perf_counter()
 
     def unattempted(self):
@@ -1190,6 +1262,48 @@ class _Run:
             item["success"] and capability in item["capabilities"]
             for item in self.observations
         )
+
+    def satisfied(self):
+        """Every kind of work the request needs has succeeded."""
+        return bool(self.required) and all(map(self.succeeded, self.required))
+
+    def adds_nothing(self, spec, arguments):
+        """True when a call would only redo work of a kind already done."""
+        wanted = set(spec.capabilities)
+        done = [item for item in self.observations
+                if item["success"] and wanted & item["capabilities"]]
+        if not wanted or not all(map(self.succeeded, wanted)):
+            return False
+        calculation = spec.category == "calculation"
+        pattern = r"\d+(?:\.\d+)?" if calculation else r"[a-z0-9]+"
+
+        def words(value):
+            text = " ".join(map(str, value.values())) if isinstance(value, dict) else value
+            return set(re.findall(pattern, re.sub(r"(?<=\d),(?=\d{3})", "", str(text).casefold())))
+
+        relevant = words(self.request) if calculation else set(content_words(self.request))
+        if calculation:
+            for item in self.observations:
+                relevant |= words(item["full"])
+        used = set()
+        for item in done:
+            used |= words(item["arguments"])
+        return not (words(arguments) & relevant) - used
+
+    def outdated_figures(self, arguments):
+        """The preferred figure, when a calculation uses a different one."""
+        operands = [value for value, _ in evidence_checks.numbers(
+            " ".join(map(str, arguments.values())))]
+        for item in self.observations:
+            found = item["data"].get("findings") or []
+            if not found or found[0].get("kind") != "figure":
+                continue
+            preferred = found[0]["amount"]
+            others = [f["amount"] for f in found[1:]
+                      if abs(f["amount"] - preferred) > 0.005 * preferred]
+            if any(value in others for value in operands):
+                return found[0]["value"]
+        return ""
 
     def sources(self):
         """Text an answer may legitimately take figures and links from."""
