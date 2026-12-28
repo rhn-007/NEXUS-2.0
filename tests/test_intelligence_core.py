@@ -23,6 +23,7 @@ from tools.registry import ToolRegistry
 from tools.research import ResearchTool
 from tools.response import ToolResponse
 from tools.router import ToolRouter
+from tools.system_info import detect_topics
 
 
 class FakeResearch(ResearchTool):
@@ -32,6 +33,7 @@ class FakeResearch(ResearchTool):
         self.summary = summary
         self.fail = fail
         self.topics = []
+        self.published = None
 
     def research_topic(self, topic, research_question=None):
         self.topics.append(topic)
@@ -39,10 +41,12 @@ class FakeResearch(ResearchTool):
             return ToolResponse.failure("Please provide a research topic.")
         if self.fail:
             return ToolResponse.failure("The search engine returned nothing.")
+        source = {"title": "Widget report", "url": "https://example.org/w"}
+        if self.published is not None:
+            source["published_at"] = self.published
         return ToolResponse.success(
             f"Research results for: {topic}\n\n{self.summary}",
-            {"sources": [{"title": "Widget report", "url": "https://example.org/w"}],
-             "retrieved_at": "2026-01-02"},
+            {"sources": [source], "retrieved_at": "2026-01-02"},
         )
 
 
@@ -430,6 +434,173 @@ class Routing(Harness):
         self.runner(Agent()).resolve(
             "research widget sales and then calculate 10% of that figure")
         self.assertEqual(len(seen), 1)
+
+
+class PcInfo(BaseTool):
+    """The real system tool's matcher, with fixed readings."""
+
+    name = "system"
+    description = "Reads this PC."
+    capabilities = ("system_read",)
+    metadata = {"read_only": True}
+
+    def __init__(self):
+        self.calls = []
+
+    def can_handle(self, query):
+        return bool(detect_topics(query))
+
+    def execute(self, query):
+        self.calls.append(query)
+        return ToolResponse.success("This PC has a Test CPU and 16 GB of RAM.")
+
+
+def ask(message):
+    return {"decision": "ask", "message": message}
+
+
+class Clarification(Harness):
+    """Driven through IntentRunner.resolve, as the application does it."""
+
+    MIXED = ("Find my computer's CPU model and total RAM. Also calculate "
+             "15 percent of 240 and explain the result.")
+
+    class NoPlanner:
+        def plan(self, text, recent=None):
+            raise AssertionError("fixed planner should not be reached")
+
+    def setUp(self):
+        super().setUp()
+        self.pc = PcInfo()
+        self.registry.register(self.pc)
+
+    def resolve(self, request, *decisions):
+        """A queue of model decisions; the last one repeats for ever."""
+        queue = list(decisions)
+
+        def post(url, json=None, timeout=None):
+            self.sent.append([m["content"] for m in json["messages"]])
+            item = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(item, Exception):
+                raise item
+            return Reply(item)
+
+        runner = IntentRunner(self.router, IntentFastPath(), self.NoPlanner(),
+                              lambda *args: "", agent_loop=self.agent)
+        with patch("core.agent_loop.requests.post", side_effect=post):
+            return runner.resolve(request)
+
+    def test_complete_current_fact_question_is_not_handed_back(self):
+        request = ("What is the latest version of Gadget? Find the release "
+                   "date and sources.")
+        result = self.resolve(
+            request,
+            ask("What is the latest version of Gadget and where can I find "
+                "the release date and sources?"),
+            call("research", query=request),
+            final("Gadget's count is 1,200."),
+        )
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(len(self.research.topics), 1)
+        self.assertIn("https://example.org/w", result.message)
+        self.assertIn("Do not ask that", self.sent[1][-1])
+
+    def test_model_that_only_asks_still_gets_research_done_once(self):
+        result = self.resolve("What is the latest widget count?",
+                              ask("Which widget count would you like?"))
+        self.assertEqual(len(self.research.topics), 1)
+        self.assertIn("1,200", result.message)
+        self.assertNotIn("would you like", result.message)
+        self.assertLessEqual(len(self.sent), 4)
+
+    def test_genuinely_incomplete_request_may_still_ask(self):
+        result = self.resolve("What is the latest price?",
+                              ask("The price of which product?"))
+        self.assertEqual(result.message, "The price of which product?")
+        self.assertEqual(self.research.topics, [])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_independent_tasks_both_run_when_the_model_only_echoes(self):
+        result = self.resolve(self.MIXED, ask(self.MIXED))
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(len(self.pc.calls), 1)
+        self.assertIn("16 GB", result.message)
+        self.assertIn("(15/100*240) = 36", result.message)
+        self.assertLessEqual(len(self.sent), 5)
+
+    def test_independent_tasks_reach_the_agent_without_a_dependency_word(self):
+        result = self.resolve(
+            "Find my computer's CPU model and total RAM. Also calculate 15 "
+            "percent of 240.",
+            call("system", query="get cpu model"),
+            final("Your PC has a Test CPU."),
+            call("agent_calculator", expression="15/100*240"),
+            final("Test CPU, 16 GB RAM; 15% of 240 is 36."),
+        )
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(len(self.pc.calls), 1)
+        self.assertIn("= 36", result.message)
+
+    def test_independent_tasks_both_run_when_the_model_times_out(self):
+        result = self.resolve(self.MIXED, requests.Timeout("slow"))
+        self.assertEqual(len(self.pc.calls), 1)
+        self.assertIn("= 36", result.message)
+
+    def test_asking_for_your_sources_does_not_turn_research_off(self):
+        request = ("Find the current population of Freedonia and calculate 3 "
+                   "percent of it. Explain the calculation and provide your "
+                   "sources.")
+        self.research.summary = "The population was 4,000,000 in 2026."
+        result = self.resolve(
+            request,
+            call("research", query=request),
+            call("agent_calculator", expression="4000000*3/100"),
+            final("4,000,000 people (2026); 3% is 120,000."),
+        )
+        self.assertTrue(result.success, result.message)
+        self.assertEqual(self.research.topics, ["population of Freedonia"])
+        self.assertIn("4000000*3/100 = 120000", result.message)
+        self.assertIn("retrieval date is when NEXUS fetched", result.message)
+
+    def test_repeated_ask_after_a_side_effect_never_repeats_it(self):
+        result = self.resolve(
+            "find the latest widget count and note it",
+            call("notes", query="note the widget count"),
+            ask("Find the latest widget count and note it?"),
+        )
+        self.assertEqual(len(self.notes.calls), 1)
+        self.assertEqual(len(self.research.topics), 1)
+        self.assertIn("1,200", result.message)
+        self.assertLessEqual(len(self.sent), 5)
+
+
+class Dates(Harness):
+    def test_page_dates_are_shown_and_old_ones_are_not_called_current(self):
+        self.research.published = "2023-05-01"
+        result = self.run_agent("What is the latest widget count?",
+                                call("research", topic="widget count"),
+                                final("It is 1,200."))
+        self.assertIn("page dated 2023-05-01", result.message)
+        self.assertIn("can't confirm these figures are current", result.message)
+
+    def test_missing_page_date_is_stated(self):
+        self.research.published = ""
+        result = self.run_agent("What is the latest widget count?",
+                                call("research", topic="widget count"),
+                                final("It is 1,200."))
+        self.assertIn("no publication date found", result.message)
+
+    def test_publication_date_is_read_from_page_markup(self):
+        from bs4 import BeautifulSoup
+        for html, expected in (
+            ('<meta property="article:published_time" content="2025-03-04T10:00:00Z">',
+             "2025-03-04"),
+            ('<script type="application/ld+json">{"datePublished": "2024-01-09"}</script>',
+             "2024-01-09"),
+            ("<p>Updated 2026</p>", ""),
+        ):
+            soup = BeautifulSoup(html, "html.parser")
+            self.assertEqual(ResearchTool._publication_date(soup), expected)
 
 
 if __name__ == "__main__":

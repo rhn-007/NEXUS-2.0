@@ -392,6 +392,26 @@ class ResearchTool(BaseTool):
         )
         return any(marker in sample for marker in markers)
 
+    @staticmethod
+    def _publication_date(soup):
+        """The date a page states for itself as YYYY-MM-DD, or ""."""
+        candidates = []
+        for key in ("article:modified_time", "article:published_time",
+                    "dateModified", "datePublished"):
+            for attribute in ("property", "name", "itemprop"):
+                node = soup.find(attrs={attribute: key})
+                if node:
+                    candidates.append(node.get("content") or node.get("datetime"))
+        for script in soup.find_all("script", type="application/ld+json"):
+            candidates.extend(re.findall(
+                r'"date(?:Modified|Published)"\s*:\s*"([^"]+)"',
+                script.get_text()))
+        for value in candidates:
+            match = re.match(r"\s*((?:19|20)\d\d-\d\d-\d\d)", str(value or ""))
+            if match:
+                return match.group(1)
+        return ""
+
     def _extract_page(self, page, url):
         if not self._is_public_http_url(url):
             return None
@@ -409,6 +429,8 @@ class ResearchTool(BaseTool):
             return None
 
         soup = BeautifulSoup(page.content(), "html.parser")
+        # Read before scripts and headers, which carry it, are removed.
+        published_at = self._publication_date(soup)
         for element in soup.select(
             "script, style, nav, footer, header, form, noscript, svg, "
             "iframe, aside, [role='navigation'], [role='banner'], "
@@ -443,6 +465,7 @@ class ResearchTool(BaseTool):
 
         return {
             "title": title[:250],
+            "published_at": published_at,
             "url": final_url,
             "source": urlparse(final_url).netloc,
             "publisher": urlparse(final_url).netloc,
@@ -665,6 +688,7 @@ class ResearchTool(BaseTool):
                     "title": str(page.get("title") or "")[:200],
                     "url": str(page.get("url") or ""),
                     "publisher": str(page.get("publisher") or ""),
+                    "published_at": str(page.get("published_at") or ""),
                 }
                 for page in (accepted_pages or pages)[:5]
                 if page.get("url")

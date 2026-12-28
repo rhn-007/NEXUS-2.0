@@ -16,7 +16,13 @@ import requests
 
 from ai.ollama import get_keep_alive
 from core import evidence as evidence_checks
-from core.requirements import required_capabilities
+from core.requirements import (
+    asks_for_current,
+    calculation_expressions,
+    echoes_request,
+    has_subject,
+    required_capabilities,
+)
 from tools.router import ToolResult
 from utils.logger import setup_logger
 
@@ -507,9 +513,9 @@ class AgentLoop:
                     decision = self._ask_model(messages)
                 except Exception as error:
                     logger.warning("Agent planning failed on turn %s: %s", turn, error)
-                    # Fresh facts must not fall back to model memory: run the
-                    # research capability directly when the planner cannot.
-                    pending = self._forced_research(state)
+                    # Do not fall back to model memory or drop part of the
+                    # request: run what can be run without the planner.
+                    pending = self._forced_step(state)
                     if pending is not None:
                         continue
                     if not state.observations:
@@ -521,15 +527,59 @@ class AgentLoop:
                 return self._cancelled("No additional tools were started.")
 
             choice = decision.get("decision")
+            # Decision shape only: never the request, arguments or results.
+            logger.info(
+                "Agent turn %s: decision=%s tool=%s still_needed=%s",
+                turn,
+                choice if choice in ("tool", "ask", "final") else "invalid",
+                decision.get("tool") if decision.get("tool") in state.allowed else "-",
+                sorted(state.unattempted())
+            )
             if choice == "ask":
                 question = self._clean_observation(decision.get("message"))
                 if not question:
                     if not state.observations:
+                        pending = self._forced_step(state)
+                        if pending is not None:
+                            continue
                         return None
                     return ToolResult(
                         False, "The agent could not determine what information was missing.",
                         handled=True
                     )
+                ready = self._ready(state)
+                echo = echoes_request(question, state.request)
+                # A question is unnecessary when work can start as written, or
+                # when it only repeats the request back.
+                if ready or echo or (state.asks_rejected and not state.unattempted()
+                                     and state.observations):
+                    logger.info(
+                        "Agent turn %s: rejected 'ask' (ready=%s, repeats_request=%s)",
+                        turn, sorted(ready), echo
+                    )
+                    if not state.asks_rejected and turn < self.max_turns:
+                        state.asks_rejected += 1
+                        self._correct(messages, decision, (
+                            "Do not ask that. The request already gives what is "
+                            "needed. " + (
+                                "Call a tool with these capabilities now: "
+                                + ", ".join(sorted(ready)) + "."
+                                if ready else
+                                "Call a suitable tool, or give the final answer "
+                                "from the observations."
+                            )
+                        ))
+                        continue
+                    pending = self._forced_step(state)
+                    if pending is not None:
+                        continue
+                    if state.observations:
+                        return self._finish(state, self._observed_answer(state))
+                    if echo:
+                        return None
+                if state.observations:
+                    # Keep what was already done alongside the question.
+                    question = self._observed_answer(state) + "\n\n" + question
                 if state.task_id:
                     self._set_task_status(
                         state.task_id, "failed",
@@ -548,7 +598,7 @@ class AgentLoop:
                             ". Call it now."
                         ))
                         continue
-                    pending = self._forced_research(state)
+                    pending = self._forced_step(state)
                     if pending is not None:
                         continue
                 answer = str(decision.get("message") or "").strip()
@@ -562,6 +612,9 @@ class AgentLoop:
                 return self._finish(state, answer)
 
             if choice != "tool":
+                pending = self._forced_step(state)
+                if pending is not None:
+                    continue
                 if not state.observations:
                     return None
                 state.planner_failed = True
@@ -628,19 +681,58 @@ class AgentLoop:
         })
         messages.append({"role": "user", "content": text})
 
-    def _forced_research(self, state):
-        """One deterministic research call when required and never attempted."""
-        if "web_research" not in state.unattempted() or state.forced:
-            return None
-        state.forced = True
-        for item in state.catalog:
-            if "web_research" in item["capabilities"]:
-                return {
-                    "decision": "tool",
-                    "tool": item["name"],
-                    "arguments": {"query": state.request},
-                }
+    @staticmethod
+    def _ready(state):
+        """Required, unattempted capabilities the request fully specifies."""
+        ready = set()
+        for capability in state.unattempted():
+            if capability == "system_read":
+                ready.add(capability)
+            elif capability == "web_research" and has_subject(state.request):
+                ready.add(capability)
+            elif capability == "calculation" and (
+                calculation_expressions(state.request)
+                or state.succeeded("web_research")
+            ):
+                ready.add(capability)
+        return ready
+
+    def _forced_step(self, state):
+        """One deterministic read-only call for required work never attempted."""
+        ready = self._ready(state)
+        for capability in ("system_read", "web_research", "calculation"):
+            if capability not in ready or capability in state.forced:
+                continue
+            arguments = {"query": state.request}
+            if capability == "calculation":
+                expressions = calculation_expressions(state.request)
+                # A figure that depends on another result is never guessed.
+                if len(expressions) != 1:
+                    continue
+                arguments = {"expression": expressions[0]}
+            for item in state.catalog:
+                if capability not in item["capabilities"]:
+                    continue
+                spec = self.router.registry.get_spec(item["name"])
+                if capability != "web_research" and not (
+                    spec and spec.metadata.get("read_only")
+                ):
+                    continue
+                state.forced.add(capability)
+                logger.info("Running required capability without the planner: %s",
+                            capability)
+                return {"decision": "tool", "tool": item["name"],
+                        "arguments": arguments}
         return None
+
+    @staticmethod
+    def _observed_answer(state):
+        """An answer made only of what successful tools returned."""
+        parts = [
+            item["full"] for item in state.observations
+            if item["success"] and "calculation" not in item["capabilities"]
+        ]
+        return "\n\n".join(parts) or "Here is what the tools returned."
 
     def _reject_reason(self, state, tool_name, spec, arguments, match_query):
         """Why this call must not run, or "" when it may."""
@@ -925,17 +1017,38 @@ class AgentLoop:
             lines.append("Calculated: " + "; ".join(calculations))
         sources = {}
         retrieved = ""
+        dated = []
         for item in state.observations:
             if not item["success"]:
                 continue
             retrieved = item["data"].get("retrieved_at") or retrieved
             for source in item["data"].get("sources", []):
                 if isinstance(source, dict) and source.get("url"):
-                    sources[source["url"]] = source.get("title") or source["url"]
+                    title = source.get("title") or source["url"]
+                    if "published_at" in source:
+                        published = str(source.get("published_at") or "")[:10]
+                        dated.append(published)
+                        title += (f" (page dated {published})" if published
+                                  else " (no publication date found)")
+                    sources[source["url"]] = title
         if sources:
             heading = "Sources" + (f" (retrieved {retrieved})" if retrieved else "")
             lines.append(heading + ", not independently verified:")
             lines.extend(f"- {title}: {url}" for url, title in sources.items())
+        if sources and asks_for_current(state.request):
+            lines.append(
+                "The retrieval date is when NEXUS fetched these pages, not the "
+                "date the facts refer to."
+            )
+            this_year = time.localtime().tm_year
+            if dated and not any(
+                value[:4].isdigit() and int(value[:4]) >= this_year - 1
+                for value in dated
+            ):
+                lines.append(
+                    "No source carries a recent publication date, so I can't "
+                    "confirm these figures are current."
+                )
         return "\n".join(lines)
 
     def _finish(self, state, answer):
@@ -1061,8 +1174,9 @@ class _Run:
         self.observations = []
         self.external_content = False
         self.planner_failed = False
-        self.forced = False
+        self.forced = set()
         self.pushbacks = 0
+        self.asks_rejected = 0
         self.started = time.perf_counter()
 
     def unattempted(self):

@@ -128,6 +128,11 @@ class IntentRunner:
                 return follow
 
             steps = self.fast.fast_steps(text)
+            # Signals and step names only: never the request itself.
+            logger.info(
+                "Routing: capabilities=%s fast_actions=%s",
+                sorted(required_capabilities(text)), [s.action for s in steps]
+            )
 
             # Work whose later parts need earlier results cannot be split into
             # independent fixed steps.
@@ -236,6 +241,8 @@ class IntentRunner:
 
         finally:
 
+            logger.info("Routing: path=%s", path if path != "none" else "chat")
+
             if path not in ("none", "router") or decision:
 
                 self._record(path, actions, decision, planner_ms, started)
@@ -243,6 +250,8 @@ class IntentRunner:
     def _run_agent(self, text, recent):
         """The agent's result, or None when it did not take the request."""
         result = self.agent_loop.run(text, recent)
+        logger.info("Routing: agent %s",
+                    "declined" if result is None else "handled the request")
         if result is not None and (
             result.success or getattr(result, "handled", False) is True
         ):
@@ -269,8 +278,13 @@ class IntentRunner:
                 "calculation" in needed
                 and "calculate" not in [step.action for step in steps]
             )
-        # Several kinds of work that the fixed split did not fully cover.
-        return len(needed) > 1 and len(steps) < 2 and depends_on_result(text)
+        # Several kinds of work that the fixed steps do not all cover, whether
+        # or not one depends on another.
+        covers = {"calculate": "calculation", "system_info": "system_read"}
+        covered = {covers.get(step.action) for step in steps}
+        return len(needed) > 1 and (
+            bool(needed - covered) or (len(steps) < 2 and depends_on_result(text))
+        )
 
     # ======================================================
     # FOLLOW-UP: THE MEETING CODE
