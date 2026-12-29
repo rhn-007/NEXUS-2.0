@@ -351,7 +351,13 @@ class OllamaClient:
 
         self.url = "http://localhost:11434/api/chat"
 
-        self.model = DEFAULT_MODEL
+        # Resolve model selection at client construction time so values
+        # loaded from NEXUS's .env file by the application are honored.
+        self.model = (
+            os.environ.get("NEXUS_OLLAMA_MODEL", "").strip()
+            or os.environ.get("OLLAMA_MODEL", "").strip()
+            or DEFAULT_MODEL
+        )
 
         self.response_style = ResponseStyleController()
         self.observer = observer

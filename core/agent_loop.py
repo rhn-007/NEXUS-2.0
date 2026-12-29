@@ -363,12 +363,10 @@ class AgentLoop:
             "can recognize, while preserving the user's actual goal.\n"
             "Registered tools:\n"
             + json.dumps(catalog, ensure_ascii=False)
-            + "\n\nFor ask/final responses, return exactly one JSON object: "
-            '{"decision":"ask","message":"one concise question"} '
-            'OR {"decision":"final","message":"grounded result"}. '
-            "For tool execution, use the native function-call interface. "
-            "If native calls are unavailable, use this compatibility JSON form: "
-            '{"decision":"tool","tool":"registered_name","arguments":{"query":"..."}}.'
+            + "\n\nJSON shape: "
+            '{"decision":"tool","tool":"registered_name","arguments":{"query":"..."},"match_query":"canonical request","reason":"brief"} '
+            'OR {"decision":"ask","message":"one concise question"} '
+            'OR {"decision":"final","message":"grounded result"}.'
         )
 
     def _ask_model(self, messages):
