@@ -302,11 +302,15 @@ class IntentRunner:
 
     def _is_single_lookup(self, text, steps):
         """One thing to look up and nothing to coordinate with it."""
+        # "... and when was it released" is a detail of the same lookup,
+        # not a later step that needs its result.
+        main = re.sub(r"\band when (?:was|is) (?:it|that) released\b", "",
+                      str(text or ""), flags=re.IGNORECASE)
         return (
             required_capabilities(text) == {"web_research"}
             and len(steps) < 2
             and has_subject(text)
-            and not depends_on_result(text)
+            and not depends_on_result(main)
             # Several subjects need several lookups.
             and not re.search(r"\b(?:two|three|both|each|several)\b",
                               str(text).casefold())
@@ -315,7 +319,7 @@ class IntentRunner:
                 r"\b(?:and|then)\b(?!\s+(?:(?:please|also)\s+)?(?:(?:(?:provide|"
                 r"give|include|cite|show|list|tell)(?: me)?\s+)?(?:the |your |its )?"
                 r"(?:sources?|references?|release|date)|when\b|find the release))",
-                str(text).casefold())
+                main.casefold())
         )
 
     def _is_live_research_request(self, text):

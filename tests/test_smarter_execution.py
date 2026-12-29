@@ -233,6 +233,8 @@ class ReviewFindings(core.Harness):
             "What is the latest widget count and then take a screenshot"))
         self.assertTrue(check(
             "What is the latest widget count and provide your sources"))
+        self.assertTrue(check(
+            "What is the latest version of Gadget and when was it released?"))
 
     def test_years_and_second_questions_are_not_direct_facts(self):
         for text in ("What was the population of Freedonia in 1950?",
