@@ -7,15 +7,25 @@ Decides how a message is carried out, in this order:
   3. a clear single request in other words (fast path),
   4. the fixed model planner for known action schemas,
   5. the bounded registry-driven agent when the fixed planner cannot map a request.
-Anything left over is normal conversation.
+Anything left over is normal conversation. A single tool or a single lookup
+runs directly; the agent is for work whose steps need coordinating.
 """
 
+import re
 import time
 
 from core.capabilities import answer as capability_answer
 from core.followups import MEDIA_HELP, MEETING_HELP, FollowUps
 from core.intent import BUILTIN_ACTIONS, Step
-from core.requirements import depends_on_result, needs_research, required_capabilities
+from core.requirements import (
+    depends_on_result,
+    has_subject,
+    is_general_question,
+    is_question,
+    needs_research,
+    relevant_history,
+    required_capabilities,
+)
 from tools.meet import looks_like_code_attempt, parse_meet_code
 from tools.router import ToolResult
 from tools.system_info import describe_explanation, describe_summary
@@ -168,16 +178,20 @@ class IntentRunner:
                 and not depends_on_result(text)
             )
             if not plain_research and self._is_live_research_request(text):
-                if self.agent_loop:
+                if self.agent_loop and not self._is_single_lookup(text, steps):
                     agent_result = self._run_agent(text, recent)
                     if agent_result is not None:
                         path = "agent_research"
                         return agent_result
                 # Never let a live question fall through to model memory.
                 path = "research"
-                return self.router.execute_named(
+                result = self.router.execute_named(
                     self._research_tools()[0].name, {"query": text}, match_query=text
                 )
+                self._add_sources(result)
+                self._remember(text, "research", text, result)
+                self.followups.clear()
+                return result
 
             result = self.router.execute(text)
 
@@ -198,9 +212,11 @@ class IntentRunner:
 
                 return self._run_steps(steps, text)
 
-            if self.fast.looks_like_request(text):
+            if self.fast.looks_like_request(text) and not (
+                is_general_question(text) and not required_capabilities(text)
+            ):
 
-                plan = self.planner.plan(text, recent)
+                plan = self.planner.plan(text, relevant_history(text, recent))
 
                 path = "planner"
                 decision = plan.kind if plan.valid else "invalid"
@@ -222,7 +238,11 @@ class IntentRunner:
                 # The fixed planner remains the preferred route for known
                 # NEXUS actions. The registry-driven agent is the bounded
                 # fallback for requests that planner cannot map confidently.
-                if self.agent_loop:
+                # A question the planner read as conversation gets one
+                # normal reply, not a second planning pass.
+                chat = (plan.valid and plan.kind == "chat" and is_question(text)
+                        and not required_capabilities(text))
+                if self.agent_loop and not chat:
                     agent_result = self._run_agent(text, recent)
                     if agent_result is not None:
                         path = "agent"
@@ -266,6 +286,37 @@ class IntentRunner:
             return list(registry.find_by_capability("web_research"))
         except Exception:
             return []
+
+    @staticmethod
+    def _add_sources(result):
+        """A research answer always shows where it came from."""
+        missing = [
+            source for source in result.data.get("sources", [])
+            if isinstance(source, dict) and source.get("url")
+            and source["url"] not in result.message
+        ]
+        if result.success and missing:
+            result.message += "\n\nSources, not independently verified:\n" + "\n".join(
+                f"- {source.get('title') or source['url']}: {source['url']}"
+                for source in missing)
+
+    def _is_single_lookup(self, text, steps):
+        """One thing to look up and nothing to coordinate with it."""
+        return (
+            required_capabilities(text) == {"web_research"}
+            and len(steps) < 2
+            and has_subject(text)
+            and not depends_on_result(text)
+            # Several subjects need several lookups.
+            and not re.search(r"\b(?:two|three|both|each|several)\b",
+                              str(text).casefold())
+            # "and ..." must only add detail about the same lookup.
+            and not re.search(
+                r"\b(?:and|then)\b(?!\s+(?:(?:please|also)\s+)?(?:(?:(?:provide|"
+                r"give|include|cite|show|list|tell)(?: me)?\s+)?(?:the |your |its )?"
+                r"(?:sources?|references?|release|date)|when\b|find the release))",
+                str(text).casefold())
+        )
 
     def _is_live_research_request(self, text):
         """Freshness-oriented requests, when a web research tool exists."""

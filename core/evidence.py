@@ -10,10 +10,11 @@ retrieved value is correct or was used in the right place.
 import re
 
 
-_SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+_SCALES = {"thousand": 1e3, "ten thousand": 1e4, "million": 1e6,
+           "billion": 1e9, "trillion": 1e12, "\u4e07": 1e4, "\u5104": 1e8}
 _NUMBER = re.compile(
     r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
-    r"(?:\s*(thousand|million|billion|trillion)\b)?",
+    r"(?:\s*((?:ten thousand|thousand|million|billion|trillion)\b|\u4e07|\u5104))?",
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s<>\"'\])]+")
@@ -27,6 +28,11 @@ CONSTANTS = frozenset({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 24, 30, 52, 60,
 def numbers(text):
     """(value, tolerance) for each number written in the text."""
     cleaned = _LIST_MARKER.sub(" ", _URL.sub(" ", str(text or "")))
+    # 1億2439万 is one number.
+    cleaned = re.sub(
+        r"(\d+)\s*\u5104\s*(\d[\d,]*)\s*\u4e07",
+        lambda m: str(int(m[1]) * 10**8 + int(m[2].replace(",", "")) * 10**4) + " ",
+        cleaned)
     found = []
     for whole, fraction, scale in _NUMBER.findall(cleaned):
         factor = _SCALES.get(scale.lower(), 1) if scale else 1

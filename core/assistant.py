@@ -24,6 +24,7 @@ from core.intent import IntentFastPath, app_targets_from, greeting_response
 from core.intent_runner import IntentRunner
 from core.planner import IntentPlanner
 from core.agent_loop import AgentLoop
+from core.requirements import is_local_request, is_relevant
 
 from voice.speaker import Speaker
 
@@ -1037,6 +1038,11 @@ class NexusAssistant:
 
         try:
 
+            # PC readings and arithmetic never draw on stored research, so
+            # an earlier subject cannot leak into them.
+            if is_local_request(user_input):
+                return None
+
             stopwords = {
                 "what", "when", "where", "which",
                 "who", "why", "how", "does",
@@ -1070,7 +1076,11 @@ class NexusAssistant:
 
                 for item in matches:
 
-                    if item["id"] not in seen_ids:
+                    if item["id"] not in seen_ids and is_relevant(
+                        user_input,
+                        f"{item.get('topic', '')} {item.get('title', '')}",
+                        item.get("content"),
+                    ):
 
                         results.append(item)
                         seen_ids.add(item["id"])

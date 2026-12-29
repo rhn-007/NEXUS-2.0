@@ -378,6 +378,9 @@ class ResearchTool(BaseTool):
                      reverse=True)
         return results[:self.max_results]
 
+    # One version or figure needs far fewer pages than a written brief.
+    FACT_PAGE_LIMIT = 4
+
     @staticmethod
     def _clean_page_text(text, keep_short=False):
         """Remove common boilerplate and normalize extracted article text."""
@@ -582,6 +585,9 @@ class ResearchTool(BaseTool):
                     pages = []
 
                     for result in search_results:
+                        if (ranking.is_fact_lookup(topic)
+                                and len(pages) >= self.FACT_PAGE_LIMIT):
+                            break
                         try:
                             extracted = self._extract_page(
                                 page,
@@ -698,12 +704,13 @@ class ResearchTool(BaseTool):
             if found and ranking.conflicting(found):
                 stated += "\nThe sources disagree; the first line is preferred."
 
+            direct = ranking.direct_answer(query, found)
             # Stated facts come first so a shortened view still has them.
             result_message = (
                 f"Research results for: {topic}\n\n"
                 + (f"Stated by the sources:\n{stated}\n\n" if stated else "")
-                + f"{summary}\n\n"
-                f"Sources extracted: {len(pages)}\n"
+                + ("" if direct else f"{summary}\n\n")
+                + f"Sources extracted: {len(pages)}\n"
                 f"New knowledge entries saved: {saved_count}\n"
                 "Saved entries remain UNVERIFIED until reviewed."
             )
@@ -730,9 +737,32 @@ class ResearchTool(BaseTool):
                 for number, page in enumerate(ranked[:5], 1)
                 if page.get("url")
             ]
+            if direct:
+                # The link list and date caveats the agent would have added.
+                result_message += f"\n\nSources (retrieved {time.strftime('%Y-%m-%d')}), not independently verified:\n" + "\n".join(
+                    f"[{item['number']}] {item['title']} ("
+                    + (f"page dated {item['published_at'][:10]}" if item["published_at"]
+                       else "no publication date found")
+                    + f"): {item['url']}" for item in sources)
+                first = found[0]
+                if first["kind"] == "figure" and (
+                        first["year"] < time.localtime().tm_year - 1
+                        or first["projection"]):
+                    result_message += ("\nThe sources do not establish a current "
+                                       "figure: the best one found is old, undated "
+                                       "or a projection.")
+                when = first.get("date") or first.get("period") or "no date stated"
+                spoken = (f"The sources give {first['value'].split(' (')[0]}, "
+                          f"{when}. Not independently verified.")
+            else:
+                spoken = f"Here is what I found about {topic}."
+
             return ToolResponse.success(
                 result_message,
                 {"summary": summary.strip(), "sources": sources,
+                 "spoken": spoken,
+                 "brief": (f"Research results for: {topic}" if direct
+                           else summary.strip()),
                  "findings": found, "stated": stated,
                  "retrieved_at": time.strftime("%Y-%m-%d")},
             )

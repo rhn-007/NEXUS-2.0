@@ -343,6 +343,8 @@ def placement_text(models, name):
 
 class OllamaClient:
 
+    supports_max_tokens = True
+
     def __init__(self, observer=None):
 
         self.url = "http://localhost:11434/api/chat"
@@ -424,7 +426,8 @@ class OllamaClient:
         except Exception:
             pass
 
-    def generate_response(self, message, context=None, on_text=None):
+    def generate_response(self, message, context=None, on_text=None,
+                          max_tokens=None):
         """
         on_text, when given, is called with each piece of the reply as the
         model writes it. The finished reply is still returned whole.
@@ -432,7 +435,7 @@ class OllamaClient:
 
         self.last_stats = {}
         started_at = time.perf_counter()
-        result = self._generate_response(message, context, on_text)
+        result = self._generate_response(message, context, on_text, max_tokens)
         duration_ms = (time.perf_counter() - started_at) * 1000
 
         if self.observer:
@@ -462,7 +465,8 @@ class OllamaClient:
         self,
         message,
         context=None,
-        on_text=None
+        on_text=None,
+        max_tokens=None
     ):
 
         try:
@@ -585,6 +589,9 @@ class OllamaClient:
                 "options": model_options()
 
             }
+
+            if max_tokens:
+                payload["options"]["num_predict"] = int(max_tokens)
 
             self._model_used = True
 

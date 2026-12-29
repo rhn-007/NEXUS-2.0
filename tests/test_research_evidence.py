@@ -160,8 +160,9 @@ class Evidence(core.Harness):
                  f"The population of Freedonia is projected to be 3,000,000 by 2060.",
                  "Population of Freedonia"),
         ]
-        request = ("Find the current population of Freedonia and calculate 3 "
-                   "percent of it.")
+        # Worded so the model, not the fixed chain, chooses the figure.
+        request = ("Find the current population of Freedonia and calculate "
+                   "what 3 percent comes to.")
         self.web._collect_pages = lambda topic: pages
         result = self.run_agent(
             request, call("research", query=request),

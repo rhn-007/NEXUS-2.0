@@ -127,6 +127,17 @@ _DATE_AND_TIME = re.compile(
 )
 
 
+# Both readings named together, which clause splitting would break apart.
+_CPU_AND_MEMORY = re.compile(
+    r"^(?:(?:check|show(?: me)?|tell me|what(?:'s| is| are)) )?(?:on )?(?:(?:my|the) )?"
+    r"(?:cpu|processor|ram|memory) and (?:(?:my|the) )?(?:cpu|processor|ram|memory)"
+    r"(?: usage)?(?: right now| now)?$"
+)
+_CHECK_ONE = re.compile(
+    r"^(?:check|show(?: me)?) (?:on )?(?:my |the )?(?P<word>cpu|processor|ram)$"
+)
+
+
 def _repair(text):
 
     words = []
@@ -221,6 +232,14 @@ def detect_topics(text):
 
     if _DATE_AND_TIME.search(lowered):
         return [("date", ""), ("time", "")]
+
+    if (_CPU_AND_MEMORY.search(lowered) and re.search(r"\bcpu\b|\bprocessor\b", lowered)
+            and re.search(r"\bram\b|\bmemory\b", lowered)):
+        return [("cpu", ""), ("memory", "")]
+
+    one = _CHECK_ONE.match(lowered)
+    if one:
+        return [("memory" if one.group("word") == "ram" else "cpu", "")]
 
     found = []
 

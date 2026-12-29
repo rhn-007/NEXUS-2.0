@@ -177,3 +177,91 @@ def required_capabilities(text):
     if detect_topics(re.sub(r"\s*\bright now\b", "", _normal(text)).strip(" ?.!")):
         needed.add("system_read")
     return needed
+
+
+# ----------------------------------------------------------------------
+# What earlier material belongs to this request
+# ----------------------------------------------------------------------
+
+# Words common to many requests; sharing one does not make two related.
+_TASK_WORDS = frozenset(
+    "calculate calculation percentage percent total usage used memory cpu ram "
+    "disk battery computer laptop system model free check explain result amount "
+    "number open please nexus also much tell find get know make use".split()
+)
+_REFERS_BACK = re.compile(
+    r"\b(?:it|its|that|this(?! (?:pc|computer|laptop|machine|week|month|year))|"
+    r"those|these|them|they|he|she|his|her|him|there|previous|earlier|again|"
+    r"same|above|first one|second one|last one|tell me more|"
+    r"you (?:said|found|told))\b|^(?:and|also|what about|how about)\b"
+)
+_GENERAL_QUESTION = re.compile(
+    r"^(?:what (?:is|are) (?:a|an|the)\b|what's (?:a|an)\b|why\b|how (?:does|do)\b|"
+    r"explain\b|tell me about\b|who (?:is|was)\b)"
+)
+_QUESTION = re.compile(
+    r"^(?:what|what's|why|how|who|when|where|which|is|are|does|do|did|explain|"
+    r"tell me|(?:can|could|would) (?:you|u) (?:help|explain|tell))\b|\?$"
+)
+
+
+def topic_words(text):
+    """The words that say what a request is about."""
+    return {
+        word for word in (w.split("'")[0] for w in content_words(text))
+        if len(word) > 2 and not word.isdigit()
+        and word not in _GENERIC and word not in _TASK_WORDS
+    }
+
+
+def is_question(text):
+    return bool(_QUESTION.search(" ".join(str(text or "").casefold().split())))
+
+
+def is_general_question(text):
+    """A knowledge question that needs no tool and no action planner."""
+    lowered = " ".join(str(text or "").casefold().split())
+    return bool(_GENERAL_QUESTION.search(lowered)) and not re.search(
+        r"\b(?:my|this|on screen|playing|running|open)\b", lowered
+    )
+
+
+def is_local_request(text):
+    """Only PC readings and arithmetic: stored research has no place in it."""
+    needed = required_capabilities(text)
+    if not needed or not needed <= {"system_read", "calculation"}:
+        return False
+    # "what percent of Japan's population ..." names a subject, not a sum.
+    return "system_read" in needed or bool(calculation_expressions(text))
+
+
+def is_relevant(request, heading, content=""):
+    """True when stored material is about the same subject as the request."""
+    terms = topic_words(request)
+    if not terms or is_local_request(request):
+        return False
+    words = set(re.findall(r"[a-z0-9]+", str(heading or "").casefold()))
+    if terms & words:
+        return True
+    body = set(re.findall(r"[a-z0-9]+", str(content or "").casefold()))
+    return len(terms & body) >= 2
+
+
+def relevant_history(request, recent):
+    """Earlier messages this request actually builds on."""
+    recent = [item for item in (recent or []) if isinstance(item, dict)]
+    # Only the opening clause can point outside the request itself.
+    opening = _CLAUSES.split(_normal(request))[0]
+    if _REFERS_BACK.search(opening):
+        return recent
+    terms = topic_words(request)
+    keep = set()
+    for index, item in enumerate(recent):
+        words = set(re.findall(r"[a-z0-9]+", str(item.get("content", "")).casefold()))
+        if terms & words:
+            keep.add(index)
+            # An answer travels with its question, and the reverse.
+            other = index + 1 if item.get("role") == "user" else index - 1
+            if 0 <= other < len(recent) and recent[other].get("role") != item.get("role"):
+                keep.add(other)
+    return [recent[index] for index in sorted(keep)]

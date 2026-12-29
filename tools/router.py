@@ -5,6 +5,8 @@ Preserves NEXUS's explicit routing priorities while sending registered tool
 execution through the shared ToolExecutor policy boundary.
 """
 
+import contextlib
+
 from tools.calculator import CalculatorTool
 from tools.executor import ToolExecutor
 from ui.status import activity
@@ -41,7 +43,7 @@ class ToolRouter:
             data=data
         )
 
-    def execute_named(self, tool_name, arguments, match_query=""):
+    def execute_named(self, tool_name, arguments, match_query="", quiet=False):
         """Execute one explicitly selected registered tool after its own matcher approves."""
         tool = self.registry.get(tool_name)
         if tool is None:
@@ -75,7 +77,7 @@ class ToolRouter:
             else "Opening application" if tool_name == "application"
             else "Working"
         )
-        with activity(label):
+        with (contextlib.nullcontext() if quiet else activity(label)):
             response = self.executor.execute(tool_name, arguments)
         data = getattr(response, "data", None) or {}
         spoken = data.get("spoken") if isinstance(data, dict) else None

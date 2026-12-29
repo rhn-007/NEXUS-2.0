@@ -493,7 +493,9 @@ class Clarification(Harness):
     def test_complete_current_fact_question_is_not_handed_back(self):
         request = ("What is the latest version of Gadget? Find the release "
                    "date and sources.")
-        result = self.resolve(
+        # A single lookup no longer reaches the agent from the runner, so
+        # the agent's refusal to hand the question back is tested directly.
+        result = self.run_agent(
             request,
             ask("What is the latest version of Gadget and where can I find "
                 "the release date and sources?"),
