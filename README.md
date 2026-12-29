@@ -828,3 +828,27 @@ GitHub: [@rhn-007](https://github.com/rhn-007)
 ---
 
 *NEXUS 2.0 is an ongoing project focused on building a personal AI assistant that combines local AI, voice interaction, memory, and task-oriented tools in a modular system.*
+
+
+## Qwen-powered intelligence core
+
+NEXUS uses Ollama and Qwen as its local reasoning backend by default. The
+registry-driven agent uses Qwen's native tool-call channel when available,
+then validates every proposed operation through NEXUS's existing tool
+registry, router and executor. Models that do not return native tool calls
+can still use the JSON-decision compatibility path.
+
+Recommended starting model:
+
+```powershell
+ollama pull qwen3.5:4b
+```
+
+Set `NEXUS_OLLAMA_MODEL` in `.env` to select a different Ollama model.
+For example, `NEXUS_OLLAMA_MODEL=qwen2.5:3b` keeps the previous lightweight
+configuration. NEXUS does not require a paid API key.
+
+The intelligence core retains NEXUS's bounded task loop, persistent task
+progress, cancellation checks, capability filtering, duplicate-call
+prevention, untrusted-tool-output handling, research evidence checks and
+postcondition verification. Native tool calls do not bypass those controls.

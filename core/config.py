@@ -20,9 +20,10 @@ class Config:
     )
 
 
-    OLLAMA_MODEL = os.getenv(
-        "OLLAMA_MODEL",
-        "llama3"
+    OLLAMA_MODEL = (
+        os.getenv("NEXUS_OLLAMA_MODEL", "").strip()
+        or os.getenv("OLLAMA_MODEL", "").strip()
+        or "qwen3.5:4b"
     )
 
 

@@ -24,7 +24,11 @@ logger = setup_logger(__name__)
 DEFAULT_KEEP_ALIVE = "30m"
 
 # Default local model used by NEXUS conversations and dependent features.
-DEFAULT_MODEL = "qwen2.5:3b"
+DEFAULT_MODEL = (
+    os.environ.get("NEXUS_OLLAMA_MODEL", "").strip()
+    or os.environ.get("OLLAMA_MODEL", "").strip()
+    or "qwen3.5:4b"
+)
 
 
 def get_keep_alive():
