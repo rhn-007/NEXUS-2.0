@@ -13,7 +13,16 @@ from urllib.parse import urlparse
 from core.requirements import asks_for_current, content_words
 
 
-_GOVERNMENT = re.compile(r"(?:^|\.)(?:gov|gob|gouv|mil)(?:\.[a-z]{2})?$|\.go\.[a-z]{2}$|\.int$")
+_GOVERNMENT = re.compile(
+    r"(?:^|\.)(?:gov|gob|gouv|govt|mil)(?:\.[a-z]{2})?$|\.go\.[a-z]{2}$|\.int$"
+    r"|(?:^|\.)(?:gc\.ca|admin\.ch)$")
+# National statistical offices whose address does not say "government".
+_STATISTICS = ("destatis.de", "insee.fr", "istat.it", "ine.es", "cbs.nl",
+               "scb.se", "ssb.no", "dst.dk", "stat.fi")
+# Open or tertiary reference sites: used when nothing better states a figure.
+_REFERENCE = ("wikipedia.org", "wikimedia.org", "wiktionary.org", "fandom.com",
+              "britannica.com", "worldometers.info", "answers.com",
+              "quora.com", "reddit.com")
 _INSTITUTIONS = ("europa.eu", "un.org", "worldbank.org", "oecd.org", "imf.org")
 _VERSION_WORDS = re.compile(r"\b(?:version|release[ds]?)\b")
 _NOT_A_SUBJECT = frozenset(
@@ -53,6 +62,10 @@ _PERIOD = re.compile(
     rf"|\b{_MONTH}\s+(?:\d{{1,2}},?\s+)?20\d\d\b"
     r"|\b20\d\d\s+(?:census|estimate)\b"
     r"|\b(?:in|for|during|mid-)\s*20\d\d\b", re.IGNORECASE)
+_SUBGROUP = re.compile(
+    r"\b(?:aged|foreign\w*|male|female|urban|rural|child\w*|elderly|working[- ]age|"
+    r"native|immigrant|prefecture|city|province|region)\b", re.IGNORECASE)
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _SCALE = r"(?:(?:ten thousand|thousand|million|billion|trillion)\b|\u4e07|\u5104)"
 _OKU_MAN = r"\d+\s*\u5104\s*\d[\d,]*\s*\u4e07"
@@ -74,15 +87,24 @@ def is_version_question(topic):
     return bool(_VERSION_WORDS.search(str(topic).casefold()))
 
 
+def _on(host, names):
+    return any(host == name or host.endswith("." + name) for name in names)
+
+
+def tier_label(url, topic):
+    return {2: "official source", 1: "academic source",
+            -1: "general reference"}.get(authority(url, topic), "secondary source")
+
+
 def authority(url, topic):
-    """2 for an official or primary publisher, 1 for academic, else 0."""
+    """2 official or primary, 1 academic, -1 general reference, else 0."""
     host = (urlparse(str(url)).hostname or "").casefold()
     if not host:
         return 0
-    if _GOVERNMENT.search(host) or any(
-        host == name or host.endswith("." + name) for name in _INSTITUTIONS
-    ):
+    if _GOVERNMENT.search(host) or _on(host, _INSTITUTIONS + _STATISTICS):
         return 2
+    if _on(host, _REFERENCE):
+        return -1
     labels = host.split(".")
     # A project's own site ("name.org") is primary for its own releases.
     if is_version_question(topic) and len(labels) >= 2:
@@ -179,7 +201,8 @@ def _figure_findings(topic, pages):
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", _text(page)):
             present = set(content_words(sentence))
             present |= {w[:-2] for w in present if w.endswith("'s")}
-            if not words <= present or len(sentence) > 400:
+            if len(sentence) > 400 or not (
+                    words <= present or _own_total(page, topic, words, sentence)):
                 continue
             note = _UNIT_NOTE.search(sentence)
             unit = (note.group(1) or note.group(2)).lower() if note else ""
@@ -207,19 +230,24 @@ def _figure_findings(topic, pages):
                 projection = bool(_PROJECTION.search(sentence.casefold()))
                 if projection and not year:
                     break         # a forecast for no stated time says nothing
+                month = re.search(_MONTH, period, re.IGNORECASE)
                 item = {"kind": "figure", "value": value, "amount": amount,
+                        "month": _MONTHS.index(month.group(0)[:3].casefold()) + 1
+                        if month else 0,
                         "period": period, "year": int(year.group(0)) if year else 0,
                         "projection": projection,
                         "basis": "projection" if projection else
                         "estimate" if _ESTIMATE.search(sentence.casefold()) else
                         "reported figure",
                         "source": number, "quote": sentence.strip()[:240]}
-                order = (not item["projection"], item["year"])
-                if best is None or order > (not best["projection"], best["year"]):
+                order = (not item["projection"], item["year"], item["month"])
+                if best is None or order > (
+                        not best["projection"], best["year"], best["month"]):
                     best = item
                 break
         if best:
-            best["official"] = authority(page.get("url"), topic) == 2
+            best["tier"] = authority(page.get("url"), topic)
+            best["official"] = best["tier"] == 2
             best["url"] = str(page.get("url") or "")
             found.append(best)
     # Forecasts are only useful when nothing actual was found.
@@ -227,11 +255,37 @@ def _figure_findings(topic, pages):
             str(topic).casefold()):
         found = [item for item in found if not item["projection"]]
     _mark_unit_errors(found)
-    # Actual figures before projections, then the newest reference period,
-    # then the better publisher.
+    # Actual figures before projections. Among those no more than a year
+    # behind the newest, an official publisher comes first and a general
+    # reference last; after that the newest reference period wins.
+    newest = max((item["year"] for item in found if not item["suspect"]), default=0)
+
+    def standing(item):
+        if not item["year"] or item["year"] < newest - 1:
+            return 0
+        return 3 if item["official"] else 1 if item["tier"] < 0 else 2
+
     found.sort(key=lambda item: (not item["projection"], not item["suspect"],
-                                 item["year"], item["official"]), reverse=True)
+                                 standing(item), item["year"], item["month"],
+                                 item["tier"]), reverse=True)
     return found
+
+
+def _own_total(page, topic, words, sentence):
+    """
+    An official statistics page writes "Total population: ..." and names the
+    country only in its heading.
+    """
+    if "population" not in words or authority(page.get("url"), topic) != 2:
+        return False
+    # The words must be followed by the figure itself, not by a qualifier
+    # ("aged 65 and over"), and the sentence must not be about a group.
+    if not re.search(r"\b(?:total|national) population(?:\s*\([^)]*\))?\s*"
+                     r"(?::|,|\d|(?:was|is|stood at|reached|total?led|as of)\b)",
+                     sentence, re.IGNORECASE) or _SUBGROUP.search(sentence):
+        return False
+    heading = set(content_words(page.get("title", "")))
+    return words - {"population"} <= heading | {w[:-2] for w in heading if w.endswith("'s")}
 
 
 def _mark_unit_errors(found):
@@ -266,7 +320,9 @@ def describe(found):
     """Plain lines a reader can check against the numbered sources."""
     lines = []
     for index, item in enumerate(found[:4]):
-        kind = "official source" if item.get("official") else "secondary source"
+        kind = ("official source" if item.get("official") else
+                "general reference" if item.get("tier", 0) < 0 else
+                "secondary source")
         if item["kind"] == "version":
             when = item["date"] or "release date not stated next to it"
             label = "newest stable version found" if index == 0 else "also states"
@@ -281,6 +337,24 @@ def describe(found):
                 f"[{item['source']}, {kind}]: \"{item['quote']}\" {item['url']}"
             )
     return "\n".join(lines)
+
+
+def conflict_note(found):
+    """Why the first line was preferred, when the sources disagree."""
+    first = found[0]
+    if first["kind"] == "version":
+        return "The sources disagree; the first line is preferred."
+    actual = [item for item in found if not item["projection"]]
+    if first["official"]:
+        reason = "it is from an official source"
+    elif first["year"] >= max((item["year"] for item in actual), default=0):
+        reason = "it has the most recent reference period"
+    else:
+        reason = "it comes from a better source than the newer figure"
+    note = f"The sources disagree; the first line is preferred because {reason}."
+    if len({item["period"] for item in found if not item["projection"]}) > 1:
+        note += " They refer to different periods, which may explain the difference."
+    return note
 
 
 def is_fact_lookup(question):

@@ -18,6 +18,7 @@ import requests
 
 from ai.ollama import get_keep_alive
 from core import evidence as evidence_checks
+from core.exchanges import arithmetic_on_result, facts_from
 from core.requirements import (
     asks_for_current,
     calculation_expressions,
@@ -42,10 +43,6 @@ MAX_CONTEXT_CHARS = 1800
 MAX_ANSWER_CHARS = 6000
 MAX_PUSHBACKS = 2
 MAX_PLAN_STEPS = 8
-# "... and calculate 15% of it": a percentage of the figure just looked up.
-_PERCENT_OF_RESULT = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)\s*of\s+(?:it|that|this|"
-    r"(?:that|the) (?:figure|number|result|population|total))\b", re.IGNORECASE)
 # A local model on a CPU can need a minute per reply.
 MODEL_TIMEOUT_SECONDS = 120
 
@@ -55,13 +52,6 @@ def _default_timeout():
         return float(os.environ.get("NEXUS_AGENT_TIMEOUT", "") or MODEL_TIMEOUT_SECONDS)
     except ValueError:
         return MODEL_TIMEOUT_SECONDS
-
-
-# What may follow the percentage without being another thing to do.
-_NOTHING_MORE = re.compile(
-    r"^[\s.?!,]*(?:(?:and |also |please )*(?:explain|show|provide|give|include|cite)"
-    r"(?: me)?(?: the| your)? (?:calculation|working|result|sources?|references?)"
-    r"(?: and (?:your |the )?(?:sources?|calculation))?[\s.?!,]*)*$", re.IGNORECASE)
 
 
 class AgentLoop:
@@ -729,17 +719,15 @@ class AgentLoop:
 
     def _chain_percent_of_research(self, state, messages):
         """
-        "Look up X and calculate N% of it" needs no model: the lookup states
+        "Look up X and calculate N% of it" (or double it, divide it, ...)
+        needs no model: the lookup states
         the figure and the calculator does the rest. Returns None to let the
         model carry on, keeping anything already looked up.
         """
-        match = _PERCENT_OF_RESULT.search(state.request)
+        lookup, template, number = arithmetic_on_result(state.request)
         if not (
-            match and _NOTHING_MORE.match(state.request[match.end():])
-            and state.required == {"web_research", "calculation"}
-            and len(re.findall(r"%|percent\b|per cent\b", state.request, re.IGNORECASE)) == 1
-            and ranking.is_fact_lookup(state.request[:match.start()]
-                                       .rsplit(" and ", 1)[0])
+            template and state.required == {"web_research", "calculation"}
+            and ranking.is_fact_lookup(lookup)
         ):
             return None
         research = self._forced_step(state)
@@ -759,7 +747,7 @@ class AgentLoop:
         amount = f"{found[0][0]['amount']:.15g}"
         stop = self._execute_step(state, {
             "decision": "tool", "tool": calculator,
-            "arguments": {"expression": f"{amount}*{match.group(1)}/100"},
+            "arguments": {"expression": template.format(x=amount, n=number)},
         }, messages)
         if stop is not None:
             return stop
@@ -1380,7 +1368,11 @@ class AgentLoop:
         return ToolResult(
             success, answer,
             spoken if spoken != answer else None,
-            handled=True
+            handled=True,
+            data={"facts": [
+                fact for item in observations if item["success"]
+                for fact in facts_from(item["data"])
+            ]}
         )
 
     def _give_up(self, state):

@@ -15,6 +15,7 @@ import re
 import time
 
 from core.capabilities import answer as capability_answer
+from core.exchanges import facts_from
 from core.followups import MEDIA_HELP, MEETING_HELP, FollowUps
 from core.intent import BUILTIN_ACTIONS, Step
 from core.requirements import (
@@ -189,6 +190,12 @@ class IntentRunner:
                     self._research_tools()[0].name, {"query": text}, match_query=text
                 )
                 self._add_sources(result)
+                if result.success and "calculation" in required_capabilities(text):
+                    # Never let the requested sum disappear silently.
+                    result.message += (
+                        "\n\nI did not run the calculation: I couldn't reliably tie "
+                        "it to a figure. Tell me which number to use."
+                    )
                 self._remember(text, "research", text, result)
                 self.followups.clear()
                 return result
@@ -255,7 +262,16 @@ class IntentRunner:
 
         except Exception as error:
 
-            logger.error("Intent resolution error: %s", error)
+            logger.exception("Intent resolution error: %s", error)
+
+            # A lookup, sum or PC reading must not turn into a model guess.
+            if required_capabilities(text):
+                return ToolResult(
+                    False,
+                    "Something went wrong while handling that, so I don't have a "
+                    "result for it. Please try again.",
+                    handled=True
+                )
 
             return ToolResult()
 
@@ -400,6 +416,7 @@ class IntentRunner:
 
         messages = []
         spoken_parts = []
+        facts = []
         task_id = None
         task_failed = False
 
@@ -462,6 +479,7 @@ class IntentRunner:
                         break
 
                     spoken = getattr(result, "spoken", None)
+                    facts += facts_from(getattr(result, "data", None))
                     self.followups.note_step(step)
 
                 else:
@@ -511,7 +529,8 @@ class IntentRunner:
             not task_failed,
             shown,
             said if said != shown else None,
-            handled=True
+            handled=True,
+            data={"facts": facts} if facts else None
         )
 
     # ======================================================

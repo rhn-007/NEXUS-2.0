@@ -8,6 +8,7 @@ execution through the shared ToolExecutor policy boundary.
 import contextlib
 
 from tools.calculator import CalculatorTool
+from tools.conversion import solve
 from tools.executor import ToolExecutor
 from ui.status import activity
 
@@ -94,6 +95,12 @@ class ToolRouter:
             return ToolResult()
 
         query = text.lower().strip()
+
+        # Whole sums and unit conversions never need a model.
+        solved = solve(text)
+        if solved:
+            message, facts = solved
+            return ToolResult(True, message, data={"facts": facts})
 
         # Keep calculator as the dedicated fast path.
         if self.calculator.can_handle(text):

@@ -67,7 +67,7 @@ _COMMAND = re.compile(
 # A lone "/" is not arithmetic: 9/11, 24/7, Windows 10/11.
 _ARITHMETIC = re.compile(
     r"\d\s*%|\d\s*(?:\*|\+|\^|\btimes\b)\s*\d|\d\s+/\s+\d"
-    r"|\b(?:multiplied|divided) by\b"
+    r"|\b(?:multiplied|divided) by\b|\bsquare root of \d"
 )
 _MEASURE = re.compile(r"\b(?:percentage|percent|per cent|average|sum|ratio)\b")
 

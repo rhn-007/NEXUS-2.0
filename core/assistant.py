@@ -25,6 +25,7 @@ from core.intent_runner import IntentRunner
 from core.planner import IntentPlanner
 from core.agent_loop import AgentLoop
 from core.requirements import is_local_request, is_relevant
+from core.exchanges import ExchangeLog, facts_from
 
 from voice.speaker import Speaker
 
@@ -51,6 +52,8 @@ from utils.logger import setup_logger
 load_dotenv()
 
 logger = setup_logger(__name__)
+
+MAX_REFERENCE_CHARS = 3000
 
 
 class NexusAssistant:
@@ -79,6 +82,9 @@ class NexusAssistant:
         # ==========================
 
         self.conversation = ConversationManager()
+
+        # What was asked and found, so follow-ups can use it.
+        self.exchanges = ExchangeLog()
 
         self.response_style = ResponseStyleController()
 
@@ -325,8 +331,12 @@ class NexusAssistant:
         status = "completed"
         response = ""
 
+        self._turn_facts = []
+        self._turn_question = user_input
+
         try:
             response = self._process_input(user_input)
+            self._record_exchange(user_input, response)
             if (
                 str(response or "").lower().startswith("error:")
                 or is_failure(response)
@@ -356,6 +366,17 @@ class NexusAssistant:
                 )
             except Exception as error:
                 logger.warning("Could not record interaction metrics: %s", error)
+
+    def _record_exchange(self, user_input, response):
+        log = getattr(self, "exchanges", None)
+        if (
+            log is None or greeting_response(user_input) or is_failure(response)
+            or str(response or "").startswith("Error:")
+        ):
+            return
+        log.record(
+            getattr(self, "_turn_question", user_input), response,
+            getattr(self, "_turn_facts", []))
 
     def _process_input(self, user_input):
 
@@ -455,6 +476,30 @@ class NexusAssistant:
                 return response
 
             # ======================
+            # FOLLOW-UPS ON EARLIER EXCHANGES
+            # ======================
+
+            earlier_note = ""
+            log = getattr(self, "exchanges", None)
+
+            if log is not None and not self.intent.pending:
+
+                reference = log.resolve(user_input)
+                earlier_note = reference.note
+
+                if reference.reply:
+                    self._turn_facts = reference.facts
+                    self.conversation.add_assistant_message(reference.reply)
+                    self.memory.save_conversation(user_input, reference.reply)
+                    self.speaker.speak(reference.reply.split("\n")[0])
+                    return reference.reply
+
+                if reference.rewritten:
+                    logger.info("Follow-up spelled out from the last exchange.")
+                    user_input = canonical = reference.rewritten
+                    self._turn_question = user_input
+
+            # ======================
             # KNOWLEDGE BASE LOOKUP
             # ======================
 
@@ -504,6 +549,8 @@ class NexusAssistant:
                 self.conversation.get_context()
             )
 
+            self._turn_facts = facts_from(getattr(tool_result, "data", None))
+
             if tool_result.success or getattr(tool_result, "handled", False) is True:
 
                 self.conversation.add_assistant_message(
@@ -527,6 +574,8 @@ class NexusAssistant:
             # ======================
 
             context = self.conversation.get_context()
+            if log is not None:
+                context = log.quiet_unrelated_research(user_input, context)
 
             # Add learned communication patterns as soft context.
             language_context = self.language_learner.get_context()
@@ -551,16 +600,6 @@ class NexusAssistant:
                 user_input
             )
 
-            # Add knowledge as reference material
-            if knowledge_context:
-
-                context.insert(
-                    0,
-                    {
-                        "role": "system",
-                        "content": knowledge_context
-                    }
-                )
 
             # Put what he has told NEXUS first, right after the system prompt.
             if facts_context:
@@ -571,6 +610,17 @@ class NexusAssistant:
                         "content": facts_context
                     }
                 )
+
+            # Per-request reference material goes just before the question, so
+            # the unchanged prompt and history before it stay cached by Ollama.
+            for reference_material in (knowledge_context, earlier_note):
+                if reference_material:
+                    position = len(context)
+                    if context and context[-1].get("role") == "user":
+                        position -= 1
+                    context.insert(
+                        position,
+                        {"role": "system", "content": reference_material})
 
             # The reply appears on screen as it is written, and the first
             # sentence starts speaking early. What is stored is unchanged.
@@ -1123,7 +1173,7 @@ class NexusAssistant:
                 reference_text += (
                     f"Topic: {item['topic']}\n"
                     f"Title: {item['title']}\n"
-                    f"Information: {item['content']}\n"
+                    f"Information: {str(item['content'])[:600]}\n"
                     f"Source: {item['source_name'] or 'Not recorded'}\n"
                     f"Source URL: {item['source_url'] or 'Not recorded'}\n"
                     f"Verification: {item['verification_status']}\n"
@@ -1138,7 +1188,9 @@ class NexusAssistant:
                     + "\\n"
                 )
 
-            return reference_text
+            # A long reference block slows every reply and can push the
+            # system prompt out of the model's context window.
+            return reference_text[:MAX_REFERENCE_CHARS]
 
         except Exception as e:
 

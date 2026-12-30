@@ -10,6 +10,7 @@ import ipaddress
 import logging
 import socket
 import subprocess
+import threading
 import time
 import re
 from pathlib import Path
@@ -63,6 +64,8 @@ class ResearchTool(BaseTool):
         self.llm = llm
         self.interactive_verification = interactive_verification
         self.research_pipeline = ResearchPipeline(llm)
+        # Pages that could not be read, per thread, for the current lookup.
+        self._unread = threading.local()
         self.max_results = 8
         self.max_page_chars = 6000
         self.navigation_timeout = 30000
@@ -549,6 +552,14 @@ class ResearchTool(BaseTool):
             f"Could not connect to Opera's debugging endpoint: {last_error}"
         )
 
+    def _note_unread(self, url):
+        store = getattr(self, "_unread", None)
+        if store is not None:
+            store.urls = getattr(store, "urls", []) + [url]
+
+    def _unread_pages(self):
+        return list(getattr(getattr(self, "_unread", None), "urls", []))
+
     def _collect_pages(self, topic):
         with sync_playwright() as playwright:
             browser = self._connect_to_opera(playwright)
@@ -597,8 +608,11 @@ class ResearchTool(BaseTool):
 
                             if extracted:
                                 pages.append(extracted)
+                            else:
+                                self._note_unread(result["url"])
 
                         except PlaywrightError as error:
+                            self._note_unread(result["url"])
                             logger.warning(
                                 "Could not retrieve research page %s: %s",
                                 result["url"],
@@ -643,14 +657,21 @@ class ResearchTool(BaseTool):
                 "Please provide a research topic."
             )
 
+        if getattr(self, "_unread", None) is not None:
+            self._unread.urls = []
+
         try:
             pages = self._collect_pages(topic)
+            unread = self._unread_pages()
 
             if not pages:
+                tried = ("\nPages I tried but could not read:\n"
+                         + "\n".join(f"- {url}" for url in unread[:5])
+                         if unread else "")
                 return ToolResponse.failure(
                     "I couldn't extract usable research pages. "
                     "A search challenge may need to be completed, or "
-                    "the search engine may not have returned results."
+                    "the search engine may not have returned results." + tried
                 )
 
             summary, session_id, accepted_count = (
@@ -702,7 +723,7 @@ class ResearchTool(BaseTool):
             found = ranking.findings(topic, query, ranked)
             stated = ranking.describe(found)
             if found and ranking.conflicting(found):
-                stated += "\nThe sources disagree; the first line is preferred."
+                stated += "\n" + ranking.conflict_note(found)
 
             direct = ranking.direct_answer(query, found)
             # Stated facts come first so a shortened view still has them.
@@ -710,10 +731,11 @@ class ResearchTool(BaseTool):
                 f"Research results for: {topic}\n\n"
                 + (f"Stated by the sources:\n{stated}\n\n" if stated else "")
                 + ("" if direct else f"{summary}\n\n")
-                + f"Sources extracted: {len(pages)}\n"
-                f"New knowledge entries saved: {saved_count}\n"
-                "Saved entries remain UNVERIFIED until reviewed."
-            )
+                + ("" if direct else
+                   f"Sources extracted: {len(pages)}\n"
+                   f"New knowledge entries saved: {saved_count}\n"
+                   "Saved entries remain UNVERIFIED until reviewed.")
+            ).rstrip()
 
             self.knowledge.record_activity(
                 activity="web_research_completed",
@@ -733,6 +755,7 @@ class ResearchTool(BaseTool):
                     "published_at": str(page.get("published_at") or ""),
                     "number": number,
                     "official": ranking.authority(page.get("url"), topic) == 2,
+                    "tier": ranking.tier_label(page.get("url"), topic),
                 }
                 for number, page in enumerate(ranked[:5], 1)
                 if page.get("url")
@@ -740,17 +763,29 @@ class ResearchTool(BaseTool):
             if direct:
                 # The link list and date caveats the agent would have added.
                 result_message += f"\n\nSources (retrieved {time.strftime('%Y-%m-%d')}), not independently verified:\n" + "\n".join(
-                    f"[{item['number']}] {item['title']} ("
+                    f"[{item['number']}] {item['title']} ({item['tier']}, "
                     + (f"page dated {item['published_at'][:10]}" if item["published_at"]
                        else "no publication date found")
                     + f"): {item['url']}" for item in sources)
                 first = found[0]
-                if first["kind"] == "figure" and (
-                        first["year"] < time.localtime().tm_year - 1
-                        or first["projection"]):
-                    result_message += ("\nThe sources do not establish a current "
-                                       "figure: the best one found is old, undated "
-                                       "or a projection.")
+                if first["kind"] == "figure":
+                    if (first["year"] < time.localtime().tm_year - 1
+                            or first["projection"]):
+                        result_message += (
+                            "\nThe sources do not establish a current figure: the "
+                            "best one found is old, undated or a projection.")
+                    else:
+                        result_message += (
+                            f"\nThis is the figure for {first['period']}, the latest "
+                            "these sources state, not a real-time count.")
+                    if not first["official"]:
+                        missed = [item["url"] for item in sources if item["official"]]
+                        missed += [url for url in unread
+                                   if ranking.authority(url, topic) == 2]
+                        result_message += (
+                            "\nNo official source gave me this figure."
+                            + (" I could not get it from: " + ", ".join(missed[:3])
+                               if missed else ""))
                 when = first.get("date") or first.get("period") or "no date stated"
                 spoken = (f"The sources give {first['value'].split(' (')[0]}, "
                           f"{when}. Not independently verified.")
@@ -763,7 +798,7 @@ class ResearchTool(BaseTool):
                  "spoken": spoken,
                  "brief": (f"Research results for: {topic}" if direct
                            else summary.strip()),
-                 "findings": found, "stated": stated,
+                 "findings": found, "stated": stated, "unread": unread[:5],
                  "retrieved_at": time.strftime("%Y-%m-%d")},
             )
 
