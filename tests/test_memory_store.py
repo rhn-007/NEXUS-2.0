@@ -46,6 +46,20 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in results], [procedural_id])
         self.assertNotEqual(semantic_id, procedural_id)
 
+    def test_search_accepts_single_category_and_empty_filter_matches_nothing(self):
+        semantic_id = self.store.create("interest", "robotics")
+        procedural_id = self.store.create("preference", "robotics examples")
+        self.assertEqual(
+            [item["id"] for item in self.store.search("robotics", categories="semantic")],
+            [semantic_id]
+        )
+        self.assertEqual(self.store.search("robotics", categories=[]), [])
+        self.assertNotEqual(semantic_id, procedural_id)
+
+    def test_unknown_category_filter_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.store.search("robotics", categories=["unknown"])
+
     def test_invalid_confidence_and_empty_records_are_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create("", "robotics")
