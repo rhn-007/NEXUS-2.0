@@ -27,6 +27,51 @@ class MemoryDatabase:
             )
         """)
 
+        # Incremental Stage 1 metadata migration. Existing rows are retained.
+        memory_columns = {
+            row["name"]
+            for row in cursor.execute("PRAGMA table_info(memories)").fetchall()
+        }
+        metadata_columns = {
+            "category": "TEXT NOT NULL DEFAULT 'semantic'",
+            "provenance": "TEXT NOT NULL DEFAULT 'legacy'",
+            "confidence": "REAL NOT NULL DEFAULT 1.0",
+            "source_type": "TEXT NOT NULL DEFAULT 'unknown'",
+            "source_id": "TEXT",
+            "evidence": "TEXT",
+            "status": "TEXT NOT NULL DEFAULT 'active'",
+            "updated_at": "TEXT",
+            "superseded_by_id": "INTEGER"
+        }
+        for column, declaration in metadata_columns.items():
+            if column not in memory_columns:
+                cursor.execute(
+                    "ALTER TABLE memories ADD COLUMN " + column + " " + declaration
+                )
+        cursor.execute("""
+            UPDATE memories
+            SET updated_at = COALESCE(updated_at, created_at)
+            WHERE updated_at IS NULL
+        """)
+        cursor.execute("""
+            UPDATE memories
+            SET category = 'procedural'
+            WHERE category = 'semantic' AND provenance = 'legacy'
+              AND LOWER(key) IN (
+                  'preference', 'learning_preference', 'learning_approach',
+                  'learning_style', 'study_method', 'interaction_preference',
+                  'response_style', 'workflow_preference'
+              )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_memories_category_status
+            ON memories(category, status, id DESC)
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_memories_key_type_status
+            ON memories(key, type, status)
+        """)
+
         # Explicit and inferred links between personal-memory records.
         # Original facts remain authoritative and are never rewritten.
         cursor.execute("""
@@ -137,20 +182,28 @@ class MemoryDatabase:
 
     # ---------------- EXISTING MEMORY METHODS ----------------
 
-    def insert(self, key, value, memory_type="fact"):
+    def insert(
+        self, key, value, memory_type="fact", category="semantic",
+        provenance="legacy", confidence=1.0, source_type="unknown",
+        source_id=None, evidence=None
+    ):
+        """Insert a memory while preserving legacy call compatibility."""
         cursor = self.connection.cursor()
-
+        now = datetime.now().isoformat()
         try:
             cursor.execute("""
-                INSERT INTO memories (key, value, type, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO memories (
+                    key, value, type, created_at, category, provenance,
+                    confidence, source_type, source_id, evidence, status,
+                    updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
             """, (
-                key,
-                value,
-                memory_type,
-                datetime.now().isoformat()
+                str(key).strip(), str(value).strip(), str(memory_type),
+                now, str(category), str(provenance), float(confidence),
+                str(source_type), source_id, evidence, now
             ))
             self.connection.commit()
+            return int(cursor.lastrowid)
         except Exception:
             self.connection.rollback()
             raise
@@ -182,9 +235,11 @@ class MemoryDatabase:
         """Return personal facts with stable SQLite IDs for relationship links."""
         cursor = self.connection.cursor()
         cursor.execute("""
-            SELECT id, key, value, created_at
+            SELECT id, key, value, created_at, category, provenance,
+                   confidence, source_type, source_id, evidence, status,
+                   updated_at, superseded_by_id
             FROM memories
-            WHERE type = 'fact'
+            WHERE type = 'fact' AND status = 'active'
             ORDER BY id ASC
             LIMIT ?
         """, (max(1, min(int(limit), 5000)),))
