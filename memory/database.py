@@ -677,6 +677,10 @@ class MemoryDatabase:
         new_value = str(new_value or "").strip()
         if not key or not old_value or not new_value:
             raise ValueError("Memory key and replacement values cannot be empty.")
+        # A case-insensitive no-op must not supersede the active record
+        # with itself (which would otherwise leave no active memory).
+        if old_value.casefold() == new_value.casefold():
+            return False
         cursor = self.connection.cursor()
         now = datetime.now().isoformat()
         try:
