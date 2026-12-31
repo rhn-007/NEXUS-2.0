@@ -868,11 +868,11 @@ class UnifiedMemoryPipelineRegressionTests(unittest.TestCase):
         self.assertEqual(
             [(row["value"], row["status"], row["provenance"]) for row in records],
             [
-                ("the weeknd", "superseded", "user_statement"),
-                ("ed sheeran", "active", "user_correction")
+                ("The Weeknd", "superseded", "user_statement"),
+                ("Ed Sheeran", "active", "user_correction")
             ]
         )
-        self.assertEqual(self.memory._facts_by_key().get("singer"), ["ed sheeran"])
+        self.assertEqual(self.memory._facts_by_key().get("singer"), ["Ed Sheeran"])
 
     def test_personal_memory_questions_are_classified_before_tool_routing(self):
         from memory.memory_manager import MemoryManager
