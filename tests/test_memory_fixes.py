@@ -167,6 +167,30 @@ class NoDuplicateFacts(unittest.TestCase):
                     manager.db.close()
                 os.chdir(old)
 
+    def test_remember_keeps_multi_value_interests_additive(self):
+        from memory.memory_manager import MemoryManager
+
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            manager = None
+            try:
+                manager = MemoryManager()
+                manager.remember("interest", "robotics")
+                manager.remember("interest", "badminton")
+                rows = manager.db.connection.execute(
+                    "SELECT value, status FROM memories "
+                    "WHERE key = 'interest' ORDER BY id"
+                ).fetchall()
+                self.assertEqual(
+                    [(row["value"], row["status"]) for row in rows],
+                    [("robotics", "active"), ("badminton", "active")]
+                )
+            finally:
+                if manager is not None:
+                    manager.db.close()
+                os.chdir(old)
+
     def test_new_correction_is_saved_when_old_value_was_not_stored(self):
         from memory.memory_manager import MemoryManager
 
