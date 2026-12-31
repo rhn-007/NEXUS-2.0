@@ -45,6 +45,10 @@ class MemoryStore:
     ):
         """Create or return an exact active duplicate."""
         key, value, confidence = self._validate(key, value, confidence)
+        if not isinstance(memory_type, str) or memory_type not in {
+            "fact", "procedure", "conversation"
+        }:
+            raise ValueError("Unsupported memory type.")
         category = (
             self.category_for(key, memory_type) if category is None else category
         )
@@ -134,6 +138,10 @@ class MemoryStore:
         new = str(new_value or "").strip()
         if not old or not new:
             raise ValueError("Both old and replacement values are required.")
+        if not isinstance(memory_type, str) or memory_type not in {
+            "fact", "procedure", "conversation"
+        }:
+            raise ValueError("Unsupported memory type.")
         category = self.category_for(key, memory_type) if category is None else category
         if not isinstance(category, str) or category not in {
             "semantic", "episodic", "procedural", "associative"
