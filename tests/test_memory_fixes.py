@@ -34,6 +34,35 @@ class NameDetection(unittest.TestCase):
         self.assertEqual(facts("call me later"), [])
 
 
+class FavouriteCorrections(unittest.TestCase):
+    def test_favourite_correction_preserves_the_old_value_for_supersession(self):
+        detected = MemoryDetector().detect(
+            "I no longer prefer The Weeknd as my favourite singer. "
+            "My new favourite is Ed Sheeran."
+        )
+        self.assertIn(
+            {
+                "key": "singer",
+                "value": "ed sheeran",
+                "replaces": "the weeknd"
+            },
+            detected
+        )
+
+    def test_changed_favourite_phrase_marks_the_previous_value(self):
+        detected = MemoryDetector().detect(
+            "I've changed my favourite music artist from The Weeknd to Ed Sheeran."
+        )
+        self.assertIn(
+            {
+                "key": "singer",
+                "value": "ed sheeran",
+                "replaces": "the weeknd"
+            },
+            detected
+        )
+
+
 class NotStatements(unittest.TestCase):
     def test_questions_store_nothing(self):
         for text in ["do i like pizza", "who am i", "what is python",
