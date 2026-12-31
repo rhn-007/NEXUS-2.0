@@ -47,6 +47,53 @@ MAX_PLAN_STEPS = 8
 MODEL_TIMEOUT_SECONDS = 120
 
 
+# Where a request stops naming what to look up and starts saying what to do
+# with it, or how to present it.
+_AFTER_LOOKUP = re.compile(
+    r"(?:[.?!;]\s+|,?\s+(?:and then|then|and)\s+)(?=(?:please\s+|also\s+)?(?:"
+    r"calculate|compute|work out|what|double|triple|halve|half|add|subtract|"
+    r"multiply|divide|take|tell|show|explain|provide|cite|give|include|"
+    r"summari[sz]e|write|note|save|open|type|when|"
+    r"find (?:the |its )?(?:release|date|sources?))\b)", re.IGNORECASE)
+# Details a research answer already carries, so they are not further work.
+_DETAIL = (r"(?:release(?: date)?|date|sources?|references?)")
+_ONLY_DETAILS = re.compile(
+    rf"(?:[\s,.?!;]*(?:(?:and|also|then|please)\s+)*"
+    rf"(?:when (?:was|is) (?:it|that) released|"
+    rf"(?:find|provide|give|cite|include|show|list|tell)(?: me)?"
+    rf"(?: the| your| its)? {_DETAIL}(?: and (?:the |your |its )?{_DETAIL})*))*[\s.?!]*",
+    re.IGNORECASE)
+_SEVERAL = re.compile(
+    r"\b(?:and|vs|versus|compare|compared|between|two|three|both|each|several|"
+    r"it|its|that|this|these|those|them|my|our)\b|[?.!;]\s+\S", re.IGNORECASE)
+
+
+_ANOTHER_FACT = re.compile(
+    r"\b(?:price|population|version|rate|cost|weather|news) (?:of|for|in|about|on)\b|"
+    r"\b(?:latest|current|newest)\b|\bhow (?:many|much)\b|\bwho is\b", re.IGNORECASE)
+
+
+_ACTION_AFTER = re.compile(
+    r",?\s+(?:and then|then|and)\s+(?:please\s+)?(?:note|save|open|type|write)\b.*$",
+    re.IGNORECASE)
+
+
+def clear_lookup(request):
+    """
+    The single fact a request starts by asking for, or "". Such a lookup needs
+    no planner to choose it: nothing else has to happen first.
+    """
+    lookup = _AFTER_LOOKUP.split(str(request or "").strip(), maxsplit=1)[0]
+    lookup = lookup.strip(" ,.;:!?")
+    if (not lookup or _SEVERAL.search(lookup) or not has_subject(lookup)
+            or not ranking.is_fact_lookup(lookup)):
+        return ""
+    # A second fact further on needs its own lookup: leave that to the plan.
+    if _ANOTHER_FACT.search(str(request).strip()[len(lookup):]):
+        return ""
+    return lookup
+
+
 def _default_timeout():
     try:
         return float(os.environ.get("NEXUS_AGENT_TIMEOUT", "") or MODEL_TIMEOUT_SECONDS)
@@ -490,6 +537,26 @@ class AgentLoop:
         if result is not None:
             return result
 
+        lookup = clear_lookup(request) if "web_research" in state.required else ""
+        if lookup and not state.observations:
+            step = self._forced_step(state, only="web_research")
+            if step is not None:
+                # Search for the fact, not for what is to be done with it.
+                step["arguments"] = {"query": lookup}
+                stop = self._execute_step(state, step, messages)
+                # Searching the whole request would be the same search again.
+                state.executed.add(json.dumps(
+                    [step["tool"], {"query": state.request}],
+                    sort_keys=True, ensure_ascii=False, default=str))
+                if stop is not None:
+                    return stop
+                # Nothing but the lookup was asked for: it is already answered,
+                # or it has failed and no plan can make up the fact.
+                if (_ONLY_DETAILS.fullmatch(request.strip()[len(lookup):])
+                        and state.required == {"web_research"}
+                        and state.observations):
+                    return self._finish(state, self._observed_answer(state))
+
         for turn in range(1, self.max_turns + 1):
             state.turn = turn
             if self._task_cancelled(state.task_id):
@@ -559,6 +626,9 @@ class AgentLoop:
                         "Agent turn %s: rejected 'ask' (ready=%s, repeats_request=%s)",
                         turn, sorted(ready), echo
                     )
+                    pending = self._forced_step(state)
+                    if pending is not None:
+                        continue
                     if not state.asks_rejected and turn < self.max_turns:
                         state.asks_rejected += 1
                         self._correct(messages, decision, (
@@ -571,9 +641,6 @@ class AgentLoop:
                                 "from the observations."
                             )
                         ))
-                        continue
-                    pending = self._forced_step(state)
-                    if pending is not None:
                         continue
                     if state.observations:
                         return self._finish(state, self._observed_answer(state))
@@ -877,13 +944,17 @@ class AgentLoop:
                 ready.add(capability)
         return ready
 
-    def _forced_step(self, state):
+    def _forced_step(self, state, only=""):
         """One deterministic read-only call for required work never attempted."""
         ready = self._ready(state)
-        for capability in ("system_read", "web_research", "calculation"):
+        for capability in (only,) if only else (
+                "system_read", "web_research", "calculation"):
             if capability not in ready or capability in state.forced:
                 continue
             arguments = {"query": state.request}
+            if capability == "web_research":
+                # What to do with the answer is not part of what to search.
+                arguments = {"query": _ACTION_AFTER.sub("", state.request)}
             if capability == "calculation":
                 expressions = calculation_expressions(state.request)
                 # A figure that depends on another result is never guessed.

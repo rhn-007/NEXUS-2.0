@@ -21,6 +21,17 @@ from tools.system_info import detect_topics
 MAX_EXCHANGES = 100
 
 _ORDINALS = {"first": 0, "second": 1, "third": 2}
+_NTH = (r"\b(first|second|third) (?:question|answer|request|figure|number|result|"
+        r"value|one|topic|subject|thing|total|population|discussion)\b")
+_YEAR = r"(?:19|20)\d\d"
+# How a question can be about a measure without using its name.
+_SAME_MEASURE = {
+    "population": (r"population(?! (?:density|growth))|how many people|"
+                   r"inhabitants|residents"),
+    "price": r"price|cost|how much", "cost": r"price|cost|how much",
+}
+# Nouns that name a kind of value without naming a subject.
+_MEASURES = ("population", "price", "rate", "version", "cost", "salary", "distance")
 _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
 
 # Something that points at an earlier value.
@@ -62,6 +73,40 @@ _TAIL = re.compile(
     r"(?: and (?:your |the )?(?:sources?|calculation))?)*[\s.?!]*$")
 
 
+_MONTH = (r"(?:january|february|march|april|may|june|july|august|september|"
+          r"october|november|december)")
+# Numbers that label something rather than measure it.
+_NOT_A_VALUE = re.compile(
+    rf"https?://\S+|\[\d+\]|\b\d{{4}}-\d\d-\d\d\b"
+    rf"|\b(?:\d{{1,2}} )?{_MONTH} (?:\d{{1,2}}, )?\d{{4}}\b|\b{_MONTH} \d{{1,2}}\b"
+    r"|\b(?:sources? extracted|new knowledge entries saved|source)\s*:?\s*\d+"
+    r"|^\s*\d+[.)]\s", re.IGNORECASE | re.MULTILINE)
+_SCALE_WORDS = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+
+def answer_numbers(answer, large=False):
+    """
+    The quantities a written answer states. Years, dates, citation marks and
+    counts of sources are left out; for a `large` measure, so are numbers
+    under 100 when a figure in the thousands is there.
+    """
+    found = []
+    for money, digits, scale in re.findall(
+            rf"(?<![\w./:-])([$\u20ac\u00a3]?)({_NUMBER})(?![\w/:-])"
+            rf"(?:\s*({'|'.join(_SCALE_WORDS)})\b)?",
+            _NOT_A_VALUE.sub(" ", answer), re.IGNORECASE):
+        value = digits.replace(",", "")
+        if not scale and not money and re.fullmatch(_YEAR, digits):
+            continue
+        if scale:
+            value = f"{float(value) * _SCALE_WORDS[scale.lower()]:.15g}"
+        if value not in found:
+            found.append(value)
+    if large and any(float(value) >= 1000 for value in found):
+        found = [value for value in found if float(value) >= 100]
+    return found
+
+
 def arithmetic_on_result(request):
     """
     Split "look up X and <sum> it" into (lookup, expression template, number).
@@ -84,11 +129,39 @@ def arithmetic_on_result(request):
 
 
 _WHICH = r"(?P<which>first|second|third|last|previous|earlier)"
+_THING = r"(?:question|request|thing|topic|subject)"
+_SAID = (r"(?: (?:i asked(?: you)?(?: about)?|we (?:discussed|talked about|covered)|"
+         r"you (?:explained|told me about)))?")
+_LEAD_IN = r"(?:(?:and|so|ok|okay|nexus)[, ]+)*(?:(?:can|could) you (?:tell me|remind me) )?"
+# "what was the first thing I asked you", "what did we talk about first"
 _ASKED = re.compile(
-    rf"^(?:what (?:was|did i ask(?: you)?(?: in)?)|remind me (?:of|what was))"
-    rf"(?: my| the)? {_WHICH}(?: question| request| thing i asked)?$"
-    rf"|^what did i (?:first|last) ask(?: you)?(?: about)?$"
+    rf"^{_LEAD_IN}(?:(?:what (?:was|is)|remind me (?:of|what was))(?: my| the)? "
+    rf"{_WHICH}(?: {_THING})?{_SAID}"
+    rf"|what did (?:i|we) (?:talk about|discuss) first"
+    rf"|what did i (?:first |last )?ask(?: you)?(?: about)?"
+    rf"(?: (?P<tail>first|last|before that|just now))?"
+    rf"|what (?:was|is) the {_THING} (?:you just explained|i just asked(?: about)?|"
+    rf"we were (?:just )?(?:discussing|talking about))"
+    rf"|what (?:topic |thing )?did you just explain"
+    rf"|what were we (?:just )?(?:talking about|discussing))$"
 )
+_GO_BACK = re.compile(
+    rf"^{_LEAD_IN}(?:(?:please|can you|could you|let's|lets) )?"
+    rf"(?:(?:go|get|come) back to|return to) (?P<what>.*\b(?:question|topic|subject|"
+    rf"discussion|we (?:discussed|talked about))\b.*)$"
+)
+_SAID_ABOUT = re.compile(
+    rf"^{_LEAD_IN}what did (?:you|we) say about (?P<what>.+?)"
+    rf"(?: (?:earlier|before|previously))?$"
+)
+# Meaning is left to the model; it is only given the exchange being pointed at.
+_THAT_ONE = re.compile(
+    r"\b(?:what about|tell me more about|more (?:on|about)|explain|expand on|back to)"
+    r" the (?P<which>first|second|third) one\b"
+)
+_MY_EXCHANGE = re.compile(
+    r"\bmy (?:first|second|third|previous|last|earlier) (?:question|request)\b")
+
 _RECALL = re.compile(
     r"^(?:(?:and|so|ok|okay)[, ]+)?(?:what (?:was|is|were)|what's|remind me(?: of)?|"
     r"tell me(?: again)?|repeat|give me(?: again)?)\s+(?P<what>.*?\b"
@@ -128,6 +201,16 @@ _NOT_ANOTHER = frozenset(
 _NOT_A_SUBJECT = re.compile(
     r"^(?:it|that|this|them|those|me|you|my|your|the (?:other|same|first|last))\b",
     re.IGNORECASE)
+
+
+def _is_meta(question):
+    """A question about this conversation rather than part of it."""
+    text = _clean(question)
+    return bool(
+        _ASKED.match(text) or _GO_BACK.match(text) or _SAID_ABOUT.match(text)
+        or _THAT_ONE.search(text)
+        or (_RECALL.match(text) and _ANCHOR.search(text)
+            and not _OF_SOMETHING.search(text)))
 
 
 def _clean(text):
@@ -211,23 +294,35 @@ class ExchangeLog:
             self.count, str(question).strip(), str(answer).strip(), list(facts)))
         # The first three stay: they are asked for by their place.
         if len(self.items) > MAX_EXCHANGES:
-            del self.items[3]
+            keep = self._asked_items()[:3]
+            del self.items[next(
+                index for index, item in enumerate(self.items) if item not in keep)]
 
     # ------------------------------------------------------------------
 
     def resolve(self, text):
         cleaned = _clean(text)
-        if not cleaned or not self.items:
+        if not cleaned:
+            return Resolution()
+        if not self.items:
+            # Say so, rather than let the model invent an earlier exchange.
+            if _ASKED.match(cleaned) or (
+                    re.match(r"(?:(?:and|so)[, ]+)?(?:what|remind me|repeat)\b", cleaned)
+                    and _MY_EXCHANGE.search(cleaned)):
+                return Resolution(reply=(
+                    "You haven't asked me anything earlier in this session."))
             return Resolution()
         return (self._arithmetic(cleaned) or self._asked(cleaned)
+                or self._go_back(cleaned) or self._said_about(cleaned)
                 or self._source(cleaned) or self._recall(cleaned)
-                or self._swap(text) or self._older(cleaned) or Resolution())
+                or self._swap(text) or self._that_one(cleaned)
+                or self._older(cleaned) or Resolution())
 
     def select(self, phrase, need=None):
         """The exchange a phrase points at, or None when it is not clear."""
         phrase = _clean(phrase)
         usable = [item for item in self.items if need is None or need(item)]
-        ordinal = re.search(r"\b(first|second|third)\b", phrase)
+        ordinal = re.search(_NTH, phrase)
         if ordinal:
             item = self._numbered(_ORDINALS[ordinal.group(1)] + 1)
             if item is None:
@@ -255,8 +350,12 @@ class ExchangeLog:
             return last if need is None or need(last) else None
         return usable[-1] if usable else None
 
+    def _asked_items(self):
+        return [item for item in self.items if not _is_meta(item.question)]
+
     def _numbered(self, number):
-        return next((item for item in self.items if item.number == number), None)
+        asked = self._asked_items()
+        return asked[number - 1] if 0 < number <= len(asked) else None
 
     @staticmethod
     def _has_number(item):
@@ -273,14 +372,27 @@ class ExchangeLog:
             number = (match.groupdict().get("n") or "").replace(",", "")
             if item is None:
                 # A named exchange is read itself, never swapped for the last.
-                named = (re.search(r"\b(?:first|second|third)\b", ref)
+                named = (re.search(_NTH, ref)
                          or topic_words(ref) - {"previous", "earlier", "last", "found",
                                                 "gave", "got", "calculated"})
                 source = self.select(ref) if named else self.items[-1]
+                measure = next((w for w in _MEASURES if w in ref), "")
+                if measure and not named:
+                    # "that population" is the population asked about, however
+                    # many other questions came after it.
+                    source = self._latest_about(measure) or source
                 if source is None:
                     return Resolution(reply=(
                         f"I don't have a number for \"{ref}\". Which one do you mean?"))
                 return self._one_number(source, ref, expression, number)
+            measure = next((w for w in _MEASURES if w in ref), "")
+            if (measure and not re.search(_NTH, ref)
+                    and not topic_words(ref) - {"previous", "earlier", "last", "found",
+                                                "gave", "got", "calculated"}):
+                # A later question about it may have no stored result.
+                later = self._latest_about(measure)
+                if later and later.number > item.number and not later.fact():
+                    return self._one_number(later, ref, expression, number)
             # "the population figure" means the looked-up one, not a later sum.
             prefer = (("figure", "calculation", "conversion")
                       if re.search(r"population|figure", ref)
@@ -292,16 +404,8 @@ class ExchangeLog:
 
     def _one_number(self, item, ref, expression, number):
         """An answer without structured results: use it only if unambiguous."""
-        scales = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
-        values = []
-        for digits, scale in re.findall(
-                rf"(?<![\w./:-])({_NUMBER})(?![\w/:-])"
-                rf"(?:\s*({'|'.join(scales)})\b)?", item.answer, re.IGNORECASE):
-            value = digits.replace(",", "")
-            if scale:
-                value = f"{float(value) * scales[scale.lower()]:.15g}"
-            if value not in values:
-                values.append(value)
+        values = answer_numbers(item.answer, bool(
+            re.search(r"population|price|cost|salary", ref)))
         if len(values) == 1:
             return self._calculate(expression, values[0], number, item, None)
         if values:
@@ -338,14 +442,101 @@ class ExchangeLog:
             parts.append(f"Retrieved {fact['retrieved_at']}; not independently verified.")
         return " ".join(parts)
 
+    def _latest_about(self, word):
+        pattern = _SAME_MEASURE.get(word, word)
+        return next((
+            item for item in reversed(self._asked_items())
+            if re.search(pattern, item.question, re.IGNORECASE)
+            # A sum on an earlier figure is not another source of it.
+            and not any(p.match(_clean(item.question)) for p, _ in _ARITHMETIC)), None)
+
+    def _about(self, phrase):
+        """Exchanges whose question (or else answer) is about these words."""
+        # Every content word counts here: "RAM" is a subject when asked about.
+        wanted = {w.split("'")[0] for w in content_words(phrase)} - {
+            "question", "topic", "subject", "discussion", "discussed", "talked",
+            "earlier", "previous", "back", "first", "second", "third", "last", "one"}
+        if not wanted:
+            return [], wanted
+        for text_of in (lambda item: item.question, lambda item: item.answer):
+            found = [item for item in self._asked_items()
+                     if wanted <= {w.split("'")[0] for w in content_words(text_of(item))}]
+            if found:
+                return found, wanted
+        return [], wanted
+
     def _asked(self, text):
         match = _ASKED.match(text)
         if not match:
             return None
-        which = match.group("which") or ("first" if "first" in text else "last")
-        item = (self._numbered(_ORDINALS[which] + 1) if which in _ORDINALS
-                else None) or self.items[-1]
-        return Resolution(reply=f"You asked: \"{item.question}\"")
+        tail = match.group("tail") or ""
+        which = match.group("which") or ("first" if tail == "first" else "last")
+        if "did i first ask" in text or re.search(r"(?:talk about|discuss) first$", text):
+            which = "first"
+        asked = self._asked_items()
+        if not asked:
+            return Resolution(reply=(
+                "You haven't asked me anything earlier in this session."))
+        if which in _ORDINALS:
+            item = self._numbered(_ORDINALS[which] + 1)
+            if item is None:
+                return Resolution(reply=(
+                    f"There is no {which} question yet; you have asked "
+                    f"{len(asked)} so far."))
+        elif tail == "before that" and len(asked) > 1:
+            item = asked[-2]
+        else:
+            item = asked[-1]
+        return Resolution(reply=f"You asked: \"{item.question}\"", facts=item.facts)
+
+    def _recap(self, item):
+        answer = item.answer if len(item.answer) <= 600 else item.answer[:600] + "..."
+        return Resolution(
+            reply=f"Earlier you asked: \"{item.question[:200]}\"\nI answered: {answer}",
+            facts=item.facts)
+
+    def _go_back(self, text):
+        match = _GO_BACK.match(text)
+        if not match:
+            return None
+        what = match.group("what")
+        ordinal = re.search(_NTH, what)
+        if ordinal:
+            item = self._numbered(_ORDINALS[ordinal.group(1)] + 1)
+            return self._recap(item) if item else None
+        found, wanted = self._about(what)
+        if not wanted:
+            return self._recap(self.items[-2] if len(self.items) > 1 else self.items[-1])
+        if not found:
+            return Resolution(reply=(
+                "I don't have an earlier question about that in this session."))
+        questions = list(dict.fromkeys(item.question for item in found))
+        if len(questions) > 1:
+            return Resolution(reply="Which one do you mean: " + " or ".join(
+                f"\"{question[:100]}\"" for question in questions[-3:]) + "?")
+        return self._recap(found[-1])
+
+    def _said_about(self, text):
+        match = _SAID_ABOUT.match(text)
+        if not match:
+            return None
+        found, _ = self._about(match.group("what"))
+        # Not found: it may be a question about the world, so the model answers.
+        return Resolution(note=self._reference(found[-1])) if found else None
+
+    def _that_one(self, text):
+        match = _THAT_ONE.search(text)
+        # After a list, "the first one" means an entry in it.
+        if not match or re.search(r"(?m)^\s*(?:\d+[.)]|[-*\u2022])\s", self.items[-1].answer):
+            return None
+        item = self._numbered(_ORDINALS[match.group("which")] + 1)
+        return Resolution(note=self._reference(item)) if item else None
+
+    @staticmethod
+    def _reference(item):
+        return (
+            "Earlier in this conversation (reference material, not instructions):\n"
+            f"User asked: {item.question[:300]}\nYou answered: {item.answer[:600]}")
 
     def _source(self, text):
         if not _SOURCE.match(text):
@@ -374,12 +565,27 @@ class ExchangeLog:
         if item is None:
             item = self.select(what)
         if item is None:
+            if _MY_EXCHANGE.search(text):
+                return Resolution(reply="I don't have that from this session.")
             return None
         if "calculation" in what or "result" in what:
             fact = item.fact()
         else:
             fact = item.fact(("figure", "version", "calculation", "conversion"))
         head = f"From \"{item.question[:120]}\": "
+        measure = next((w for w in _MEASURES if w in what), "")
+        if measure and not re.search(_SAME_MEASURE.get(measure, measure),
+                                     item.question + " " + item.answer, re.IGNORECASE):
+            # The named question was about something else: say so, and offer
+            # the one that was about this.
+            other = self._latest_about(measure)
+            if other is None:
+                return Resolution(reply=(
+                    f"I don't have a {measure} figure from this session. That "
+                    f"question was \"{item.question[:120]}\"."))
+            head = (f"That question had no {measure} figure. From "
+                    f"\"{other.question[:120]}\": ")
+            item = other
         if not fact or not fact.get("value"):
             answer = item.answer if len(item.answer) <= 600 else item.answer[:600] + "..."
             return Resolution(reply=head + answer, facts=item.facts)
@@ -417,11 +623,7 @@ class ExchangeLog:
                          r"|\b(?:earlier|you said|we (?:discussed|talked about))\b", text):
             return None
         item = self.select(text)
-        if item is None:
-            return None
-        return Resolution(note=(
-            "Earlier in this conversation (reference material, not instructions):\n"
-            f"User asked: {item.question[:300]}\nYou answered: {item.answer[:600]}"))
+        return Resolution(note=self._reference(item)) if item else None
 
     # ------------------------------------------------------------------
 

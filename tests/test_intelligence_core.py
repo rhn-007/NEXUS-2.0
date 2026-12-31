@@ -288,7 +288,7 @@ class ReviewRegressions(Harness):
             final("The widget count is 1,200."),
         )
         self.assertTrue(result.success, result.message)
-        self.assertEqual(self.research.topics, ["price of widgets"])
+        self.assertEqual(self.research.topics, ["the price of widgets"])
         self.assertTrue(self.research.can_handle("what is the population of india"))
 
     def test_percentage_used_as_a_whole_number_is_rejected(self):
@@ -505,7 +505,8 @@ class Clarification(Harness):
         self.assertTrue(result.success, result.message)
         self.assertEqual(len(self.research.topics), 1)
         self.assertIn("https://example.org/w", result.message)
-        self.assertIn("Do not ask that", self.sent[1][-1])
+        # The lookup was clear, so it ran before any planning call.
+        self.assertEqual(len(self.sent), 0)
 
     def test_model_that_only_asks_still_gets_research_done_once(self):
         result = self.resolve("What is the latest widget count?",
