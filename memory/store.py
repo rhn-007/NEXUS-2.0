@@ -126,8 +126,8 @@ class MemoryStore:
         return [dict(row) for row in self.db.connection.execute(sql, params).fetchall()]
 
     def correct(
-        self, key, old_value, new_value, memory_type="fact", category=None,
-        source_type=None, source_id=None, evidence=None
+        self, key, old_value, new_value, memory_type="fact",
+        source_type=None, source_id=None, evidence=None, category=None
     ):
         """Supersede the old value and retain evidence for the correction."""
         old = str(old_value or "").strip()
