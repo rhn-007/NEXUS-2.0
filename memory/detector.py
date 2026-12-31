@@ -274,9 +274,11 @@ class MemoryDetector:
         )
 
         for pattern in correction_patterns:
-            correction = re.search(pattern, text)
+            # Match case-insensitively while preserving the user's original
+            # spelling in both the replacement and its correction evidence.
+            correction = re.search(pattern, original_text, re.IGNORECASE)
             if correction:
-                key = correction.group("key").strip().replace(" ", "_")
+                key = correction.group("key").strip().lower().replace(" ", "_")
                 key = {
                     "artist": "singer",
                     "music_artist": "singer",
