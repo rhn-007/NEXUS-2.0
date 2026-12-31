@@ -671,7 +671,7 @@ class MemoryDatabase:
             raise
 
     def replace_memory(
-        self, key, old_value, new_value, memory_type="fact",
+        self, key, old_value, new_value, memory_type="fact", category=None,
         source_type=None, source_id=None, evidence=None
     ):
         """Supersede matching active records without erasing their history."""
@@ -687,24 +687,34 @@ class MemoryDatabase:
         cursor = self.connection.cursor()
         now = datetime.now().isoformat()
         try:
-            cursor.execute("""
+            old_query = """
                 SELECT id, category, confidence, source_type, source_id, evidence
                 FROM memories
                 WHERE type = ? AND status = 'active'
                   AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
-                ORDER BY id DESC
-            """, (memory_type, key, old_value))
+            """
+            old_params = [memory_type, key, old_value]
+            if category is not None:
+                old_query += " AND category = ?"
+                old_params.append(category)
+            old_query += " ORDER BY id DESC"
+            cursor.execute(old_query, tuple(old_params))
             old_rows = cursor.fetchall()
             if not old_rows:
                 self.connection.commit()
                 return False
 
-            cursor.execute("""
+            replacement_query = """
                 SELECT id FROM memories
                 WHERE type = ? AND status = 'active'
                   AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
-                ORDER BY id DESC LIMIT 1
-            """, (memory_type, key, new_value))
+            """
+            replacement_params = [memory_type, key, new_value]
+            if category is not None:
+                replacement_query += " AND category = ?"
+                replacement_params.append(category)
+            replacement_query += " ORDER BY id DESC LIMIT 1"
+            cursor.execute(replacement_query, tuple(replacement_params))
             replacement = cursor.fetchone()
             if replacement is None:
                 source = old_rows[0]
