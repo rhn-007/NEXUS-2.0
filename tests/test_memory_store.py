@@ -60,6 +60,14 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.search("robotics", categories=["unknown"])
 
+    def test_unsupported_memory_types_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.store.create("goal", "robotics", memory_type="unknown")
+        with self.assertRaises(ValueError):
+            self.store.correct(
+                "goal", "robotics", "AI research", memory_type="unknown"
+            )
+
     def test_invalid_confidence_and_empty_records_are_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create("", "robotics")
