@@ -22,5 +22,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_memory_fixes.py" -v
       - name: Run semantic memory and manager tests
         run: python -m unittest discover -s tests -p "test_semantic_memory.py" -v
-      - name: Run memory relationship tests
-        run: python -m unittest discover -s tests -p "test_memory_relationships.py" -v
+      - name: Run complete memory regression suite
+        run: python -m unittest discover -s tests -p "*memory*.py" -v
+      - name: Run project history memory tests
+        run: python -m unittest discover -s tests -p "test_project_history_answer.py" -v
+      - name: Run personal language memory tests
+        run: python -m unittest discover -s tests -p "test_personal_language.py" -v
