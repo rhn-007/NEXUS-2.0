@@ -82,6 +82,43 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(replacement["source_type"], "conversation")
         self.assertEqual(replacement["evidence"], "I meant AI research, not robotics.")
 
+    def test_correction_is_scoped_to_the_requested_category(self):
+        semantic_old = self.store.create(
+            "goal", "robotics", category="semantic"
+        )
+        procedural_old = self.store.create(
+            "goal", "robotics", category="procedural"
+        )
+        self.assertTrue(self.store.correct(
+            "goal", "robotics", "AI research", category="semantic"
+        ))
+        self.assertEqual(
+            self.store.get(semantic_old, include_inactive=True)["status"],
+            "superseded"
+        )
+        self.assertEqual(self.store.get(procedural_old)["status"], "active")
+        replacement_id = self.store.get(
+            self.store.get(semantic_old, include_inactive=True)["superseded_by_id"]
+        )["id"]
+        self.assertEqual(self.store.get(replacement_id)["category"], "semantic")
+        self.assertEqual(self.store.get(procedural_old)["value"], "robotics")
+
+    def test_correction_does_not_reuse_replacement_from_another_category(self):
+        semantic_old = self.store.create(
+            "goal", "robotics", category="semantic"
+        )
+        procedural_replacement = self.store.create(
+            "goal", "AI research", category="procedural"
+        )
+        self.assertTrue(self.store.correct(
+            "goal", "robotics", "AI research", category="semantic"
+        ))
+        old = self.store.get(semantic_old, include_inactive=True)
+        semantic_replacement = self.store.get(old["superseded_by_id"])
+        self.assertNotEqual(semantic_replacement["id"], procedural_replacement)
+        self.assertEqual(semantic_replacement["category"], "semantic")
+        self.assertEqual(self.store.get(procedural_replacement)["category"], "procedural")
+
     def test_case_only_correction_is_a_safe_no_op(self):
         memory_id = self.store.create("goal", "robotics")
         self.assertFalse(self.store.correct("goal", "robotics", "Robotics"))
