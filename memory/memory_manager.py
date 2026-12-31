@@ -232,7 +232,9 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
                     key,
                     replaces,
                     value,
-                    memory_type="fact"
+                    memory_type="fact",
+                    source_type="conversation",
+                    evidence=str(text)[:2000]
                 )
                 if not corrected:
                     continue
