@@ -213,7 +213,7 @@ class MemoryDatabase:
         cursor.execute("""
             SELECT key, value, type
             FROM memories
-            WHERE key LIKE ? OR value LIKE ?
+            WHERE status = 'active' AND (key LIKE ? OR value LIKE ?)
             ORDER BY id ASC
         """, (
             f"%{keyword}%",
@@ -226,7 +226,7 @@ class MemoryDatabase:
         cursor.execute("""
             SELECT key, value
             FROM memories
-            WHERE type='fact'
+            WHERE type='fact' AND status = 'active'
             ORDER BY id ASC
         """)
         return cursor.fetchall()
@@ -280,7 +280,7 @@ class MemoryDatabase:
         try:
             cursor.execute("""
                 SELECT id FROM memories
-                WHERE type = 'fact' AND id IN (?, ?)
+                WHERE type = 'fact' AND status = 'active' AND id IN (?, ?)
             """, (source_id, target_id))
             valid_ids = {int(row["id"]) for row in cursor.fetchall()}
             if valid_ids != {source_id, target_id}:
@@ -416,6 +416,7 @@ class MemoryDatabase:
             JOIN memories AS s ON s.id = r.source_memory_id
             JOIN memories AS t ON t.id = r.target_memory_id
             WHERE r.confidence >= ?
+              AND s.status = 'active' AND t.status = 'active'
         """
         params = [threshold]
         if selected_id is not None:
@@ -432,7 +433,7 @@ class MemoryDatabase:
         cursor.execute("""
             SELECT key, value
             FROM memories
-            WHERE type='conversation'
+            WHERE type='conversation' AND status = 'active'
             ORDER BY id DESC
             LIMIT ?
         """, (limit,))
@@ -670,59 +671,59 @@ class MemoryDatabase:
             raise
 
     def replace_memory(self, key, old_value, new_value, memory_type="fact"):
-        """Atomically replace one exact value while carrying its metadata forward."""
+        """Supersede matching active records without erasing their history."""
+        key = str(key or "").strip()
+        old_value = str(old_value or "").strip()
+        new_value = str(new_value or "").strip()
+        if not key or not old_value or not new_value:
+            raise ValueError("Memory key and replacement values cannot be empty.")
         cursor = self.connection.cursor()
         now = datetime.now().isoformat()
         try:
-            cursor.execute(
-                """
-                SELECT category, provenance, confidence, source_type,
-                       source_id, evidence
+            cursor.execute("""
+                SELECT id, category, confidence, source_type, source_id, evidence
                 FROM memories
                 WHERE type = ? AND status = 'active'
                   AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
-                ORDER BY id DESC LIMIT 1
-                """,
-                (memory_type, str(key).strip(), str(old_value).strip())
-            )
-            old = cursor.fetchone()
-            if old is None:
+                ORDER BY id DESC
+            """, (memory_type, key, old_value))
+            old_rows = cursor.fetchall()
+            if not old_rows:
                 self.connection.commit()
                 return False
 
-            cursor.execute(
-                """
-                DELETE FROM memories
+            cursor.execute("""
+                SELECT id FROM memories
                 WHERE type = ? AND status = 'active'
                   AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
-                """,
-                (memory_type, str(key).strip(), str(old_value).strip())
-            )
-            cursor.execute(
-                """
-                SELECT 1 FROM memories
-                WHERE type = ? AND status = 'active'
-                  AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
-                LIMIT 1
-                """,
-                (memory_type, str(key).strip(), str(new_value).strip())
-            )
-            if cursor.fetchone() is None:
-                cursor.execute(
-                    """
+                ORDER BY id DESC LIMIT 1
+            """, (memory_type, key, new_value))
+            replacement = cursor.fetchone()
+            if replacement is None:
+                source = old_rows[0]
+                cursor.execute("""
                     INSERT INTO memories (
                         key, value, type, created_at, category, provenance,
                         confidence, source_type, source_id, evidence, status,
                         updated_at
                     ) VALUES (?, ?, ?, ?, ?, 'user_correction', ?, ?, ?, ?,
                               'active', ?)
-                    """,
-                    (
-                        str(key).strip(), str(new_value).strip(), memory_type,
-                        now, old["category"], old["confidence"],
-                        old["source_type"], old["source_id"], old["evidence"], now
-                    )
-                )
+                """, (
+                    key, new_value, memory_type, now, source["category"],
+                    source["confidence"], source["source_type"],
+                    source["source_id"], source["evidence"], now
+                ))
+                replacement_id = int(cursor.lastrowid)
+            else:
+                replacement_id = int(replacement["id"])
+
+            old_ids = [int(row["id"]) for row in old_rows]
+            placeholders = ",".join("?" for _ in old_ids)
+            cursor.execute(
+                "UPDATE memories SET status = 'superseded', updated_at = ?, "
+                "superseded_by_id = ? WHERE id IN (" + placeholders + ")",
+                (now, replacement_id, *old_ids)
+            )
             self.connection.commit()
             return True
         except Exception:
