@@ -89,8 +89,10 @@ class MemoryStoreTests(unittest.TestCase):
         procedural_old = self.store.create(
             "goal", "robotics", category="procedural"
         )
+        # The public store API infers the normal semantic category from
+        # this key, so the procedural record with the same key/value survives.
         self.assertTrue(self.store.correct(
-            "goal", "robotics", "AI research", category="semantic"
+            "goal", "robotics", "AI research"
         ))
         self.assertEqual(
             self.store.get(semantic_old, include_inactive=True)["status"],
