@@ -262,27 +262,38 @@ class MemoryDetector:
         correction_patterns = (
             (
                 r"\bi (?:no longer|don't|do not) prefer\s+"
-                r"[^.,;!]+?\s+as my favou?rite\s+([a-z ]+?)"
-                r"\s*[.!?].*?\bmy (?:new )?favou?rite is\s+"
-                r"([^.,;!]+)"
+                r"(?P<old>[^.,;!]+?)\s+as my favou?rite\s+"
+                r"(?P<key>[a-z ]+?)\s*[.!?].*?\bmy "
+                r"(?:new )?favou?rite is\s+(?P<new>[^.,;!]+)"
             ),
             (
                 r"\bi(?:'ve| have) changed my favou?rite\s+"
-                r"([a-z ]+?)\s+from\s+[^.,;!]+?\s+to\s+"
-                r"([^.,;!]+)"
+                r"(?P<key>[a-z ]+?)\s+from\s+"
+                r"(?P<old>[^.,;!]+?)\s+to\s+(?P<new>[^.,;!]+)"
             ),
         )
 
         for pattern in correction_patterns:
             correction = re.search(pattern, text)
             if correction:
-                key = correction.group(1).strip().replace(" ", "_")
-                value = correction.group(2).strip()
+                key = correction.group("key").strip().replace(" ", "_")
+                key = {
+                    "artist": "singer",
+                    "music_artist": "singer",
+                    "musical_artist": "singer",
+                }.get(key, key)
+                old_value = correction.group("old").strip()
+                value = correction.group("new").strip()
                 memories = [
                     memory for memory in memories
                     if memory["key"] != key
                 ]
-                memories.append({"key": key, "value": value})
+                if old_value and value and old_value.casefold() != value.casefold():
+                    memories.append({
+                        "key": key,
+                        "value": value,
+                        "replaces": old_value
+                    })
                 break
 
 
