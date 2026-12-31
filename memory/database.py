@@ -198,9 +198,10 @@ class MemoryDatabase:
                     updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
             """, (
-                str(key).strip(), str(value).strip(), str(memory_type),
-                now, str(category), str(provenance), float(confidence),
-                str(source_type), source_id, evidence, now
+                str(key).strip() if key is not None else None,
+                str(value).strip() if value is not None else None,
+                str(memory_type), now, str(category), str(provenance),
+                float(confidence), str(source_type), source_id, evidence, now
             ))
             self.connection.commit()
             return int(cursor.lastrowid)
