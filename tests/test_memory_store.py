@@ -134,6 +134,7 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.get(old_id))
         self.assertEqual(self.store.get(old_id, include_inactive=True)["superseded_by_id"], replacement_id)
         self.assertEqual(self.store.get(replacement_id)["value"], "AI research")
+        self.assertEqual(self.store.get(replacement_id)["provenance"], "user_correction")
 
     def test_reused_replacement_records_the_latest_correction_evidence(self):
         old_id = self.store.create(
