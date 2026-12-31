@@ -254,6 +254,22 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
                     continue
             elif current_values and _norm(current_values[-1]) == _norm(value):
                 continue
+            elif current_values:
+                # A changed value for a single-value key replaces the active
+                # fact rather than leaving two competing active records. The
+                # previous row remains available as superseded history.
+                corrected = self.store.correct(
+                    key,
+                    current_values[-1],
+                    value,
+                    memory_type="fact",
+                    source_type="conversation",
+                    evidence=str(text)[:2000]
+                )
+                if corrected:
+                    known[key] = [value]
+                    stored = True
+                    continue
 
             self.store.create(
                 key, value, provenance="user_statement",
