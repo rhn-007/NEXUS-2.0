@@ -153,7 +153,13 @@ class MemoryStore:
     def delete(self, memory_id):
         cursor = self.db.connection.cursor()
         try:
-            cursor.execute("DELETE FROM memories WHERE id = ?", (int(memory_id),))
+            selected_id = int(memory_id)
+            cursor.execute(
+                "UPDATE memories SET superseded_by_id = NULL "
+                "WHERE superseded_by_id = ?",
+                (selected_id,)
+            )
+            cursor.execute("DELETE FROM memories WHERE id = ?", (selected_id,))
             deleted = cursor.rowcount > 0
             self.db.connection.commit()
             return deleted
