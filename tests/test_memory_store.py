@@ -52,6 +52,25 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.create("interest", "robotics", confidence=1.5)
 
+    def test_correction_supersedes_old_record_and_preserves_history(self):
+        old_id = self.store.create("goal", "robotics", evidence="Earlier statement")
+        self.assertTrue(self.store.correct("goal", "robotics", "AI research"))
+        self.assertIsNone(self.store.get(old_id))
+        old = self.store.get(old_id, include_inactive=True)
+        self.assertEqual(old["status"], "superseded")
+        self.assertIsNotNone(old["superseded_by_id"])
+        replacement = self.store.get(old["superseded_by_id"])
+        self.assertEqual(replacement["value"], "AI research")
+        self.assertEqual(replacement["provenance"], "user_correction")
+
+    def test_legacy_reads_exclude_superseded_records(self):
+        old_id = self.store.create("goal", "robotics")
+        self.store.correct("goal", "robotics", "AI research")
+        self.assertNotIn(("goal", "robotics"), [
+            (row["key"], row["value"]) for row in self.db.get_facts()
+        ])
+        self.assertNotIn(old_id, [row["id"] for row in self.db.get_fact_records()])
+
     def test_delete_removes_record_and_relationships_via_existing_foreign_keys(self):
         first = self.store.create("interest", "robotics")
         second = self.store.create("project", "NEXUS")
