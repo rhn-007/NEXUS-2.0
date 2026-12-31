@@ -660,12 +660,28 @@ class MemoryDatabase:
 
         try:
             cursor = self.connection.cursor()
+            where = " AND ".join(clauses)
             cursor.execute(
-                "DELETE FROM memories WHERE " + " AND ".join(clauses),
+                "SELECT id FROM memories WHERE " + where,
                 tuple(params)
             )
+            ids = [int(row["id"]) for row in cursor.fetchall()]
+            if not ids:
+                self.connection.commit()
+                return 0
+            placeholders = ",".join("?" for _ in ids)
+            cursor.execute(
+                "UPDATE memories SET superseded_by_id = NULL "
+                "WHERE superseded_by_id IN (" + placeholders + ")",
+                tuple(ids)
+            )
+            cursor.execute(
+                "DELETE FROM memories WHERE id IN (" + placeholders + ")",
+                tuple(ids)
+            )
+            deleted = cursor.rowcount
             self.connection.commit()
-            return cursor.rowcount
+            return deleted
         except Exception:
             self.connection.rollback()
             raise
