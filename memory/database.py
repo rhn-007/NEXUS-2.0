@@ -738,16 +738,15 @@ class MemoryDatabase:
                 # identity, but make the latest correction the authoritative
                 # provenance/evidence for the current value. The superseded
                 # source rows retain their earlier evidence for history.
-                if source_type is not None or source_id is not None or evidence is not None:
-                    cursor.execute("""
-                        UPDATE memories
-                        SET provenance = 'user_correction',
-                            source_type = COALESCE(?, source_type),
-                            source_id = COALESCE(?, source_id),
-                            evidence = COALESCE(?, evidence),
-                            updated_at = ?
-                        WHERE id = ?
-                    """, (source_type, source_id, evidence, now, replacement_id))
+                cursor.execute("""
+                    UPDATE memories
+                    SET provenance = 'user_correction',
+                        source_type = COALESCE(?, source_type),
+                        source_id = COALESCE(?, source_id),
+                        evidence = COALESCE(?, evidence),
+                        updated_at = ?
+                    WHERE id = ?
+                """, (source_type, source_id, evidence, now, replacement_id))
 
             old_ids = [int(row["id"]) for row in old_rows]
             placeholders = ",".join("?" for _ in old_ids)
