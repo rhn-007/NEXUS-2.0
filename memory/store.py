@@ -117,7 +117,10 @@ class MemoryStore:
         if categories is not None:
             if isinstance(categories, str):
                 categories = [categories]
-            selected = tuple(dict.fromkeys(str(item) for item in categories))
+            try:
+                selected = tuple(dict.fromkeys(str(item) for item in categories))
+            except TypeError as exc:
+                raise ValueError("Memory categories must be a string or iterable.") from exc
             if not selected:
                 return []
             allowed = {"semantic", "episodic", "procedural", "associative"}
