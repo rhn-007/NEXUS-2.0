@@ -233,6 +233,7 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
                     replaces,
                     value,
                     memory_type="fact",
+                    category=MemoryStore.category_for(key, "fact"),
                     source_type="conversation",
                     evidence=str(text)[:2000]
                 )
