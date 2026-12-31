@@ -580,10 +580,33 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
 
     ):
 
-        result = self.store.create(
-            key, value, provenance="explicit",
-            source_type="user_or_application", evidence=str(value)[:2000]
-        )
+        clean_key = str(key or "").strip().lower()
+        clean_value = str(value or "").strip()
+        current_values = self._facts_by_key().get(clean_key, [])
+        if (
+            clean_key not in MULTI_VALUE_KEYS
+            and current_values
+            and _norm(current_values[-1]) != _norm(clean_value)
+        ):
+            result = self.store.correct(
+                clean_key,
+                current_values[-1],
+                clean_value,
+                memory_type="fact",
+                source_type="user_or_application",
+                evidence=str(value)[:2000]
+            )
+            if not result:
+                result = self.store.create(
+                    clean_key, clean_value, provenance="explicit",
+                    source_type="user_or_application",
+                    evidence=str(value)[:2000]
+                )
+        else:
+            result = self.store.create(
+                clean_key, clean_value, provenance="explicit",
+                source_type="user_or_application", evidence=str(value)[:2000]
+            )
         self.load_session_memory()
         self.associative_memory.update()
         return result
