@@ -134,6 +134,11 @@ class MemoryStore:
         new = str(new_value or "").strip()
         if not old or not new:
             raise ValueError("Both old and replacement values are required.")
+        category = self.category_for(key, memory_type) if category is None else category
+        if not isinstance(category, str) or category not in {
+            "semantic", "episodic", "procedural", "associative"
+        }:
+            raise ValueError("Unsupported memory category.")
         return self.db.replace_memory(
             key, old, new, memory_type, category=category,
             source_type=source_type, source_id=source_id, evidence=evidence
