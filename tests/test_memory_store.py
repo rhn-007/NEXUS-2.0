@@ -63,6 +63,22 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(replacement["value"], "AI research")
         self.assertEqual(replacement["provenance"], "user_correction")
 
+    def test_case_only_correction_is_a_safe_no_op(self):
+        memory_id = self.store.create("goal", "robotics")
+        self.assertFalse(self.store.correct("goal", "robotics", "Robotics"))
+        active = self.store.get(memory_id)
+        self.assertIsNotNone(active)
+        self.assertEqual(active["status"], "active")
+        self.assertIsNone(active["superseded_by_id"])
+
+    def test_correction_reuses_existing_replacement_without_self_link(self):
+        old_id = self.store.create("goal", "robotics")
+        replacement_id = self.store.create("goal", "AI research")
+        self.assertTrue(self.store.correct("goal", "robotics", "AI research"))
+        self.assertIsNone(self.store.get(old_id))
+        self.assertEqual(self.store.get(old_id, include_inactive=True)["superseded_by_id"], replacement_id)
+        self.assertEqual(self.store.get(replacement_id)["value"], "AI research")
+
     def test_legacy_reads_exclude_superseded_records(self):
         old_id = self.store.create("goal", "robotics")
         self.store.correct("goal", "robotics", "AI research")
