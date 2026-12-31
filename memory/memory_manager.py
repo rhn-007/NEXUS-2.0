@@ -237,15 +237,31 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
                     source_type="conversation",
                     evidence=str(text)[:2000]
                 )
-                if not corrected:
+                if corrected:
+                    remaining = [
+                        existing for existing in current_values
+                        if _norm(existing) != _norm(replaces)
+                    ]
+                    if not any(_norm(existing) == _norm(value) for existing in remaining):
+                        remaining.append(value)
+                    known[key] = remaining
+                    stored = True
                     continue
-                remaining = [
-                    existing for existing in current_values
-                    if _norm(existing) != _norm(replaces)
-                ]
-                if not any(_norm(existing) == _norm(value) for existing in remaining):
-                    remaining.append(value)
-                known[key] = remaining
+
+                # A detector/semantic correction can refer to an old value
+                # that is no longer active (or was never stored). Do not drop
+                # the user's new statement just because there is nothing left
+                # to supersede.
+                if _norm(replaces) == _norm(value):
+                    continue
+                self.store.create(
+                    key, value, provenance="user_correction",
+                    source_type="conversation", evidence=str(text)[:2000]
+                )
+                if key in MULTI_VALUE_KEYS:
+                    known.setdefault(key, []).append(value)
+                else:
+                    known[key] = [value]
                 stored = True
                 continue
 
