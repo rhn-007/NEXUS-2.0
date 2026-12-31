@@ -168,13 +168,30 @@ class MemoryStoreTests(unittest.TestCase):
         ])
         self.assertNotIn(old_id, [row["id"] for row in self.db.get_fact_records()])
 
-    def test_delete_removes_record_and_relationships_via_existing_foreign_keys(self):
-        first = self.store.create("interest", "robotics")
-        second = self.store.create("project", "NEXUS")
-        self.db.create_memory_relationship(first, second, "related_to")
-        self.assertTrue(self.store.delete(first))
-        self.assertIsNone(self.store.get(first))
+    def test_delete_removes_record_relationships_and_dangling_correction_links(self):
+        first = self.store.create("goal", "robotics")
+        replacement = self.store.create("goal", "AI research")
+        self.assertTrue(self.store.correct("goal", "robotics", "AI research"))
+        # Add a relationship involving the active replacement.
+        other = self.store.create("project", "NEXUS")
+        self.db.create_memory_relationship(replacement, other, "related_to")
+        self.assertTrue(self.store.delete(replacement))
+        old = self.store.get(first, include_inactive=True)
+        self.assertEqual(old["status"], "superseded")
+        self.assertIsNone(old["superseded_by_id"])
         self.assertEqual(self.db.get_memory_relationships(), [])
+
+    def test_delete_matching_clears_links_to_removed_replacements(self):
+        old_id = self.store.create("goal", "robotics")
+        replacement_id = self.store.create("goal", "AI research")
+        self.assertTrue(self.store.correct("goal", "robotics", "AI research"))
+        self.assertEqual(
+            self.store.delete_matching(key="goal", value="AI research"),
+            1
+        )
+        old = self.store.get(old_id, include_inactive=True)
+        self.assertIsNone(old["superseded_by_id"])
+        self.assertIsNone(self.store.get(replacement_id))
 
 
 if __name__ == "__main__":
