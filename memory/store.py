@@ -45,8 +45,12 @@ class MemoryStore:
     ):
         """Create or return an exact active duplicate."""
         key, value, confidence = self._validate(key, value, confidence)
-        category = category or self.category_for(key, memory_type)
-        if category not in {"semantic", "episodic", "procedural", "associative"}:
+        category = (
+            self.category_for(key, memory_type) if category is None else category
+        )
+        if not isinstance(category, str) or category not in {
+            "semantic", "episodic", "procedural", "associative"
+        }:
             raise ValueError("Unsupported memory category.")
         provenance = str(provenance or "").strip().lower()
         if provenance not in {"user_statement", "user_correction", "explicit",
@@ -106,10 +110,15 @@ class MemoryStore:
               AND (key LIKE ? OR value LIKE ? OR evidence LIKE ?)
         """
         params = [f"%{term}%", f"%{term}%", f"%{term}%"]
-        if categories:
+        if categories is not None:
+            if isinstance(categories, str):
+                categories = [categories]
             selected = tuple(dict.fromkeys(str(item) for item in categories))
             if not selected:
                 return []
+            allowed = {"semantic", "episodic", "procedural", "associative"}
+            if any(item not in allowed for item in selected):
+                raise ValueError("Unsupported memory category filter.")
             sql += " AND category IN (" + ",".join("?" for _ in selected) + ")"
             params.extend(selected)
         sql += " ORDER BY confidence DESC, updated_at DESC, id DESC LIMIT ?"
