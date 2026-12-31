@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install lightweight memory-test dependencies
+        run: python -m pip install requests python-dotenv
       - name: Run memory store tests
         run: python -m unittest discover -s tests -p "test_memory_store.py" -v
       - name: Run memory detector and database tests
