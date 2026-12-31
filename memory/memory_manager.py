@@ -228,12 +228,14 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
             # may already exist as an older preference; the correction must
             # still remove the superseded value without creating a duplicate.
             if replaces:
-                self.store.correct(
+                corrected = self.store.correct(
                     key,
                     replaces,
                     value,
                     memory_type="fact"
                 )
+                if not corrected:
+                    continue
                 remaining = [
                     existing for existing in current_values
                     if _norm(existing) != _norm(replaces)
