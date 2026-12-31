@@ -144,6 +144,10 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertIsNotNone(active)
         self.assertEqual(active["status"], "active")
         self.assertIsNone(active["superseded_by_id"])
+        self.assertEqual(
+            [item["id"] for item in self.store.search("robotics")],
+            [memory_id]
+        )
 
     def test_correction_reuses_existing_replacement_without_self_link(self):
         old_id = self.store.create("goal", "robotics")
