@@ -842,6 +842,14 @@ class UnifiedMemoryPipelineRegressionTests(unittest.TestCase):
             self.memory._facts_by_key().get("study_time"),
             ["night"]
         )
+        records = self.memory.db.connection.execute(
+            "SELECT value, status FROM memories "
+            "WHERE key = 'study_time' ORDER BY id"
+        ).fetchall()
+        self.assertEqual(
+            [(row["value"], row["status"]) for row in records],
+            [("morning", "superseded"), ("night", "active")]
+        )
         self.assertEqual(llm.calls, [])
 
     def test_personal_memory_questions_are_classified_before_tool_routing(self):
