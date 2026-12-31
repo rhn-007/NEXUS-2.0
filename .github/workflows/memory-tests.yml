@@ -16,7 +16,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      PYNPUT_BACKEND: ${{ runner.os == 'Linux' && 'dummy' || '' }}
+      PYNPUT_BACKEND: dummy
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
