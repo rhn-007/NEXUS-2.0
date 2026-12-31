@@ -135,6 +135,28 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.get(old_id, include_inactive=True)["superseded_by_id"], replacement_id)
         self.assertEqual(self.store.get(replacement_id)["value"], "AI research")
 
+    def test_reused_replacement_records_the_latest_correction_evidence(self):
+        old_id = self.store.create(
+            "goal", "robotics", evidence="Original goal statement"
+        )
+        replacement_id = self.store.create(
+            "goal", "AI research", evidence="Earlier mention of AI research"
+        )
+        self.assertTrue(self.store.correct(
+            "goal", "robotics", "AI research",
+            source_type="conversation",
+            source_id="default:91",
+            evidence="I meant AI research, not robotics."
+        ))
+        old = self.store.get(old_id, include_inactive=True)
+        replacement = self.store.get(replacement_id)
+        self.assertEqual(old["evidence"], "Original goal statement")
+        self.assertEqual(old["superseded_by_id"], replacement_id)
+        self.assertEqual(replacement["provenance"], "user_correction")
+        self.assertEqual(replacement["source_type"], "conversation")
+        self.assertEqual(replacement["source_id"], "default:91")
+        self.assertEqual(replacement["evidence"], "I meant AI research, not robotics.")
+
     def test_legacy_reads_exclude_superseded_records(self):
         old_id = self.store.create("goal", "robotics")
         self.store.correct("goal", "robotics", "AI research")
