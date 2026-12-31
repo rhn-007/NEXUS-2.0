@@ -1,0 +1,26 @@
+name: NEXUS memory regression tests
+
+on:
+  push:
+    branches:
+      - feature/memory-redesign
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  memory-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run memory store tests
+        run: python -m unittest discover -s tests -p "test_memory_store.py" -v
+      - name: Run memory detector and database tests
+        run: python -m unittest discover -s tests -p "test_memory_fixes.py" -v
+      - name: Run semantic memory and manager tests
+        run: python -m unittest discover -s tests -p "test_semantic_memory.py" -v
+      - name: Run memory relationship tests
+        run: python -m unittest discover -s tests -p "test_memory_relationships.py" -v
