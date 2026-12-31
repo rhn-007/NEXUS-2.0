@@ -139,6 +139,12 @@ class MemoryStore:
             "semantic", "episodic", "procedural", "associative"
         }:
             raise ValueError("Unsupported memory category.")
+        if source_type is not None:
+            source_type = str(source_type).strip() or None
+        if evidence is not None:
+            evidence = str(evidence).strip()
+            if len(evidence) > 2000:
+                raise ValueError("Memory evidence cannot exceed 2000 characters.")
         return self.db.replace_memory(
             key, old, new, memory_type, category=category,
             source_type=source_type, source_id=source_id, evidence=evidence
