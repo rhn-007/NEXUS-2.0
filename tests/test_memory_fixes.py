@@ -64,8 +64,8 @@ class FavouriteCorrections(unittest.TestCase):
         self.assertIn(
             {
                 "key": "singer",
-                "value": "ed sheeran",
-                "replaces": "the weeknd"
+                "value": "Ed Sheeran",
+                "replaces": "The Weeknd"
             },
             detected
         )
