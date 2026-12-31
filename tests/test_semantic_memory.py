@@ -852,6 +852,28 @@ class UnifiedMemoryPipelineRegressionTests(unittest.TestCase):
         )
         self.assertEqual(llm.calls, [])
 
+    def test_favourite_correction_supersedes_previous_memory_record(self):
+        from memory.memory_manager import MemoryManager
+
+        self.memory = MemoryManager()
+        self.memory.set_llm(FakeLLM([]))
+        self.memory.process_memory("My favourite singer is The Weeknd.")
+        self.memory.process_memory(
+            "I've changed my favourite singer from The Weeknd to Ed Sheeran."
+        )
+        records = self.memory.db.connection.execute(
+            "SELECT value, status, provenance FROM memories "
+            "WHERE key = 'singer' ORDER BY id"
+        ).fetchall()
+        self.assertEqual(
+            [(row["value"], row["status"], row["provenance"]) for row in records],
+            [
+                ("the weeknd", "superseded", "user_statement"),
+                ("ed sheeran", "active", "user_correction")
+            ]
+        )
+        self.assertEqual(self.memory._facts_by_key().get("singer"), ["ed sheeran"])
+
     def test_personal_memory_questions_are_classified_before_tool_routing(self):
         from memory.memory_manager import MemoryManager
 
