@@ -84,11 +84,11 @@ class Detector(unittest.TestCase):
             (
                 "I no longer prefer Python as my favourite programming language. "
                 "My new favourite is Java.",
-                [("programming_language", "java")],
+                [("programming_language", "Java")],
             ),
             (
                 "I've changed my favourite programming language from Python to Java.",
-                [("programming_language", "java")],
+                [("programming_language", "Java")],
             ),
             (
                 "Actually, my favourite programming language is Java instead.",
@@ -305,10 +305,10 @@ class WithMemory(unittest.TestCase):
         self.assertTrue(self.memory.process_memory(correction))
         self.assertEqual(
             self.ask("what is my favourite programming language"),
-            "Your favourite programming language is java."
+            "Your favourite programming language is Java."
         )
         facts = [tuple(row) for row in self.memory.db.get_facts()]
-        self.assertIn(("programming_language", "java"), facts)
+        self.assertIn(("programming_language", "Java"), facts)
 
     def test_natural_prefer_correction_replaces_the_previous_value(self):
         self.memory.process_memory("my favourite programming language is c++")
