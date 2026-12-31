@@ -671,8 +671,8 @@ class MemoryDatabase:
             raise
 
     def replace_memory(
-        self, key, old_value, new_value, memory_type="fact", category=None,
-        source_type=None, source_id=None, evidence=None
+        self, key, old_value, new_value, memory_type="fact",
+        source_type=None, source_id=None, evidence=None, category=None
     ):
         """Supersede matching active records without erasing their history."""
         key = str(key or "").strip()
