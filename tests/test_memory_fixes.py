@@ -135,6 +135,35 @@ class NoDuplicateFacts(unittest.TestCase):
             finally:
                 os.chdir(old)
 
+    def test_new_correction_is_saved_when_old_value_was_not_stored(self):
+        from memory.memory_manager import MemoryManager
+
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            manager = None
+            try:
+                manager = MemoryManager()
+                self.assertTrue(manager.process_memory(
+                    "I used to prefer short answers, but now I prefer detailed answers."
+                ))
+                self.assertEqual(
+                    manager._facts_by_key().get("preference"),
+                    ["detailed answers"]
+                )
+                rows = manager.db.connection.execute(
+                    "SELECT value, provenance, status FROM memories "
+                    "WHERE key = 'preference' ORDER BY id"
+                ).fetchall()
+                self.assertEqual(
+                    [(row["value"], row["provenance"], row["status"]) for row in rows],
+                    [("detailed answers", "user_correction", "active")]
+                )
+            finally:
+                if manager is not None:
+                    manager.db.close()
+                os.chdir(old)
+
 
 class AtomicMemoryReplacement(unittest.TestCase):
     def setUp(self):
