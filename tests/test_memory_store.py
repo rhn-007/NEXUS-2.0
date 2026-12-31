@@ -62,6 +62,12 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.search("robotics", categories=42)
 
+    def test_correction_evidence_limit_is_enforced(self):
+        with self.assertRaises(ValueError):
+            self.store.correct(
+                "goal", "robotics", "AI research", evidence="x" * 2001
+            )
+
     def test_unsupported_memory_types_are_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create("goal", "robotics", memory_type="unknown")
