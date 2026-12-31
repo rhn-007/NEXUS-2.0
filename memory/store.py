@@ -126,7 +126,7 @@ class MemoryStore:
         return [dict(row) for row in self.db.connection.execute(sql, params).fetchall()]
 
     def correct(
-        self, key, old_value, new_value, memory_type="fact",
+        self, key, old_value, new_value, memory_type="fact", category=None,
         source_type=None, source_id=None, evidence=None
     ):
         """Supersede the old value and retain evidence for the correction."""
@@ -135,7 +135,7 @@ class MemoryStore:
         if not old or not new:
             raise ValueError("Both old and replacement values are required.")
         return self.db.replace_memory(
-            key, old, new, memory_type,
+            key, old, new, memory_type, category=category,
             source_type=source_type, source_id=source_id, evidence=evidence
         )
 
