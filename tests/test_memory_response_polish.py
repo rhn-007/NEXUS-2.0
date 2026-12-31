@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import MagicMock
 
-from core.assistant import NexusAssistant
+from tests.test_streaming import load_assistant_class
+
+
+NexusAssistant = load_assistant_class()
 
 
 class GroundedMemoryAnswerPolishTests(unittest.TestCase):
