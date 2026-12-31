@@ -615,47 +615,57 @@ class MemoryDatabase:
             raise
 
     def replace_memory(self, key, old_value, new_value, memory_type="fact"):
-        """Atomically replace one exact memory value with its correction."""
+        """Atomically replace one exact value while carrying its metadata forward."""
         cursor = self.connection.cursor()
+        now = datetime.now().isoformat()
         try:
             cursor.execute(
                 """
-                DELETE FROM memories
-                WHERE type = ?
-                  AND LOWER(key) = LOWER(?)
-                  AND LOWER(value) = LOWER(?)
+                SELECT category, provenance, confidence, source_type,
+                       source_id, evidence
+                FROM memories
+                WHERE type = ? AND status = 'active'
+                  AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
+                ORDER BY id DESC LIMIT 1
                 """,
-                (
-                    memory_type,
-                    str(key).strip(),
-                    str(old_value).strip()
-                )
+                (memory_type, str(key).strip(), str(old_value).strip())
+            )
+            old = cursor.fetchone()
+            if old is None:
+                self.connection.commit()
+                return False
+
+            cursor.execute(
+                """
+                DELETE FROM memories
+                WHERE type = ? AND status = 'active'
+                  AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
+                """,
+                (memory_type, str(key).strip(), str(old_value).strip())
             )
             cursor.execute(
                 """
                 SELECT 1 FROM memories
-                WHERE type = ?
-                  AND LOWER(key) = LOWER(?)
-                  AND LOWER(value) = LOWER(?)
+                WHERE type = ? AND status = 'active'
+                  AND LOWER(key) = LOWER(?) AND LOWER(value) = LOWER(?)
                 LIMIT 1
                 """,
-                (
-                    memory_type,
-                    str(key).strip(),
-                    str(new_value).strip()
-                )
+                (memory_type, str(key).strip(), str(new_value).strip())
             )
             if cursor.fetchone() is None:
                 cursor.execute(
                     """
-                    INSERT INTO memories (key, value, type, created_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO memories (
+                        key, value, type, created_at, category, provenance,
+                        confidence, source_type, source_id, evidence, status,
+                        updated_at
+                    ) VALUES (?, ?, ?, ?, ?, 'user_correction', ?, ?, ?, ?,
+                              'active', ?)
                     """,
                     (
-                        str(key).strip(),
-                        str(new_value).strip(),
-                        memory_type,
-                        datetime.now().isoformat()
+                        str(key).strip(), str(new_value).strip(), memory_type,
+                        now, old["category"], old["confidence"],
+                        old["source_type"], old["source_id"], old["evidence"], now
                     )
                 )
             self.connection.commit()

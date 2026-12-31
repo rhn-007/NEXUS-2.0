@@ -1,4 +1,5 @@
 from memory.database import MemoryDatabase
+from memory.store import MemoryStore
 from memory.associative_memory import AssociativeMemory
 import re
 import sqlite3
@@ -82,6 +83,7 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
     def __init__(self):
 
         self.db = MemoryDatabase()
+        self.store = MemoryStore(self.db)
         self.associative_memory = AssociativeMemory(self.db)
 
         self.detector = MemoryDetector()
@@ -214,7 +216,7 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
                     if existing_key not in {"interest", "tv_show"}:
                         continue
                     if _matches_interest_retraction(existing_value, value):
-                        deleted = self.db.delete_memories(
+                        deleted = self.store.delete_matching(
                             key=existing_key,
                             value=existing_value,
                             memory_type="fact"
@@ -226,7 +228,7 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
             # may already exist as an older preference; the correction must
             # still remove the superseded value without creating a duplicate.
             if replaces:
-                self.db.replace_memory(
+                self.store.correct(
                     key,
                     replaces,
                     value,
@@ -248,7 +250,10 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
             elif current_values and _norm(current_values[-1]) == _norm(value):
                 continue
 
-            self.db.insert(key, value, "fact")
+            self.store.create(
+                key, value, provenance="user_statement",
+                source_type="conversation", evidence=str(text)[:2000]
+            )
 
             if key in MULTI_VALUE_KEYS:
                 known.setdefault(key, []).append(value)
@@ -538,10 +543,9 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
 
     ):
 
-        result = self.db.insert(
-            key,
-            value,
-            "fact"
+        result = self.store.create(
+            key, value, provenance="explicit",
+            source_type="user_or_application", evidence=str(value)[:2000]
         )
         self.load_session_memory()
         self.associative_memory.update()
@@ -557,7 +561,7 @@ class MemoryManager(MemoryRecallMixin, FactRecallMixin, MemoryContextMixin):
         Calling without filters clears personal facts only. Conversation
         transcripts, researched knowledge, and action history are preserved.
         """
-        deleted = self.db.delete_memories(
+        deleted = self.store.delete_matching(
             key=key,
             value=value,
             memory_type="fact"

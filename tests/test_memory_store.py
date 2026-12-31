@@ -1,0 +1,65 @@
+import os
+import tempfile
+import unittest
+
+from memory.database import MemoryDatabase
+from memory.store import MemoryStore
+
+
+class MemoryStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db = MemoryDatabase(os.path.join(self.temp_dir.name, "memory.db"))
+        self.store = MemoryStore(self.db)
+
+    def tearDown(self):
+        self.db.close()
+        self.temp_dir.cleanup()
+
+    def test_categories_distinguish_semantic_and_procedural_memory(self):
+        fact_id = self.store.create("interest", "robotics")
+        preference_id = self.store.create("preference", "concise answers")
+        self.assertEqual(self.store.get(fact_id)["category"], "semantic")
+        self.assertEqual(self.store.get(preference_id)["category"], "procedural")
+
+    def test_exact_active_duplicates_return_the_existing_identifier(self):
+        first = self.store.create("interest", "robotics")
+        second = self.store.create("INTEREST", "Robotics")
+        self.assertEqual(first, second)
+        self.assertEqual(len(self.store.search("robotics")), 1)
+
+    def test_provenance_and_evidence_are_inspectable(self):
+        memory_id = self.store.create(
+            "project", "NEXUS", provenance="explicit",
+            source_type="conversation", source_id="default:42",
+            evidence="The user explicitly said they are building NEXUS."
+        )
+        evidence = self.store.evidence(memory_id)
+        self.assertEqual(evidence["provenance"], "explicit")
+        self.assertEqual(evidence["source_id"], "default:42")
+        self.assertIn("building NEXUS", evidence["evidence"])
+
+    def test_search_can_be_scoped_to_memory_category(self):
+        semantic_id = self.store.create("interest", "robotics")
+        procedural_id = self.store.create("preference", "robotics examples")
+        results = self.store.search("robotics", categories=["procedural"])
+        self.assertEqual([item["id"] for item in results], [procedural_id])
+        self.assertNotEqual(semantic_id, procedural_id)
+
+    def test_invalid_confidence_and_empty_records_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.store.create("", "robotics")
+        with self.assertRaises(ValueError):
+            self.store.create("interest", "robotics", confidence=1.5)
+
+    def test_delete_removes_record_and_relationships_via_existing_foreign_keys(self):
+        first = self.store.create("interest", "robotics")
+        second = self.store.create("project", "NEXUS")
+        self.db.create_memory_relationship(first, second, "related_to")
+        self.assertTrue(self.store.delete(first))
+        self.assertIsNone(self.store.get(first))
+        self.assertEqual(self.db.get_memory_relationships(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
