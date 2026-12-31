@@ -30,6 +30,14 @@ class NameDetection(unittest.TestCase):
         for text in ["my name is not important", "my name is what"]:
             self.assertEqual(facts(text), [], text)
 
+    def test_relationship_description_is_not_mistaken_for_project_name(self):
+        self.assertNotIn(
+            "project",
+            [key for key, _value in facts(
+                "My NEXUS project is related to robotics."
+            )]
+        )
+
     def test_call_me_later_is_not_a_name(self):
         self.assertEqual(facts("call me later"), [])
 
