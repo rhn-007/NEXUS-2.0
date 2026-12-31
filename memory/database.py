@@ -670,7 +670,10 @@ class MemoryDatabase:
             self.connection.rollback()
             raise
 
-    def replace_memory(self, key, old_value, new_value, memory_type="fact"):
+    def replace_memory(
+        self, key, old_value, new_value, memory_type="fact",
+        source_type=None, source_id=None, evidence=None
+    ):
         """Supersede matching active records without erasing their history."""
         key = str(key or "").strip()
         old_value = str(old_value or "").strip()
@@ -714,8 +717,9 @@ class MemoryDatabase:
                               'active', ?)
                 """, (
                     key, new_value, memory_type, now, source["category"],
-                    source["confidence"], source["source_type"],
-                    source["source_id"], source["evidence"], now
+                    source["confidence"], source_type or source["source_type"],
+                    source_id if source_id is not None else source["source_id"],
+                    evidence if evidence is not None else source["evidence"], now
                 ))
                 replacement_id = int(cursor.lastrowid)
             else:
