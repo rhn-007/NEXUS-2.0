@@ -135,6 +135,30 @@ class NoDuplicateFacts(unittest.TestCase):
             finally:
                 os.chdir(old)
 
+    def test_remember_updates_single_value_with_supersession(self):
+        from memory.memory_manager import MemoryManager
+
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            manager = None
+            try:
+                manager = MemoryManager()
+                manager.remember("study_time", "morning")
+                manager.remember("study_time", "night")
+                rows = manager.db.connection.execute(
+                    "SELECT value, status FROM memories "
+                    "WHERE key = 'study_time' ORDER BY id"
+                ).fetchall()
+                self.assertEqual(
+                    [(row["value"], row["status"]) for row in rows],
+                    [("morning", "superseded"), ("night", "active")]
+                )
+            finally:
+                if manager is not None:
+                    manager.db.close()
+                os.chdir(old)
+
     def test_new_correction_is_saved_when_old_value_was_not_stored(self):
         from memory.memory_manager import MemoryManager
 
