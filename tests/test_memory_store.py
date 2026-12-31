@@ -59,6 +59,8 @@ class MemoryStoreTests(unittest.TestCase):
     def test_unknown_category_filter_is_rejected(self):
         with self.assertRaises(ValueError):
             self.store.search("robotics", categories=["unknown"])
+        with self.assertRaises(ValueError):
+            self.store.search("robotics", categories=42)
 
     def test_unsupported_memory_types_are_rejected(self):
         with self.assertRaises(ValueError):
