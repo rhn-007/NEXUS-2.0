@@ -68,7 +68,10 @@ class MemoryStoreTests(unittest.TestCase):
 
     def test_correction_supersedes_old_record_and_preserves_history(self):
         old_id = self.store.create("goal", "robotics", evidence="Earlier statement")
-        self.assertTrue(self.store.correct("goal", "robotics", "AI research"))
+        self.assertTrue(self.store.correct(
+            "goal", "robotics", "AI research",
+            source_type="conversation", evidence="I meant AI research, not robotics."
+        ))
         self.assertIsNone(self.store.get(old_id))
         old = self.store.get(old_id, include_inactive=True)
         self.assertEqual(old["status"], "superseded")
@@ -76,6 +79,8 @@ class MemoryStoreTests(unittest.TestCase):
         replacement = self.store.get(old["superseded_by_id"])
         self.assertEqual(replacement["value"], "AI research")
         self.assertEqual(replacement["provenance"], "user_correction")
+        self.assertEqual(replacement["source_type"], "conversation")
+        self.assertEqual(replacement["evidence"], "I meant AI research, not robotics.")
 
     def test_case_only_correction_is_a_safe_no_op(self):
         memory_id = self.store.create("goal", "robotics")
