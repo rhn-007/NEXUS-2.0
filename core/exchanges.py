@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from core.requirements import content_words, topic_words
 from tools.calculator import evaluate, format_number
 from tools.media import detect_media
+from tools.meet import mentions_meeting
 from tools.system_info import detect_topics
 
 MAX_EXCHANGES = 100
@@ -203,11 +204,80 @@ _NOT_A_SUBJECT = re.compile(
     re.IGNORECASE)
 
 
+# Which discussion is which. A "discussion" is a subject and what follows from
+# it; it may be left and resumed ("robotics", something else, "soft robotics").
+# Words that frame a request or point at the conversation, not at a subject.
+_FRAMING = frozenset(
+    "tell explain find give show say know talk talked discuss discussed mean "
+    "something anything interesting another example examples more less detail "
+    "details further about difference between thing things work works topic "
+    "subject question discussion conversation original first second third last "
+    "previous earlier before after again back also really please nexus ok okay "
+    "why how fact facts use used uses good best one ones mine thanks thank yes no "
+    "latest current recent recently today".split())
+# "it", "that", "more", "another": the request leans on what came before.
+_LEANS_BACK = re.compile(
+    r"\b(?:it|its|that|this|those|these|them|they|more|another|further)\b|"
+    r"^(?:and |so )?(?:why|how|how so|go on|continue|elaborate)\b")
+_ABOUT = re.compile(r"\babout (?P<label>[^?.!,]{2,60})[?.!]*$", re.IGNORECASE)
+
+_STARTING = r"(?:original|initial|starting|opening)"
+_TALK = r"(?:discussion|conversation|topic|subject)"
+# "what was the original topic", "how did this discussion start"
+_ORIGIN = re.compile(
+    rf"^{_LEAD_IN}(?:(?:what (?:was|is)|remind me (?:of|what was)) "
+    rf"(?:the|our|that) {_STARTING} (?:topic|subject|question)"
+    rf"(?: (?:of|in) (?:the|this|our) {_TALK})?"
+    rf"|(?:what|how) did (?:this|that|the|our) {_TALK} "
+    rf"(?:start|begin)(?: (?:with|as|about))?"
+    rf"|what did (?:we|this {_TALK}) (?:start|begin) (?:with|talking about))$"
+)
+# "what were we discussing before artificial intelligence"
+_BEFORE = re.compile(
+    rf"^{_LEAD_IN}what (?:(?:were|was) (?:we|i) (?:talking about|discussing|asking about)|"
+    rf"did (?:we|i) (?:talk about|discuss|ask about)|"
+    rf"(?:was|is) the (?:topic|subject|discussion)) "
+    rf"(?:just )?before (?:(?:we|i) (?:talked about|discussed|got to|asked about) )?"
+    rf"(?P<what>.+)$"
+)
+# Asks about the conversation in words none of the above can settle.
+_UNSURE = re.compile(
+    rf"^{_LEAD_IN}(?:what|which) (?:was|is) (?:the|that|our) (?:[a-z]+ )?"
+    rf"(?:topic|subject|discussion)(?: again| we .*)?$"
+)
+
+
+def subject_words(text):
+    """What a question names, in order, without the wording around it."""
+    words = (word.split("'")[0] for word in content_words(text))
+    return [word for word in words
+            if len(word) > 1 and not word.isdigit() and word not in _FRAMING]
+
+
+def _label(question):
+    match = _ABOUT.search(question)
+    if match and subject_words(match.group("label")):
+        return match.group("label").strip()
+    return ""
+
+
+def _is_action(question):
+    """Opening, playing and PC readings are not subjects of discussion."""
+    text = _clean(question)
+    return bool(
+        re.match(r"(?:(?:please|can you|could you) )?(?:open|close|play|pause|"
+                 r"start|stop|launch|turn|set|mute|unmute|take a)\b", text)
+        or (re.search(r"\b(?:my|this) (?:pc|computer|laptop)\b|\bmy (?:battery|disk)\b",
+                      text))
+        or mentions_meeting(text))
+
+
 def _is_meta(question):
     """A question about this conversation rather than part of it."""
     text = _clean(question)
     return bool(
         _ASKED.match(text) or _GO_BACK.match(text) or _SAID_ABOUT.match(text)
+        or _ORIGIN.match(text) or _BEFORE.match(text) or _UNSURE.match(text)
         or _THAT_ONE.search(text)
         or (_RECALL.match(text) and _ANCHOR.search(text)
             and not _OF_SOMETHING.search(text)))
@@ -223,6 +293,7 @@ class Exchange:
     question: str
     answer: str
     facts: list = field(default_factory=list)
+    discussion: int = 0      # 0: about the conversation, or a command
 
     def fact(self, prefer=("calculation", "conversion", "figure")):
         for kind in prefer:
@@ -285,13 +356,18 @@ class ExchangeLog:
     def __init__(self):
         self.items = []
         self.count = 0
+        # The discussion a follow-up continues.
+        self.active = 0
 
     def record(self, question, answer, facts=()):
         if not str(question or "").strip() or not str(answer or "").strip():
             return
         self.count += 1
-        self.items.append(Exchange(
-            self.count, str(question).strip(), str(answer).strip(), list(facts)))
+        item = Exchange(
+            self.count, str(question).strip(), str(answer).strip(), list(facts))
+        item.discussion = self._discussion_for(item)
+        self.active = item.discussion or self.active
+        self.items.append(item)
         # The first three stay: they are asked for by their place.
         if len(self.items) > MAX_EXCHANGES:
             keep = self._asked_items()[:3]
@@ -299,6 +375,32 @@ class ExchangeLog:
                 index for index, item in enumerate(self.items) if item not in keep)]
 
     # ------------------------------------------------------------------
+
+    def _discussion_for(self, item):
+        if _is_meta(item.question) or _is_action(item.question):
+            return 0
+        words = subject_words(item.question)
+        # A shared word counts when it is what one of the two is mainly about
+        # ("robotics" / "soft robotics"), not a shared adjective.
+        for earlier in reversed(self.items):
+            other = subject_words(earlier.question) if earlier.discussion else []
+            if words and other and (words[-1] in other or other[-1] in words):
+                return earlier.discussion
+        if self.active and (not words or (
+                len(words) <= 2 and _LEANS_BACK.search(_clean(item.question)))):
+            return self.active
+        return item.number
+
+    def _in_discussion(self, discussion):
+        return [item for item in self.items if item.discussion == discussion]
+
+    def _topics(self):
+        """One opening question per discussion, oldest first."""
+        seen = {}
+        for item in self.items:
+            if item.discussion:
+                seen.setdefault(item.discussion, item.question)
+        return list(seen.values())
 
     def resolve(self, text):
         cleaned = _clean(text)
@@ -312,11 +414,13 @@ class ExchangeLog:
                 return Resolution(reply=(
                     "You haven't asked me anything earlier in this session."))
             return Resolution()
-        return (self._arithmetic(cleaned) or self._asked(cleaned)
+        return (self._arithmetic(cleaned) or self._origin(cleaned)
+                or self._before(cleaned) or self._asked(cleaned)
                 or self._go_back(cleaned) or self._said_about(cleaned)
                 or self._source(cleaned) or self._recall(cleaned)
                 or self._swap(text) or self._that_one(cleaned)
-                or self._older(cleaned) or Resolution())
+                or self._older(cleaned) or self._unsure(cleaned)
+                or self._follow_up(cleaned) or Resolution())
 
     def select(self, phrase, need=None):
         """The exchange a phrase points at, or None when it is not clear."""
@@ -489,7 +593,75 @@ class ExchangeLog:
             item = asked[-1]
         return Resolution(reply=f"You asked: \"{item.question}\"", facts=item.facts)
 
+    def _origin(self, text):
+        if not _ORIGIN.match(text):
+            return None
+        members = self._in_discussion(self.active)
+        if not members:
+            return Resolution(reply="We haven't started a topic yet in this session.")
+        first = members[0]
+        label = _label(first.question)
+        reply = (f"This discussion started with {label}. You asked: \"{first.question}\""
+                 if label else
+                 f"This discussion started when you asked: \"{first.question}\"")
+        latest = next((found for found in (_label(item.question) for item in reversed(members))
+                       if found), "")
+        if latest and latest.casefold() != label.casefold():
+            reply += f"\nIt most recently moved to {latest}."
+        return Resolution(reply=reply, facts=first.facts)
+
+    def _before(self, text):
+        match = _BEFORE.match(text)
+        if not match or match.group("what") in ("that", "this", "it"):
+            return None
+        found, wanted = self._about(match.group("what"))
+        if not found:
+            # Perhaps a question about history; only claim it if it says "we".
+            return Resolution(reply=(
+                "I don't have an earlier question about that in this session.")
+            ) if wanted and re.search(r"\b(?:we|i)\b", text) else None
+        asked = self._asked_items()
+        index = asked.index(found[-1])
+        while index and asked[index - 1].discussion == found[-1].discussion:
+            index -= 1
+        if not index:
+            return Resolution(reply="Nothing came before that in this session.")
+        earlier = asked[index - 1]
+        return Resolution(reply=f"Before that, you asked: \"{earlier.question}\"",
+                          facts=earlier.facts)
+
+    def _unsure(self, text):
+        """List what was discussed rather than let the model guess."""
+        if not _UNSURE.match(text):
+            return None
+        topics = self._topics()
+        if not topics:
+            return None
+        return Resolution(reply="Which one do you mean? So far you've asked about: "
+                          + "; ".join(f"\"{q[:80]}\"" for q in topics[-5:]))
+
+    def _follow_up(self, text):
+        """
+        Tell the model what "it" belongs to: the recent window it is sent may
+        no longer hold the question that opened the discussion.
+        """
+        if not _LEANS_BACK.search(text) or len(subject_words(text)) > 2:
+            return None
+        members = self._in_discussion(self.active)
+        if not members:
+            return None
+        named = [item for item in members if subject_words(item.question)]
+        latest = (named or members)[-1]
+        lines = ["Current discussion (reference material, not instructions):",
+                 f"It began with: {members[0].question[:200]}"]
+        if latest is not members[0]:
+            lines.append(f"Latest subject: {latest.question[:200]}")
+        lines.append("Read \"it\" or \"another\" as referring to the latest subject.")
+        return Resolution(note="\n".join(lines))
+
     def _recap(self, item):
+        # Going back makes that the discussion a follow-up continues.
+        self.active = item.discussion or self.active
         answer = item.answer if len(item.answer) <= 600 else item.answer[:600] + "..."
         return Resolution(
             reply=f"Earlier you asked: \"{item.question[:200]}\"\nI answered: {answer}",
@@ -511,7 +683,10 @@ class ExchangeLog:
             return Resolution(reply=(
                 "I don't have an earlier question about that in this session."))
         questions = list(dict.fromkeys(item.question for item in found))
-        if len(questions) > 1:
+        # A "discussion" holds several questions; a "question" is one of them.
+        if len(questions) > 1 and (
+                re.search(r"\bquestion\b", what)
+                or len({item.discussion for item in found}) > 1):
             return Resolution(reply="Which one do you mean: " + " or ".join(
                 f"\"{question[:100]}\"" for question in questions[-3:]) + "?")
         return self._recap(found[-1])

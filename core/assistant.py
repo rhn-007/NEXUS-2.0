@@ -25,7 +25,7 @@ from core.intent_runner import IntentRunner
 from core.planner import IntentPlanner
 from core.agent_loop import AgentLoop
 from core.requirements import is_local_request, is_relevant
-from core.exchanges import ExchangeLog, facts_from
+from core.exchanges import ExchangeLog, facts_from, subject_words
 
 from voice.speaker import Speaker
 
@@ -1093,6 +1093,12 @@ class NexusAssistant:
             if is_local_request(user_input):
                 return None
 
+            # "Tell me more about it" or "what was the original topic" names
+            # no subject, so nothing stored can be about it.
+            subject = " ".join(subject_words(user_input))
+            if not subject:
+                return None
+
             stopwords = {
                 "what", "when", "where", "which",
                 "who", "why", "how", "does",
@@ -1106,7 +1112,7 @@ class NexusAssistant:
 
             words = {
                 word.strip(".,?!:;()[]{}\"'").lower()
-                for word in user_input.split()
+                for word in subject.split()
             }
 
             keywords = [
@@ -1127,7 +1133,7 @@ class NexusAssistant:
                 for item in matches:
 
                     if item["id"] not in seen_ids and is_relevant(
-                        user_input,
+                        subject,
                         f"{item.get('topic', '')} {item.get('title', '')}",
                         item.get("content"),
                     ):
@@ -1146,7 +1152,7 @@ class NexusAssistant:
             # reuse prior source material without launching a new search.
             try:
                 research_context = self.research_tool.research_pipeline.retrieve_context(
-                    user_input,
+                    subject,
                     limit=4
                 )
             except Exception as retrieval_error:
